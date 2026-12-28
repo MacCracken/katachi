@@ -1,0 +1,68 @@
+# broken.cyr — models with one mistake each, for the tests of katachi-view: broken build OUT.glb --set mistake=N
+#
+# 0: none. 1: a box without its lid. 2: a box with one side turned the wrong way. 3: a tube whose end is missing, among
+# others that are whole.
+
+include "src/lib.cyr"
+
+fn declare(p: *KatachiParams) {
+    katachi_whole(p, "mistake", 0, 0, 3, "which one");
+    return 0;
+}
+
+# A box of 1 from its corners. `without` is a side to leave out and `turned` one to turn around, or -1. Sides: 0 front,
+# 1 right, 2 back, 3 left, 4 top, 5 bottom.
+fn box(m: *KatachiMesh, without, turned) {
+    var part = katachi_part(m, "box");
+    for (var i = 0; i < 8; i = i + 1) {
+        katachi_vertex(m, f64_from(i & 1), f64_from((i >> 1) & 1), f64_from((i >> 2) & 1));
+    }
+    for (var side = 0; side < 6; side = side + 1) {
+        var v: i64[4];
+        if (side == 0) { v[0] = 4; v[1] = 5; v[2] = 7; v[3] = 6; }
+        if (side == 1) { v[0] = 5; v[1] = 1; v[2] = 3; v[3] = 7; }
+        if (side == 2) { v[0] = 1; v[1] = 0; v[2] = 2; v[3] = 3; }
+        if (side == 3) { v[0] = 0; v[1] = 4; v[2] = 6; v[3] = 2; }
+        if (side == 4) { v[0] = 6; v[1] = 7; v[2] = 3; v[3] = 2; }
+        if (side == 5) { v[0] = 0; v[1] = 1; v[2] = 5; v[3] = 4; }
+        if (side == without) { continue; }
+        if (side == turned) {
+            var t = v[1];
+            v[1] = v[3];
+            v[3] = t;
+        }
+        katachi_face(m, &v, 4);
+    }
+    katachi_sharpen(m, part, 30.0);
+    return part;
+}
+
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var mistake = katachi_param_whole(p, "mistake");
+    var blue = katachi_material(m, "blue", 0x3B6EA5, 0.0, 0.5);
+    if (mistake == 0) { box(m, -1, -1); }
+    if (mistake == 1) { box(m, 4, -1); }
+    if (mistake == 2) { box(m, -1, 1); }
+    if (mistake == 3) {
+        for (var i = 0; i < 3; i = i + 1) {
+            var tube = katachi_part(m, "tube");
+            var n = 24;
+            var s: f64[1];
+            var c: f64[1];
+            var ids: i64[24];
+            for (var k = 0; k < 2 * n; k = k + 1) {
+                _katachi_circle(k % n, n, &s, &c);
+                katachi_vertex(m, 0.3 * c[0], f64_from(k / n), -(0.3 * s[0]));
+            }
+            _katachi_band(m, 0, n, n, 0.0, 1.0, 1);
+            _katachi_lid(m, 0, n, 0);
+            if (i != 1) { _katachi_lid(m, n, n, 1); }
+            katachi_move(m, tube, 0.8 * f64_from(i), 0.0, 0.0);
+        }
+    }
+    katachi_paint(m, KATACHI_ALL, blue);
+    return 0;
+}
+
+var r = katachi_main("broken", &declare, &build);
+sys_exit_group(r);

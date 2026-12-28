@@ -1,0 +1,331 @@
+# main.cyr — katachi-view: one command turns any .glb into a picture.
+#
+#     katachi-view IN.glb OUT.png                 a sheet: a large view and five small ones
+#     katachi-view IN.glb OUT.png --view right    one view
+#
+# Built by scripts/build-view.sh, which links mabda's launcher; that calls mabda_main with the GPU's functions. The exit
+# code is 0 when the picture was written, 1 when something failed, and 2 when the command line is wrong.
+
+include "lib/soorat-gpu-gltf.cyr"
+include "lib/kashi.cyr"
+include "lib/hisab.cyr"
+include "src/error.cyr"
+include "src/buf.cyr"
+include "src/mesh.cyr"
+include "src/material.cyr"
+include "src/move.cyr"
+include "src/shapes.cyr"
+include "src/params.cyr"
+include "view/scene.cyr"
+include "view/edges.cyr"
+include "view/camera.cyr"
+include "view/picture.cyr"
+include "view/draw.cyr"
+
+# The views by name: degrees from the front to the right, and above the horizon.
+const _KV_VIEWS = 7;
+var _kv_angles: i64[14] = { 35, 24, 0, 8, 90, 8, 180, 8, -90, 8, 0, 90, 0, -90 };
+fn _kv_view_name(i): cstring {
+    if (i == 0) { return "corner"; }
+    if (i == 1) { return "front"; }
+    if (i == 2) { return "right"; }
+    if (i == 3) { return "back"; }
+    if (i == 4) { return "left"; }
+    if (i == 5) { return "above"; }
+    return "below";
+}
+
+# What the command line asks for. view is a number of _kv_view_name, -1 for the sheet and -2 for around and above.
+struct KvOrder { from; to; view; around: f64; above: f64; width; height; mode; plain; }
+
+fn _kv_usage(): i64 {
+    kv_warn("usage: katachi-view IN.glb OUT.png [options]");
+    kv_warn("  --view NAME       one view: corner, front, right, back, left, above or below");
+    kv_warn("  --view 30,15      one view: degrees from the front to the right, and above the horizon");
+    kv_warn("  --size 1024x768   its size; a sheet is always 1536x1152");
+    kv_warn("  --wire            the edges of every triangle");
+    kv_warn("  --normals         the directions of the normals as colors");
+    kv_warn("  --plain           no floor, no letters, no warning colors");
+    kv_warn("Magenta is the inside of a surface, seen where a face is missing or turned the wrong way.");
+    kv_warn("Red lines are open edges.");
+    return 2;
+}
+
+# The whole number at s, digits only, ending at the byte `end`: its value, or -1. Its length goes to `n`.
+fn _kv_whole(s, end, n: *i64): i64 {
+    var x = 0;
+    var i = 0;
+    while (load8(s + i) >= 48 && load8(s + i) <= 57 && i < 6) {
+        x = x * 10 + load8(s + i) - 48;
+        i = i + 1;
+    }
+    n[0] = i;
+    if (i == 0 || load8(s + i) != end) { return -1; }
+    return x;
+}
+
+# Reads "1024x768": 1, or 0.
+fn _kv_size(o: *KvOrder, s): i64 {
+    var n: i64[1];
+    o.width = _kv_whole(s, 120, &n);
+    if (o.width < 0) { return 0; }
+    o.height = _kv_whole(s + n[0] + 1, 0, &n);
+    return o.width >= 16 && o.height >= 16 && o.width <= 4096 && o.height <= 4096;
+}
+
+# Reads a view's name, or two angles: 1, or 0.
+fn _kv_angle(o: *KvOrder, s: cstring): i64 {
+    for (var i = 0; i < _KV_VIEWS; i = i + 1) {
+        if (streq(s, _kv_view_name(i)) == 1) {
+            o.view = i;
+            return 1;
+        }
+    }
+    var copy: u8[64];
+    var n = strlen(s);
+    if (n > 60) { return 0; }
+    memcpy(&copy, s, n + 1);
+    var comma = 0;
+    while (load8(&copy + comma) != 0 && load8(&copy + comma) != 44) { comma = comma + 1; }
+    if (load8(&copy + comma) == 0) { return 0; }
+    store8(&copy + comma, 0);
+    if (_katachi_number_ok(&copy) == 0 || _katachi_number_ok(&copy + comma + 1) == 0) { return 0; }
+    o.around = f64_parse(&copy);
+    o.above = f64_parse(&copy + comma + 1);
+    o.view = -2;
+    return o.around >= -360.0 && o.around <= 360.0 && o.above >= -90.0 && o.above <= 90.0;
+}
+
+fn _kv_read_order(o: *KvOrder): i64 {
+    memset(o, 0, sizeof(KvOrder));
+    o.view = -1;
+    o.width = 1024;
+    o.height = 768;
+    var sized = 0;
+    var i = 1;
+    while (i < argc()) {
+        var word = argv(i);
+        var more = i + 1 < argc();
+        if (streq(word, "--view") == 1 && more == 1) {
+            i = i + 1;
+            if (_kv_angle(o, argv(i)) == 0) { return 0; }
+        } elif (streq(word, "--size") == 1 && more == 1) {
+            i = i + 1;
+            sized = 1;
+            if (_kv_size(o, argv(i)) == 0) { return 0; }
+        } elif (streq(word, "--wire") == 1 && o.mode == KV_SHADED) { o.mode = KV_WIRE; }
+        elif (streq(word, "--normals") == 1 && o.mode == KV_SHADED) { o.mode = KV_NORMALS; }
+        elif (streq(word, "--plain") == 1) { o.plain = 1; }
+        elif (load8(word) == 45) { return 0; }
+        elif (o.from == 0) { o.from = word; }
+        elif (o.to == 0) { o.to = word; }
+        else { return 0; }
+        i = i + 1;
+    }
+    if (sized == 1 && o.view == -1) { return 0; }
+    return o.to != 0;
+}
+
+# ── words ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A line of text that is put together piece by piece.
+struct KvText { bytes: u8[256]; len; }
+
+fn _kv_add(t: *KvText, s: cstring): i64 {
+    var n = strlen(s);
+    if (t.len + n > 255) { n = 255 - t.len; }
+    var to = t;                                      # untyped: t + 1 would be the next record, not the next byte
+    memcpy(to + t.len, s, n);
+    t.len = t.len + n;
+    store8(to + t.len, 0);
+    return 0;
+}
+fn _kv_add_int(t: *KvText, n): i64 {
+    var d: u8[32];
+    fmt_int_buf(n, &d);
+    return _kv_add(t, &d);
+}
+# A length in metres to about four digits.
+fn _kv_add_length(t: *KvText, x: f64): i64 {
+    var d: u8[400];
+    var places = 3;
+    if (x < 0.1) { places = 4; }
+    if (x < 0.001 && x > 0.0) { places = 6; }
+    if (x >= 100.0) { places = 1; }
+    store8(&d + fmt_float_fixed_buf(x, &d, places), 0);
+    return _kv_add(t, &d);
+}
+fn _kv_begin(t: *KvText): i64 {
+    t.len = 0;
+    store8(t, 0);
+    return 0;
+}
+
+# "5 parts, 1520 triangles, 0.363 x 0.450 x 0.354 m"
+fn _kv_describe(t: *KvText, s: *KvScene): i64 {
+    var low: *f64 = _kv_low(s);
+    var high: *f64 = _kv_high(s);
+    _kv_begin(t);
+    _kv_add_int(t, s.meshes);
+    if (s.meshes == 1) { _kv_add(t, " mesh, "); } else { _kv_add(t, " meshes, "); }
+    _kv_add_int(t, s.triangles);
+    _kv_add(t, " triangles, ");
+    for (var i = 0; i < 3; i = i + 1) {
+        if (i > 0) { _kv_add(t, " x "); }
+        _kv_add_length(t, high[i] - low[i]);
+    }
+    return _kv_add(t, " m");
+}
+
+fn _kv_describe_open(t: *KvText, s: *KvScene): i64 {
+    var open: *KatachiBuf = _kv_buf(s, offsetof(KvScene, open));
+    _kv_begin(t);
+    if (open.len == 0) { return _kv_add(t, "no open edges"); }
+    _kv_add_int(t, open.len);
+    if (open.len == 1) { return _kv_add(t, " open edge (red)"); }
+    return _kv_add(t, " open edges (red)");
+}
+
+# ── pictures ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Draws one view into the rectangle of `p` at (left, top): 0, or what failed.
+fn _kv_view(k: *KvStudio, s: *KvScene, p: *KvPicture, around: f64, above: f64, left, top, width, height): cstring {
+    var px = fl_alloc(width * height * 16);
+    if (px == 0) { return "out of memory"; }
+    var c: KvCamera;
+    kv_aim(&c, s, around, above, width, height, 0.07);
+    var bad = kv_draw(k, s, &c, width, height, px);
+    if (bad == 0) { kv_shrink(p, px, width, height, left, top); }
+    fl_free(px);
+    return bad;
+}
+
+const _KV_INK = 0xE6E8EB;
+const _KV_RED = 0xFF5A4F;
+const _KV_CELL_W = 512;
+const _KV_CELL_H = 384;
+
+# The sheet: the corner view over four cells, and front, right, back, above and below around it.
+fn _kv_sheet(k: *KvStudio, s: *KvScene, o: *KvOrder, p: *KvPicture, first: cstring): cstring {
+    var order: i64[6];
+    order[0] = 0;
+    order[1] = 1;
+    order[2] = 2;
+    order[3] = 3;
+    order[4] = 5;
+    order[5] = 6;
+    if (kv_picture(p, 3 * _KV_CELL_W, 3 * _KV_CELL_H, 0x14161A) == 0) { return "out of memory"; }
+    for (var i = 0; i < 6; i = i + 1) {
+        var left = 2 * _KV_CELL_W;
+        var top = (i - 1) * _KV_CELL_H;
+        var width = _KV_CELL_W;
+        var height = _KV_CELL_H;
+        if (i == 0) {
+            left = 0;
+            top = 0;
+            width = 2 * width;
+            height = 2 * height;
+        }
+        if (i >= 4) {
+            left = (i - 4) * _KV_CELL_W;
+            top = 2 * _KV_CELL_H;
+        }
+        var v = order[i] * 2;
+        var bad = _kv_view(k, s, p, f64_from(_kv_angles[v]), f64_from(_kv_angles[v + 1]), left, top, width, height);
+        if (bad != 0) { return bad; }
+        if (o.plain == 0 && i > 0) { kv_write(p, left + 12, top + 10, _kv_view_name(order[i]), _KV_INK); }
+    }
+    if (o.plain == 1) { return 0; }
+    for (var i = 1; i < 3; i = i + 1) {              # thin lines between the cells
+        kv_fill(p, 2 * _KV_CELL_W, i * _KV_CELL_H, _KV_CELL_W, 1, 0x3A3F47);
+    }
+    kv_fill(p, 2 * _KV_CELL_W, 0, 1, 3 * _KV_CELL_H, 0x3A3F47);
+    kv_fill(p, 0, 2 * _KV_CELL_H, 2 * _KV_CELL_W, 1, 0x3A3F47);
+    kv_fill(p, _KV_CELL_W, 2 * _KV_CELL_H, 1, _KV_CELL_H, 0x3A3F47);
+    kv_write(p, 12, 10, first, _KV_INK);
+    return 0;
+}
+
+# The part of the path after its last slash.
+fn _kv_name(path): i64 {
+    var at = 0;
+    for (var i = 0; load8(path + i) != 0; i = i + 1) {
+        if (load8(path + i) == 47 || load8(path + i) == 92) { at = i + 1; }
+    }
+    return path + at;
+}
+
+fn _kv_failed(what: cstring): i64 {
+    eprint("katachi-view: ", 14);
+    kv_warn(what);
+    if (gpu_last_error() != GPU_ERR_NONE) { kv_warn(gpu_last_error_message()); }
+    return 1;
+}
+
+fn _kv_run(ctx, o: *KvOrder): i64 {
+    var len = 0;
+    var bytes = file_read_whole_max(o.from, KV_MAX_FILE, &len);
+    if (bytes <= 0 || len <= 0) { return _kv_failed("the file can't be read, or it is empty or larger than 256 MB"); }
+    var s: KvScene;
+    kv_init(&s);
+    var bad = kv_read(&s, bytes, len);
+    if (bad != 0) { return _kv_failed(bad); }
+    if (kv_edges(&s, o.mode == KV_WIRE) == 0) { return _kv_failed("out of memory"); }
+    var facts: KvText;
+    var open: KvText;
+    _kv_describe(&facts, &s);
+    _kv_describe_open(&open, &s);
+
+    var k: KvStudio;
+    bad = kv_studio(&k, ctx, &s, o.mode, o.plain);
+    if (bad != 0) { return _kv_failed(bad); }
+    var p: KvPicture;
+    p.px = 0;
+    if (o.view == -1) { bad = _kv_sheet(&k, &s, o, &p, _kv_name(o.from)); }
+    else {
+        if (o.view >= 0) {
+            o.around = f64_from(_kv_angles[o.view * 2]);
+            o.above = f64_from(_kv_angles[o.view * 2 + 1]);
+        }
+        if (kv_picture(&p, o.width, o.height, 0) == 0) { return _kv_failed("out of memory"); }
+        bad = _kv_view(&k, &s, &p, o.around, o.above, 0, 0, o.width, o.height);
+        if (o.plain == 0 && bad == 0) { kv_write(&p, 12, 10, _kv_name(o.from), _KV_INK); }
+    }
+    if (bad != 0) { return _kv_failed(bad); }
+    var wrong: *KatachiBuf = _kv_buf(&s, offsetof(KvScene, open));
+    if (o.plain == 0) {
+        var line = 28;
+        if (12 + 8 * facts.len < p.width) {          # a small picture has no room for it
+            kv_write(&p, 12, line, &facts, 0xA9AFB8);
+            line = 46;
+        }
+        if (wrong.len > 0) { kv_write(&p, 12, line, &open, _KV_RED); }
+    }
+    var size = 0;
+    var tp, png = sr_encode_pixels(p.width, p.height, p.px, p.width * p.height * 4, SR_SCREENSHOT_FORMAT_PNG, &size);
+    if (is_ok(tp) != 1) { return _kv_failed("the picture can't be encoded"); }
+    if (file_write_atomic(o.to, png, size) != 0) { return _kv_failed("the picture can't be written"); }
+    _kv_say(o.to);
+    _kv_say(": ");
+    _kv_say(&facts);
+    _kv_say(", ");
+    println(&open);
+    return 0;
+}
+
+# mabda's launcher calls this with the table of the GPU's functions, and with the GPU, or 0 when there is none.
+fn mabda_main(table, gpu): i64 {
+    args_init();
+    var o: KvOrder;
+    if (_kv_read_order(&o) == 0) { return _kv_usage(); }
+    wgpu_ffi_init_table(table);
+    if (gpu == 0) {
+        kv_warn("katachi-view: there is no GPU, and no software driver for Vulkan either");
+        return 1;
+    }
+    var t, ctx = gpu_context_from_preinit(gpu);
+    if (ctx == 0) { return _kv_failed("the GPU can't be used"); }
+    var r = _kv_run(ctx, &o);
+    gpu_context_release(ctx);
+    return r;
+}

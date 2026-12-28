@@ -23,12 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
-      - name: qemu and wine
+      - name: qemu, wine and a software Vulkan driver
         # qemu-user runs the aarch64 builds and wine the Windows ones, which the kernel hands to it through a binfmt
         # entry for the MZ magic (muharrir's recipe).
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-user wine >/dev/null
+          sudo apt-get install -y --no-install-recommends qemu-user wine mesa-vulkan-drivers libvulkan1 >/dev/null
           mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
           [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | \
             sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
@@ -39,6 +39,14 @@ jobs:
           echo "168eba887964125abe17ae97899b38d0b3cfd73c266c78424c194929ddcbc522  validator.tar.xz" | sha256sum -c -
           mkdir -p "$HOME/validator" && tar -xJf validator.tar.xz -C "$HOME/validator" && rm validator.tar.xz
           echo "GLTF_VALIDATOR=$HOME/validator/gltf_validator" >> "$GITHUB_ENV"
+
+      - name: mabda with wgpu-native
+        # What scripts/build-view.sh links katachi-view with, at the version cyrius.cyml pins.
+        run: |
+          TAG=$(sed -n '/^\[deps.mabda\]/,/^$/s/^tag = "\(.*\)"/\1/p' cyrius.cyml)
+          git clone --quiet --depth 1 --branch "$TAG" https://github.com/MacCracken/mabda.git "$HOME/mabda"
+          sh "$HOME/mabda/deps/fetch-wgpu.sh"
+          echo "MABDA=$HOME/mabda" >> "$GITHUB_ENV"
 
       - name: Install Cyrius toolchain
         # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode

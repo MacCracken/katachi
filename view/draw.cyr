@@ -1,0 +1,576 @@
+# draw.cyr — draws a scene with soorat: three lights that move with the camera, a soft room for metal to mirror, and a
+# floor that takes the shadow.
+#
+# Two things are painted so that nobody overlooks them. The inside of a surface is magenta: one sees it where a face is
+# missing or turned the wrong way. Open edges are red (view/edges.cyr).
+
+enum KvMode {
+    KV_SHADED = 0;                                   # the materials
+    KV_WIRE = 1;                                     # grey, with every triangle's edges
+    KV_NORMALS = 2;                                  # each normal as a color: x red, y green, z blue
+}
+
+# What the GPU keeps while a scene is drawn. `meshes` has one SrMesh for each material, 0 where it has no triangles, and
+# `skins` one bind group with its picture.
+struct KvStudio {
+    ctx; pipeline; lines; shadow; shadow_map; shadow_group; room; flat; white; inside; floor; mode; plain;
+    meshes: *i64; skins: *i64;
+}
+
+# ── light and room ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The light that comes from the direction (x, y, z) of the room: walls that are brighter above, four tall windows, and
+# their reflection in the floor.
+fn _kv_room(x: f64, y: f64, z: f64): f64 {
+    var light: f64 = 0.23 + 0.07 * y;
+    var ax: f64 = f64_abs(x);
+    var az: f64 = f64_abs(z);
+    var across: f64 = f64_abs(ax - az) / (ax + az + 0.000001);
+    var window: f64 = (0.62 - across) / 0.40;        # its sides are soft
+    if (window <= 0.0) { return light; }
+    if (window > 1.0) { window = 1.0; }
+    window = window * window * (3.0 - 2.0 * window);
+    if (y > 0.04 && y < 0.75) { light = light + 0.85 * window; }
+    if (y <= 0.04 && y > -0.60) { light = light + 0.30 * window; }
+    return light;
+}
+
+# The direction of the point (u, v) of a cube's face, u to the right and v down from -1 to 1. Faces are in the order of
+# WebGPU: +X, -X, +Y, -Y, +Z, -Z.
+fn _kv_face(face, u: f64, v: f64, d: *f64): i64 {
+    if (face == 0) { d[0] = 1.0; d[1] = -v; d[2] = -u; }
+    if (face == 1) { d[0] = -1.0; d[1] = -v; d[2] = u; }
+    if (face == 2) { d[0] = u; d[1] = 1.0; d[2] = v; }
+    if (face == 3) { d[0] = u; d[1] = -1.0; d[2] = -v; }
+    if (face == 4) { d[0] = u; d[1] = -v; d[2] = 1.0; }
+    if (face == 5) { d[0] = -u; d[1] = -v; d[2] = -1.0; }
+    var size: f64 = f64_sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    d[0] = d[0] / size;
+    d[1] = d[1] / size;
+    d[2] = d[2] / size;
+    return 0;
+}
+
+# The place of texel i of n along a face, -1 to 1.
+fn _kv_texel(i, n): f64 { return (f64_from(i) + 0.5) * 2.0 / f64_from(n) - 1.0; }
+
+# The mean light on a matt surface that looks along d: the room's light, weighted by the cosine.
+fn _kv_matt(d: *f64): f64 {
+    var sum: f64 = 0.0;
+    var all: f64 = 0.0;
+    for (var face = 0; face < 6; face = face + 1) {
+        for (var i = 0; i < 256; i = i + 1) {
+            var u: f64 = _kv_texel(i % 16, 16);
+            var v: f64 = _kv_texel(i / 16, 16);
+            var e: f64[3];
+            _kv_face(face, u, v, &e);
+            var turn: f64 = d[0] * e[0] + d[1] * e[1] + d[2] * e[2];
+            if (turn > 0.0) {
+                var r: f64 = 1.0 + u * u + v * v;
+                var weight: f64 = turn / (r * f64_sqrt(r));     # a texel at a corner covers less of the view
+                sum = sum + weight * _kv_room(e[0], e[1], e[2]);
+                all = all + weight;
+            }
+        }
+    }
+    return sum / all;
+}
+
+# The room as a cube map of n by n texels: as a mirror sees it, or, when `matt` is 1, as a matt surface does.
+fn _kv_cube(ctx, n, matt, a): i64 {
+    var faces: i64[12];
+    var texels = alloc_via(a, n * n * 16);
+    if (texels == 0) { return 0; }
+    for (var face = 0; face < 6; face = face + 1) {
+        for (var i = 0; i < n * n; i = i + 1) {
+            var d: f64[3];
+            _kv_face(face, _kv_texel(i % n, n), _kv_texel(i / n, n), &d);
+            var light: f64 = 0.0;
+            if (matt == 1) { light = _kv_matt(&d); } else { light = _kv_room(d[0], d[1], d[2]); }
+            for (var c = 0; c < 3; c = c + 1) { store32(texels + i * 16 + c * 4, f32_from(light)); }
+            store32(texels + i * 16 + 12, f32_from(1.0));
+        }
+        var bytes = alloc_via(a, n * n * 8);
+        if (bytes == 0) { return 0; }
+        sr_face_encode(SR_FACE_F16, texels, n * n, bytes);
+        faces[face * 2] = bytes;
+        faces[face * 2 + 1] = n * n * 8;
+    }
+    var t, e = SrEnvironmentMap_from_faces_hdr(ctx, &faces, n, a);
+    if (is_ok(t) != 1) { return 0; }
+    return e;
+}
+
+# How much a surface mirrors for each angle (across) and roughness (down), as a scale and an offset for its color
+# (Karis 2014, "Physically Based Shading on Mobile", which fits a curve to the exact integral).
+fn _kv_mirror_table(ctx, a): i64 {
+    var n = 64;
+    var px = alloc_via(a, n * n * 4);
+    if (px == 0) { return 0; }
+    for (var i = 0; i < n * n; i = i + 1) {
+        var turn: f64 = (f64_from(i % n) + 0.5) / f64_from(n);
+        var rough: f64 = (f64_from(i / n) + 0.5) / f64_from(n);
+        var x: f64 = 1.0 - rough;
+        var y: f64 = 0.0425 - 0.0275 * rough;
+        var z: f64 = 1.04 - 0.572 * rough;
+        var w: f64 = 0.022 * rough - 0.04;
+        var curve: f64 = ganita_f64_exp_cr(-9.28 * turn * 0.6931471805599453);
+        if (x * x < curve) { curve = x * x; }
+        curve = curve * x + y;
+        store8(px + i * 4, _kv_unit(z - 1.04 * curve));
+        store8(px + i * 4 + 1, _kv_unit(w + 1.04 * curve));
+        store8(px + i * 4 + 2, 0);
+        store8(px + i * 4 + 3, 255);
+    }
+    var t, v = SrTexture_from_rgba_linear(ctx, px, n * n * 4, n, n, sr_create_default_sampler(ctx));
+    if (is_ok(t) != 1) { return 0; }
+    return v;
+}
+fn _kv_unit(x: f64): i64 {
+    if (!(x > 0.0)) { return 0; }
+    if (x > 1.0) { return 255; }
+    return f64_to(x * 255.0 + 0.5);
+}
+
+# ── meshes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds the triangles of `g` seen from inside to vb and ib: turned around, their normals too. Their color is `rgb` (3
+# f32), or stays when that is 0.
+fn _kv_inside(g: *KvGroup, vb: *KatachiBuf, ib: *KatachiBuf, rgb): i64 {
+    var gv: *KatachiBuf = _kv_vertices(g);
+    var gi: *KatachiBuf = _kv_indices(g);
+    var base = vb.len;
+    var n = gv.len;                                  # vb may be g's own: only what was there before is read
+    var count = gi.len;
+    var to = _katachi_buf_add(vb, n, _KV_VERTEX);
+    var ix = _katachi_buf_add(ib, count, 4);
+    if (to == 0 || ix == 0) { return 0; }
+    for (var i = 0; i < n; i = i + 1) {
+        var p = to + i * _KV_VERTEX;
+        memcpy(p, gv.ptr + i * _KV_VERTEX, _KV_VERTEX);
+        for (var c = 0; c < 3; c = c + 1) {
+            store32(p + 12 + c * 4, load32(p + 12 + c * 4) ^ 0x80000000);
+            if (rgb != 0) { store32(p + 32 + c * 4, load32(rgb + c * 4)); }
+        }
+        if (rgb != 0) { store32(p + 44, f32_from(1.0)); }
+    }
+    for (var i = 0; i < count; i = i + 3) {
+        store32(ix + i * 4, base + load32(gi.ptr + i * 4));
+        store32(ix + (i + 1) * 4, base + load32(gi.ptr + (i + 2) * 4));
+        store32(ix + (i + 2) * 4, base + load32(gi.ptr + (i + 1) * 4));
+    }
+    return 1;
+}
+
+# Gives each vertex of `g` the color of its normal.
+fn _kv_color_normals(g: *KvGroup): i64 {
+    var vb: *KatachiBuf = _kv_vertices(g);
+    for (var i = 0; i < vb.len; i = i + 1) {
+        var p = vb.ptr + i * _KV_VERTEX;
+        for (var c = 0; c < 3; c = c + 1) {
+            var x: f64 = f32_to(load32(p + 12 + c * 4));
+            store32(p + 32 + c * 4, f32_from(_katachi_linear(f64_to(x * 127.5 + 127.5))));
+        }
+        store32(p + 44, f32_from(1.0));
+    }
+    return 0;
+}
+
+# The alpha that is drawn where the own alpha of `m`, which doesn't blend, is x: 0 in a hole, else 1.
+fn _kv_alpha(m: *KvMaterial, x: f64): f64 {
+    if (m.kind == KV_MASK && x < m.cutoff) { return 0.0; }
+    return 1.0;
+}
+
+var _kv_drawn: u8[256];                              # for each byte of a picture's alpha, the one that is drawn
+
+# The bind group of the picture of `m`, its alpha changed to what is drawn, or 0 when it can't be read.
+fn _kv_skin(ctx, s: *KvScene, m: *KvMaterial, layout): i64 {
+    var bytes = load64(s.images + m.image * 16);
+    var size = load64(s.images + m.image * 16 + 8);
+    if (size <= 0) { return 0; }
+    var err: i64[1];
+    var image = chitra_image_decode_budget_via(fl_allocator(), bytes, size, 268435456, &err);
+    if (image == 0) { return 0; }
+    var width = chitra_image_width(image);
+    var height = chitra_image_height(image);
+    var px = chitra_image_pixels(image);
+    for (var a = 0; a < 256 && m.kind != KV_BLEND; a = a + 1) {
+        var drawn: f64 = _kv_alpha(m, m.alpha * f64_from(a) / 255.0);
+        store8(&_kv_drawn + a, f64_to(drawn * 255.0));
+    }
+    if (m.kind != KV_BLEND) {
+        for (var i = 0; i < width * height; i = i + 1) {
+            store8(px + i * 4 + 3, load8(&_kv_drawn + load8(px + i * 4 + 3)));
+        }
+    }
+    var t, texture = SrTexture_from_rgba(ctx, px, width * height * 4, width, height);
+    chitra_image_free(image);
+    if (is_ok(t) != 1) { return 0; }
+    return SrTexture_bind_group(texture, ctx, layout);
+}
+
+# The floor under the scene: a disc that fades out.
+fn _kv_floor(ctx, s: *KvScene): i64 {
+    var low: *f64 = _kv_low(s);
+    var high: *f64 = _kv_high(s);
+    var r: f64 = kv_radius(s);
+    var n = 96;
+    var v = fl_alloc((2 * n + 1) * _KV_VERTEX);
+    var ix = fl_alloc(n * 9 * 4);
+    var mesh = 0;
+    if (v != 0 && ix != 0) {
+        memset(v, 0, (2 * n + 1) * _KV_VERTEX);
+        for (var i = 0; i <= 2 * n; i = i + 1) {
+            var p = v + i * _KV_VERTEX;
+            var si: f64[1];
+            var co: f64[1];
+            var reach: f64 = 0.0;
+            var solid: f64 = 1.0;
+            si[0] = 0.0;
+            co[0] = 0.0;
+            if (i > 0) {
+                _katachi_circle((i - 1) % n, n, &si, &co);
+                reach = r * 1.3;
+                if (i > n) { reach = r * 4.5; solid = 0.0; }
+            }
+            store32(p, f32_from((low[0] + high[0]) / 2.0 + reach * co[0]));
+            store32(p + 4, f32_from(low[1] - r * 0.001));
+            store32(p + 8, f32_from((low[2] + high[2]) / 2.0 - reach * si[0]));
+            store32(p + 16, f32_from(1.0));
+            for (var c = 0; c < 3; c = c + 1) { store32(p + 32 + c * 4, f32_from(0.12)); }
+            store32(p + 44, f32_from(solid));
+        }
+        for (var k = 0; k < n; k = k + 1) {
+            var a = 1 + k;
+            var b = 1 + (k + 1) % n;
+            var q = ix + k * 36;
+            store32(q, 0);
+            store32(q + 4, a);
+            store32(q + 8, b);
+            store32(q + 12, a);
+            store32(q + 16, a + n);
+            store32(q + 20, b + n);
+            store32(q + 24, a);
+            store32(q + 28, b + n);
+            store32(q + 32, b);
+        }
+        mesh = SrMesh_new(ctx, v, 2 * n + 1, ix, n * 9);
+    }
+    if (v != 0) { fl_free(v); }
+    if (ix != 0) { fl_free(ix); }
+    return mesh;
+}
+
+# ── the studio ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Prepares the scene for drawing in `mode`: 0, or what failed. `plain` leaves out the floor and the warning colors. In
+# KV_NORMALS mode the scene's vertices take the colors of their normals.
+fn kv_studio(k: *KvStudio, ctx, s: *KvScene, mode, plain): cstring {
+    memset(k, 0, sizeof(KvStudio));
+    k.ctx = ctx;
+    k.mode = mode;
+    k.plain = plain;
+    var a = arena_allocator_growable(1048576);
+    if (a == 0) { return "out of memory"; }
+    var tp, pipeline = SrMeshPipeline_new(ctx, MABDA_TEXFMT_RGBA8_SRGB);
+    if (is_ok(tp) != 1) { return "the GPU refuses the mesh pipeline"; }
+    k.pipeline = pipeline;
+    var tl, lines = SrLinePipeline_new(ctx, MABDA_TEXFMT_RGBA8_SRGB);
+    if (is_ok(tl) != 1) { return "the GPU refuses the line pipeline"; }
+    k.lines = lines;
+    var ts, shadow = SrShadowPipeline_new(ctx);
+    if (is_ok(ts) != 1) { return "the GPU refuses the shadow pipeline"; }
+    k.shadow = shadow;
+    k.shadow_map = SrShadowMap_new(ctx, 2048);
+    if (k.shadow_map == 0) { return "the GPU refuses the shadow map"; }
+    var tg, group = SrMeshPipeline_create_shadow_bind_group(pipeline, ctx, k.shadow_map);
+    if (is_ok(tg) != 1) { return "the GPU refuses the shadow map"; }
+    k.shadow_group = group;
+    var ti, room_layout = SrMeshPipeline_ibl_bind_group_layout(pipeline);
+    var tm, skin_layout = SrMeshPipeline_material_bind_group_layout(pipeline);
+    var room = _kv_cube(ctx, 64, 0, a);
+    var matt = _kv_cube(ctx, 8, 1, a);
+    var table = _kv_mirror_table(ctx, a);
+    var white: u8[4];
+    store32(&white, 0xFFFFFFFF);
+    var tw, even = SrEnvironmentMap_solid_color(ctx, &white);
+    var none: u8[4];
+    store32(&none, 0xFF000000);                      # mirrors nothing: what is drawn with it keeps its own color
+    var tb, black = SrTexture_from_rgba_linear(ctx, &none, 4, 1, 1, sr_create_default_sampler(ctx));
+    if (room == 0 || matt == 0 || table == 0 || is_ok(tw) != 1 || is_ok(tb) != 1) { return "the GPU refuses the room"; }
+    k.room = SrIblBindGroup_new(ctx, room_layout, matt, room, table);
+    k.flat = SrIblBindGroup_new(ctx, room_layout, even, even, black);
+    var tk, plain_skin = SrMaterial_default_material(ctx, skin_layout);
+    if (k.room == 0 || k.flat == 0 || is_ok(tk) != 1) { return "the GPU refuses the materials"; }
+    k.white = plain_skin;
+
+    var n = kv_materials(s);
+    k.meshes = _katachi_i64s(_katachi_words(n));
+    k.skins = _katachi_i64s(_katachi_words(n));
+    if (k.meshes == 0 || k.skins == 0) { return "out of memory"; }
+    var inside_v: KatachiBuf;
+    var inside_i: KatachiBuf;
+    katachi_buf_init(&inside_v);
+    katachi_buf_init(&inside_i);
+    var magenta: u8[12];
+    store32(&magenta, f32_from(1.0));
+    store32(&magenta + 4, f32_from(0.0));
+    store32(&magenta + 8, f32_from(0.5));
+    var ok = 1;
+    for (var i = 0; i < n && ok == 1; i = i + 1) {
+        var g: *KvGroup = kv_group(s, i);
+        var m: *KvMaterial = kv_material(s, i);
+        var vb: *KatachiBuf = _kv_vertices(g);
+        var ib: *KatachiBuf = _kv_indices(g);
+        if (ib.len == 0) { continue; }
+        if (m.two_sided == 1) { ok = _kv_inside(g, vb, ib, 0); }
+        elif (plain == 0) { ok = _kv_inside(g, &inside_v, &inside_i, &magenta); }
+        if (ok == 1 && mode == KV_NORMALS) { _kv_color_normals(g); }
+        for (var j = 0; j < vb.len && m.kind != KV_BLEND; j = j + 1) {
+            store32(vb.ptr + j * _KV_VERTEX + 44, f32_from(1.0));       # the vertices' own alpha means nothing here
+        }
+        if (ok == 1) { k.meshes[i] = SrMesh_new(ctx, vb.ptr, vb.len, ib.ptr, ib.len); }
+        if (k.meshes[i] == 0) { ok = 0; }
+        k.skins[i] = load64(plain_skin + 24);
+        if (ok == 1 && mode == KV_SHADED && m.image >= 0) {
+            var skin = _kv_skin(ctx, s, m, skin_layout);
+            if (skin != 0) { k.skins[i] = skin; }
+            else { kv_warn("katachi-view: a picture in the file can't be read, its material is drawn without it"); }
+        }
+    }
+    if (ok == 1 && inside_i.len > 0) {
+        k.inside = SrMesh_new(ctx, inside_v.ptr, inside_v.len, inside_i.ptr, inside_i.len);
+        if (k.inside == 0) { ok = 0; }
+    }
+    katachi_buf_drop(&inside_v);
+    katachi_buf_drop(&inside_i);
+    if (ok == 1 && plain == 0) {
+        k.floor = _kv_floor(ctx, s);
+        if (k.floor == 0) { ok = 0; }
+    }
+    if (ok == 0) { return "the model doesn't fit into the GPU's memory"; }
+    return 0;
+}
+
+fn _kv_put3(p, x: f64, y: f64, z: f64) {
+    store32(p, f32_from(x));
+    store32(p + 4, f32_from(y));
+    store32(p + 8, f32_from(z));
+    return p;
+}
+
+# Sets the lights for a camera, and draws the shadow map of the first one: 1, or 0.
+fn _kv_light_up(k: *KvStudio, s: *KvScene, c: *KvCamera): i64 {
+    var right: *f64 = _kv_axis(c, offsetof(KvCamera, right));
+    var back: *f64 = _kv_axis(c, offsetof(KvCamera, back));
+    var low: *f64 = _kv_low(s);
+    var high: *f64 = _kv_high(s);
+    var r: f64 = kv_radius(s);
+    # Along the ground towards the camera; seen from straight above, the picture's own down.
+    var flat: f64[3];
+    flat[0] = -right[2];
+    flat[1] = 0.0;
+    flat[2] = right[0];
+    var lights: u8[192];
+    var d: u8[12];
+    var rgb: u8[12];
+    # The key light comes from the upper left behind the camera, the fill from the right, the last from behind.
+    _kv_put3(&d, 0.62 * right[0] - 0.55 * flat[0], -1.0, 0.62 * right[2] - 0.55 * flat[2]);
+    var direction: u8[12];
+    memcpy(&direction, &d, 12);
+    SrGpuLight_directional(&d, _kv_put3(&rgb, 1.0, 0.97, 0.92), f32_from(1.9), &lights);
+    _kv_put3(&d, -0.9 * right[0] - 0.45 * flat[0], -0.35, -0.9 * right[2] - 0.45 * flat[2]);
+    SrGpuLight_directional(&d, _kv_put3(&rgb, 0.86, 0.93, 1.0), f32_from(0.55), &lights + 64);
+    # Steep, or it would glare on flat tops.
+    _kv_put3(&d, 0.25 * right[0] + 0.55 * flat[0], -1.0, 0.25 * right[2] + 0.55 * flat[2]);
+    SrGpuLight_directional(&d, _kv_put3(&rgb, 1.0, 1.0, 1.0), f32_from(0.4), &lights + 128);
+    var set: u8[544];
+    SrLightArrayUniforms_default(&set);
+    _kv_put3(&rgb, 1.0, 1.0, 1.0);
+    SrLightArrayUniforms_set_ambient(&set, &rgb, f32_from(1.0));
+    if (k.mode == KV_NORMALS) { SrLightArrayUniforms_set_lights(&set, &lights, 0); }
+    else { SrLightArrayUniforms_set_lights(&set, &lights, 3); }
+    if (SrMeshPipeline_update_lights(k.pipeline, k.ctx, &set) != 0) { return 0; }
+
+    var middle: u8[12];
+    _kv_put3(&middle, (low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0, (low[2] + high[2]) / 2.0);
+    var matrix: u8[64];
+    sr_directional_light_matrix_at(&direction, &middle, f32_from(r * 1.05), f32_from(-4.0 * r), f32_from(4.0 * r),
+      &matrix);
+    var both: u8[128];
+    SrShadowUniforms_default(&both);
+    memcpy(&both, &matrix, 64);
+    if (SrShadowPipeline_update_uniforms(k.shadow, k.ctx, &both) != 0) { return 0; }
+    var cast: *i64 = _katachi_i64s(_katachi_words(kv_materials(s)));
+    if (cast == 0) { return 0; }
+    var n = 0;
+    for (var i = 0; i < kv_materials(s); i = i + 1) {
+        if (k.meshes[i] != 0) {
+            cast[n] = k.meshes[i];
+            n = n + 1;
+        }
+    }
+    var ok = SrShadowPipeline_render(k.shadow, k.ctx, k.shadow_map, cast, n) == 0;
+    fl_free(cast);
+    var pass: u8[80];
+    SrShadowPassUniforms_default(&pass);
+    memcpy(&pass, &matrix, 64);
+    if (SrMeshPipeline_update_shadow_pass(k.pipeline, k.ctx, &pass) != 0) { return 0; }
+    return ok;
+}
+
+# Draws one mesh in the light of `room` over what is there. The first clears the picture to `back` (an SrColor); for the
+# others that is 0.
+fn _kv_draw_mesh(k: *KvStudio, mesh, skin, m: *KvMaterial, room, target, depth, back): i64 {
+    var u: u8[32];
+    memset(&u, 0, 32);
+    _kv_put3(&u, m.red, m.green, m.blue);
+    var alpha: f64 = m.alpha;
+    if (m.kind != KV_BLEND) {
+        alpha = 1.0;                                 # a picture has its holes already; without one there is one alpha
+        if (m.image < 0) { alpha = _kv_alpha(m, m.alpha); }
+    }
+    store32(&u + 12, f32_from(alpha));
+    store32(&u + 16, f32_from(m.metal));
+    store32(&u + 20, f32_from(m.rough));
+    if (SrMeshPipeline_update_material(k.pipeline, k.ctx, &u) != 0) { return 0; }
+    var d: i64[8];
+    d[0] = target;
+    d[1] = depth;
+    d[2] = mesh;
+    d[3] = skin;
+    d[4] = k.shadow_group;
+    d[5] = load64(room);
+    d[6] = back;
+    d[7] = back == 0;                                # keep the depth, unless this one begins the picture
+    return SrMeshPipeline_draw(k.pipeline, k.ctx, &d) == 0;
+}
+
+# Draws the lines of `list` (view/edges.cyr's) `thick` pixels wide, a little nearer to the camera than they are, so that
+# the surface they lie on doesn't hide them.
+fn _kv_draw_lines(k: *KvStudio, s: *KvScene, c: *KvCamera, list: *KatachiBuf, thick, color, height, target,
+  depth): i64 {
+    if (list.len == 0) { return 1; }
+    if (list.len > 200000) { thick = 1; }
+    var batch = SrLineBatch_with_capacity(list.len * thick * thick);
+    if (batch == 0) { return 0; }
+    var right: *f64 = _kv_axis(c, offsetof(KvCamera, right));
+    var up: *f64 = _kv_axis(c, offsetof(KvCamera, up));
+    var back: *f64 = _kv_axis(c, offsetof(KvCamera, back));
+    var eye: f64[3];
+    kv_eye(c, &eye);
+    var nearer: f64 = kv_radius(s) * 0.004;
+    var ok = 1;
+    for (var i = 0; i < list.len && ok == 1; i = i + 1) {
+        for (var j = 0; j < thick * thick && ok == 1; j = j + 1) {
+            var x: f64 = f64_from(2 * (j % thick) - thick + 1) / 2.0;
+            var y: f64 = f64_from(2 * (j / thick) - thick + 1) / 2.0;
+            if (thick > 2 && x * x + y * y > f64_from(thick * thick) / 4.0) { continue; }
+            var ends: u8[24];
+            for (var e = 0; e < 2; e = e + 1) {
+                var p: f64[3];
+                var d: f64[3];
+                for (var a = 0; a < 3; a = a + 1) {
+                    p[a] = f32_to(load32(list.ptr + i * 24 + e * 12 + a * 4));
+                    d[a] = eye[a] - p[a];
+                }
+                var far: f64 = c.z - _kv_dot(back, p[0], p[1], p[2]);
+                var pixel: f64 = 2.0 * far * c.high / f64_from(height);
+                var pull: f64 = nearer / f64_sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                for (var a = 0; a < 3; a = a + 1) {
+                    var at: f64 = p[a] + d[a] * pull + (right[a] * x + up[a] * y) * pixel;
+                    store32(&ends + e * 12 + a * 4, f32_from(at));
+                }
+            }
+            ok = SrLineBatch_line(batch, &ends, &ends + 12, color);
+        }
+    }
+    var matrix: u8[64];
+    kv_matrix(c, &matrix);
+    if (ok == 1) { ok = SrLinePipeline_update_view_proj(k.lines, k.ctx, &matrix) == 0; }
+    if (ok == 1) { ok = SrLinePipeline_draw(k.lines, k.ctx, target, depth, batch) == 0; }
+    SrLineBatch_drop(batch);
+    return ok;
+}
+
+fn _kv_color(out, r: f64, g: f64, b: f64) {
+    _kv_put3(out, r, g, b);
+    store32(out + 12, f32_from(1.0));
+    return out;
+}
+
+# Draws the scene as camera `c` sees it into `out`, 2·width by 2·height RGBA pixels: 0, or what failed.
+fn kv_draw(k: *KvStudio, s: *KvScene, c: *KvCamera, width, height, out): cstring {
+    var w = 2 * width;
+    var h = 2 * height;
+    var target = gpu_render_target_create(k.ctx, w, h, MABDA_TEXFMT_RGBA8_SRGB, 1);
+    var depth = SrDepthBuffer_new(k.ctx, w, h);
+    if (target == 0 || depth == 0) { return "the GPU refuses a picture of this size"; }
+    var view: u8[192];
+    SrCameraUniforms_default(&view);
+    kv_matrix(c, &view);
+    var eye: f64[3];
+    kv_eye(c, &eye);
+    _kv_put3(&view + 128, eye[0], eye[1], eye[2]);
+    var ok = SrMeshPipeline_update_camera(k.pipeline, k.ctx, &view) == 0;
+    if (ok == 1) { ok = _kv_light_up(k, s, c); }
+    var back: u8[16];
+    _kv_color(&back, 0.030, 0.033, 0.038);
+    var first = &back;
+    var plain: KvMaterial;
+    plain.red = 1.0;
+    plain.green = 1.0;
+    plain.blue = 1.0;
+    plain.alpha = 1.0;
+    plain.kind = KV_BLEND;                           # the floor's edge fades
+    plain.image = -1;
+    plain.metal = 0.0;
+    plain.rough = 1.0;
+    var white = load64(k.white + 24);
+    if (ok == 1 && k.floor != 0) {
+        ok = _kv_draw_mesh(k, k.floor, white, &plain, k.room, target, depth, first);
+        first = 0;
+    }
+    # Materials with holes, and those that let light through, come last, over the others.
+    for (var pass = 0; pass < 2; pass = pass + 1) {
+        for (var i = 0; i < kv_materials(s) && ok == 1; i = i + 1) {
+            var m: *KvMaterial = kv_material(s, i);
+            if (k.meshes[i] == 0 || (m.kind != KV_OPAQUE) != pass) { continue; }
+            var skin = k.skins[i];
+            if (k.mode == KV_WIRE) {
+                plain.red = 0.42;
+                plain.green = 0.45;
+                plain.blue = 0.50;
+                plain.rough = 0.8;
+            }
+            if (k.mode != KV_SHADED) { m = &plain; }
+            var room = k.room;
+            if (k.mode == KV_NORMALS) { room = k.flat; }
+            ok = _kv_draw_mesh(k, k.meshes[i], skin, m, room, target, depth, first);
+            first = 0;
+        }
+        if (pass == 0 && k.inside != 0 && ok == 1) {
+            plain.red = 1.0;
+            plain.green = 1.0;
+            plain.blue = 1.0;
+            plain.rough = 1.0;
+            ok = _kv_draw_mesh(k, k.inside, white, &plain, k.flat, target, depth, first);
+            first = 0;
+        }
+    }
+    var ink: u8[16];
+    if (k.mode == KV_WIRE && ok == 1) {
+        _kv_color(&ink, 0.010, 0.016, 0.030);
+        ok = _kv_draw_lines(k, s, c, _kv_buf(s, offsetof(KvScene, wire)), 2, &ink, h, target, depth);
+    }
+    if (k.plain == 0 && ok == 1) {
+        _kv_color(&ink, 1.0, 0.015, 0.010);
+        ok = _kv_draw_lines(k, s, c, _kv_buf(s, offsetof(KvScene, open)), 5, &ink, h, target, depth);
+    }
+    if (ok == 1) { ok = gpu_render_target_read(k.ctx, target, out, w * h * 4) == 0; }
+    gpu_render_target_release(k.ctx, target);
+    SrDepthBuffer_drop(k.ctx, depth);
+    if (ok == 0) { return "the GPU refuses to draw"; }
+    return 0;
+}

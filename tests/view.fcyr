@@ -1,0 +1,102 @@
+# view.fcyr — damaged files for katachi-view's reader. Whatever is in them, it answers with a scene or with a reason: it
+# never crashes, never reads past the end and never leaves memory behind.
+
+include "src/lib.cyr"
+include "view/scene.cyr"
+include "view/edges.cyr"
+include "view/camera.cyr"
+
+var seed = 2463534242;
+
+# Marsaglia's xorshift64.
+fn next(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+fn below(n): i64 { return (next() >> 1) % n; }
+
+# A file with nodes in nodes, each moved, turned or scaled, and three materials.
+fn sample(out: *KatachiBuf) {
+    var m: KatachiMesh;
+    katachi_init(&m);
+    katachi_paint(&m, katachi_box(&m, "a", 1.0, 1.0, 1.0), katachi_material(&m, "x", 0x808080, 0.5, 0.5));
+    katachi_paint(&m, katachi_sphere(&m, "b", 1.0, 8, 4), katachi_material(&m, "y", 0x208040, 0.0, 0.9));
+    katachi_cone(&m, "c", 1.0, 0.0, 1.0, 5);
+    katachi_glb(&m, out, 0);
+    katachi_drop(&m);
+    # The nodes are written over the generator's three, which are longer, so that the lengths stay right.
+    var json = out.ptr + 20;
+    var len = load32(out.ptr + 12);
+    var from = 0;
+    while (from < len && memeq(json + from, "\"nodes\":[{", 10) == 0) { from = from + 1; }
+    var end = from;
+    while (end < len && memeq(json + end, "],\"meshes\"", 10) == 0) { end = end + 1; }
+    var nodes = "\"nodes\":[{\"mesh\":0,\"scale\":[2,-1,1]},{\"mesh\":1},{\"mesh\":2}";
+    if (strlen(nodes) <= end - from) {
+        memset(json + from, 32, end - from);
+        memcpy(json + from, nodes, strlen(nodes));
+    }
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    var good: KatachiBuf;
+    katachi_buf_init(&good);
+    sample(&good);
+    var s: KvScene;
+    kv_init(&s);
+    var first = kv_read(&s, good.ptr, good.len);
+    if (first != 0) {
+        println("fuzz: the sample itself is refused");
+        println(first);
+        return 1;
+    }
+    kv_drop(&s);
+    var held = fl_live_count();
+    var read = 0;
+    var rounds = 6000;
+    var json = load32(good.ptr + 12);
+    for (var i = 0; i < rounds; i = i + 1) {
+        var copy = fl_alloc(good.len);               # a block of its own, so that reading past its end shows
+        var len = good.len;
+        memcpy(copy, good.ptr, len);
+        if (below(10) == 0) { len = below(len) + 1; }
+        for (var k = below(3); k >= 0; k = k - 1) {
+            var at = below(len);
+            if (below(4) != 0 && json + 20 < len) { at = 20 + below(json); }
+            var kind = below(4);
+            if (kind == 0) { store8(copy + at, next() & 255); }
+            if (kind == 1) { store8(copy + at, 48 + below(10)); }
+            if (kind == 2) { store8(copy + at, load8("[]{},:-.\"e" + below(10))); }
+            if (kind == 3) { store8(copy + at, load8(copy + below(len))); }
+        }
+        if (kv_read(&s, copy, len) == 0) {
+            var c: KvCamera;
+            if (kv_edges(&s, 1) == 0) {
+                println("fuzz: no edges");
+                return 1;
+            }
+            kv_aim(&c, &s, f64_from(below(360)), f64_from(below(181) - 90), 64, 48, 0.05);
+            read = read + 1;
+        }
+        kv_drop(&s);
+        fl_free(copy);
+    }
+    if (fl_live_count() != held || fl_poison_violations() != 0) {
+        println("fuzz: memory left behind, or written where it shouldn't be");
+        return 1;
+    }
+    print("fuzz: ", 6);
+    fmt_int(read);
+    print(" damaged files read, ", 21);
+    fmt_int(rounds - read);
+    println(" refused");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

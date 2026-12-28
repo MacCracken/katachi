@@ -1,0 +1,128 @@
+# picture.cyr — a picture in memory: shrinking what the GPU drew, putting several into one, writing on it.
+#
+# Pixels are RGBA, one byte each, as sRGB. Everything is drawn twice as wide and twice as high as it will be seen, and
+# four pixels then become one. They are averaged as light, not as bytes: that gives edges their right brightness.
+
+struct KvPicture { px; width; height; }
+
+fn _kv_say(s: cstring): i64 { return print(s, strlen(s)); }
+
+# A line on the error output.
+fn kv_warn(s: cstring): i64 {
+    eprint(s, strlen(s));
+    return eprint("\n", 1);
+}
+
+var _kv_light: f64[256];                             # the light of each byte
+var _kv_step: f64[256];                              # the light halfway to the next byte
+var _kv_guess: u8[4096];                             # the byte near each 4096th of full light
+var _kv_ready = 0;
+
+fn _kv_tables() {
+    if (_kv_ready == 1) { return 0; }
+    for (var b = 0; b < 256; b = b + 1) { _kv_light[b] = _katachi_linear(b); }
+    for (var b = 0; b < 255; b = b + 1) { _kv_step[b] = (_kv_light[b] + _kv_light[b + 1]) / 2.0; }
+    _kv_step[255] = 2.0;
+    var b = 0;
+    for (var i = 0; i < 4096; i = i + 1) {
+        var x: f64 = f64_from(i) / 4096.0;
+        while (x > _kv_step[b]) { b = b + 1; }
+        store8(&_kv_guess + i, b);
+    }
+    kashi_font_init();
+    _kv_ready = 1;
+    return 0;
+}
+
+# The byte whose light is nearest to x, x being 0 to 1.
+fn _kv_byte(x: f64): i64 {
+    var i = f64_to(x * 4096.0);
+    if (i < 0) { return 0; }
+    if (i > 4095) { return 255; }
+    var b = load8(&_kv_guess + i);
+    while (x > _kv_step[b]) { b = b + 1; }
+    return b;
+}
+
+# Makes `p` a picture of width by height, all of it the color 0xRRGGBB: 1, or 0 when memory is refused.
+fn kv_picture(p: *KvPicture, width, height, rgb): i64 {
+    _kv_tables();
+    p.width = width;
+    p.height = height;
+    p.px = fl_alloc(width * height * 4);
+    if (p.px == 0) { return 0; }
+    for (var i = 0; i < width * height; i = i + 1) {
+        store32(p.px + i * 4, 0xFF000000 | ((rgb & 255) << 16) | (rgb & 0xFF00) | (rgb >> 16));
+    }
+    return 1;
+}
+
+fn kv_picture_drop(p: *KvPicture): i64 {
+    if (p.px != 0) { fl_free(p.px); }
+    p.px = 0;
+    return 0;
+}
+
+# Puts the 2·width by 2·height pixels at `from` into `p` with their upper left corner at (left, top), four to one.
+fn kv_shrink(p: *KvPicture, from, width, height, left, top): i64 {
+    _kv_tables();
+    var row = width * 8;
+    for (var y = 0; y < height; y = y + 1) {
+        for (var x = 0; x < width; x = x + 1) {
+            var a = from + y * 2 * row + x * 8;
+            var to = p.px + ((top + y) * p.width + left + x) * 4;
+            for (var c = 0; c < 3; c = c + 1) {
+                var sum: f64 = _kv_light[load8(a + c)] + _kv_light[load8(a + 4 + c)] + _kv_light[load8(a + row + c)]
+                + _kv_light[load8(a + row + 4 + c)];
+                store8(to + c, _kv_byte(sum / 4.0));
+            }
+            store8(to + 3, 255);
+        }
+    }
+    return 0;
+}
+
+# Fills a rectangle with the color 0xRRGGBB.
+fn kv_fill(p: *KvPicture, left, top, width, height, rgb): i64 {
+    for (var y = top; y < top + height; y = y + 1) {
+        for (var x = left; x < left + width; x = x + 1) {
+            if (x >= 0 && y >= 0 && x < p.width && y < p.height) {
+                store32(p.px + (y * p.width + x) * 4, 0xFF000000 | ((rgb & 255) << 16) | (rgb & 0xFF00) | (rgb >> 16));
+            }
+        }
+    }
+    return 0;
+}
+
+# Darkens a rectangle to a third of its bytes, so that letters can be read on it.
+fn kv_dim(p: *KvPicture, left, top, width, height): i64 {
+    for (var y = top; y < top + height; y = y + 1) {
+        for (var x = left; x < left + width; x = x + 1) {
+            if (x >= 0 && y >= 0 && x < p.width && y < p.height) {
+                var at = p.px + (y * p.width + x) * 4;
+                for (var c = 0; c < 3; c = c + 1) { store8(at + c, load8(at + c) / 3); }
+            }
+        }
+    }
+    return 0;
+}
+
+# Writes the text `s` in kashi's 8 by 16 letters, its upper left corner at (left, top), on a darker ground: where the
+# next letter would go. What isn't ASCII becomes a question mark.
+fn kv_write(p: *KvPicture, left, top, s: cstring, rgb): i64 {
+    var x = left;
+    kv_dim(p, left - 4, top - 1, 8 * strlen(s) + 8, 18);
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        if ((c & 0xC0) == 0x80) { continue; }        # the rest of a letter that has had its question mark
+        if (c < 32 || c > 126) { c = 63; }
+        for (var y = 0; y < 16; y = y + 1) {
+            var bits = kashi_glyph_row(KASHI_FONT_VGA_8X16, c, y);
+            for (var k = 0; k < 8; k = k + 1) {
+                if ((bits & (128 >> k)) != 0) { kv_fill(p, x + k, top + y, 1, 1, rgb); }
+            }
+        }
+        x = x + 8;
+    }
+    return x;
+}

@@ -4,11 +4,14 @@
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh models elf       # some parts
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, models and fuzz. It needs qemu-aarch64 and wine for the
-# other targets, and Khronos's gltf_validator, on the PATH or in $GLTF_VALIDATOR. What is missing is skipped by name.
+# The parts run at the same time: hygiene, elf, aarch64, pe, models, fuzz and view. It needs qemu-aarch64 and wine for
+# the other targets, Khronos's gltf_validator, on the PATH or in $GLTF_VALIDATOR, and for katachi-view what
+# scripts/build-view.sh names, and a GPU or Mesa's software driver. What is missing is skipped by name.
 #
-# A change to a model's bytes fails `models`. When it is meant, say so in the CHANGELOG and run
-#   bash scripts/gates.sh golden
+# A change to a model's bytes fails `models`, and one to the looks of a picture fails `view`. When it is meant, say so in
+# the CHANGELOG and run
+#   bash scripts/gates.sh golden       # the bytes of the sample models
+#   bash scripts/gates.sh pictures     # the approved pictures; look at them before you commit them
 set -u
 cd "$(dirname "$0")/.." || exit 2
 OUT=build/gates
@@ -23,10 +26,10 @@ bad() { echo "FAILED: $*"; exit 1; }
 part_hygiene() {
     local f
     cyrius deps --verify > "$OUT/deps.log" 2>&1 || { tail -5 "$OUT/deps.log"; bad "cyrius.lock"; }
-    for f in src/*.cyr programs/*.cyr examples/*.cyr tests/*.*cyr; do
+    for f in src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
     done
-    cyrius lint src/*.cyr programs/*.cyr examples/*.cyr > "$OUT/lint.log" 2>&1 || bad "lint"
+    cyrius lint src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/models/*.cyr > "$OUT/lint.log" 2>&1 || bad "lint"
     grep -q '^0 warnings total' "$OUT/lint.log" || { grep warn "$OUT/lint.log"; bad "lint"; }
     # src/lib.cyr and [lib] name the same modules in the same order.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
@@ -98,7 +101,85 @@ part_models() {
 
 part_fuzz() {
     cyrius fuzz --poison tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
-    grep 'files written' "$OUT/fuzz.log" | sed 's/.*fuzz: //'
+    grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
+}
+
+# The approved pictures: a name, a model of build_view_models and how to look at it.
+PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --normals" "tubes:b3:--view above"
+    "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain" "panes:panes:--view front --plain")
+view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
+view_models() { # the sample models, and those with a mistake
+    local i t jobs=()
+    for t in examples/stool examples/shapes tests/models/broken tests/models/look; do
+        cyrius build "$t.cyr" "$OUT/view/$(basename "$t")" > "$OUT/view/$(basename "$t").log" 2>&1 & jobs+=($!)
+    done
+    for t in "${jobs[@]}"; do wait "$t" || return 1; done
+    "$OUT/view/stool" build "$OUT/view/stool.glb" > /dev/null && "$OUT/view/shapes" build "$OUT/view/shapes.glb" > /dev/null || return 1
+    for i in 0 1 2 3; do "$OUT/view/broken" build "$OUT/view/b$i.glb" --set mistake=$i > /dev/null || return 1; done
+}
+view_ready() { # 0 when katachi-view is built and can draw; else says why not
+    mkdir -p "$OUT/view"
+    rm -f "$OUT/view.err"
+    if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then echo "SKIPPED: no mabda with wgpu-native"; return 1; fi
+    view_models & local models=$!
+    sh scripts/build-view.sh > "$OUT/build-view.log" 2>&1 || { tail -5 "$OUT/build-view.log"; bad "building katachi-view"; }
+    cp build/katachi-view "$OUT/katachi-view"
+    wait "$models" || { tail -3 "$OUT"/view/*.log; bad "building the models for katachi-view"; }
+    if ! view "$OUT/view/b0.glb" "$OUT/view/b0.png" > "$OUT/view/b0.told"; then
+        if grep -q 'there is no GPU' "$OUT/view.err"; then echo "SKIPPED: no GPU and no software driver"; return 1; fi
+        tail -5 "$OUT/view.err"
+        bad "drawing a box"
+    fi
+}
+draw_pictures() { # draw_pictures <dir> : the PICTURES, at the same time
+    local entry name rest jobs=() t
+    mkdir -p "$1"
+    for entry in "${PICTURES[@]}"; do
+        name=${entry%%:*}
+        rest=${entry#*:}
+        # shellcheck disable=SC2086 # the options are words
+        [ "${rest%%:*}" != panes ] || cp tests/models/panes.gltf "$OUT/view/panes.glb"      # a .gltf goes in as well
+        view "$OUT/view/${rest%%:*}.glb" "$1/$name.png" --size 320x240 ${rest#*:} > /dev/null & jobs+=($!)
+    done
+    for t in "${jobs[@]}"; do wait "$t" || return 1; done
+}
+part_view() {
+    local i w h magenta red entry name far
+    view_ready || return 0
+    # A mistake is seen at once, and a model without one shows nothing.
+    for i in 1 2 3; do view "$OUT/view/b$i.glb" "$OUT/view/b$i.png" > "$OUT/view/b$i.told" & done
+    wait
+    for i in 0 1 2 3; do
+        read -r w h magenta red < <("$OUT/view/look" count "$OUT/view/b$i.png") || bad "no picture of model $i"
+        [ "$w $h" = "1536 1152" ] || bad "the sheet of model $i is $w by $h"
+        if [ "$i" -eq 0 ]; then
+            [ "$magenta $red" = "0 0" ] || bad "a whole box shows $magenta magenta and $red red pixels"
+            grep -q 'no open edges' "$OUT/view/b0.told" || bad "a whole box has open edges"
+        else
+            [ "$magenta" -gt 10000 ] && [ "$red" -gt 1000 ] || bad "mistake $i shows only $magenta magenta and $red red pixels"
+            grep -qE '(4|24) open edges' "$OUT/view/b$i.told" || bad "mistake $i isn't counted: $(cat "$OUT/view/b$i.told")"
+        fi
+    done
+    draw_pictures "$OUT/pictures" || bad "drawing the approved pictures again"
+    for entry in "${PICTURES[@]}"; do
+        name=${entry%%:*}
+        far=$("$OUT/view/look" compare "tests/golden/$name.png" "$OUT/pictures/$name.png") || bad "no approved picture $name"
+        [ "$far" -le 25 ] || bad "$name looks different: $far in 10,000 pixels, see $OUT/pictures/$name.png"
+    done
+    # What can't be drawn: exit 1, a reason and no picture. A wrong command line: exit 2.
+    head -c 500 "$OUT/view/stool.glb" > "$OUT/view/cut.glb"
+    rm -f "$OUT/view/none.png"
+    for name in "$OUT/view/cut.glb" "$OUT/view/nothing.glb" scripts/gates.sh; do
+        view "$name" "$OUT/view/none.png" > /dev/null
+        [ $? -eq 1 ] && [ ! -e "$OUT/view/none.png" ] || bad "a file that can't be drawn: $name"
+    done
+    for name in "" "one.glb" "a.glb b.png --view sideways" "a.glb b.png --view 10,95" "a.glb b.png --size 9x9 --view front" \
+        "a.glb b.png --size 800x600" "a.glb b.png --wire --normals" "a.glb b.png c.png"; do
+        # shellcheck disable=SC2086 # the options are words
+        view $name > /dev/null
+        [ $? -eq 2 ] || bad "a wrong command line: $name"
+    done
+    echo "3 mistakes seen, ${#PICTURES[@]} pictures as approved"
 }
 
 if [ "${1:-}" = golden ]; then
@@ -109,9 +190,16 @@ if [ "${1:-}" = golden ]; then
     exit 0
 fi
 
+if [ "${1:-}" = pictures ]; then
+    view_ready || exit 1
+    draw_pictures tests/golden || exit 1
+    ls -l tests/golden/*.png
+    exit 0
+fi
+
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe models fuzz)
-cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe models fuzz view)
+cyrius deps --features view > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }

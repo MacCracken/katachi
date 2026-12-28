@@ -63,6 +63,10 @@ A face may have more than three corners and an outline that turns inward, but no
 `katachi_number` declares a number and `katachi_whole` a whole one: name, default, smallest, largest, and a line of help. Read them with
 `katachi_param` and `katachi_param_whole`. A value outside the range never reaches the model.
 
+## Looking at it
+
+`build/katachi-view stool.glb stool.png` draws it from six sides ([looking at a model](looking-at-a-model.md)).
+
 ## When something is wrong
 
 No call needs checking. The first error stays in the mesh, everything after it does nothing, and `build` says what it was and writes no file:

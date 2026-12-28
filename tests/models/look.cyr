@@ -1,0 +1,80 @@
+# look.cyr — looks at a picture for the tests of katachi-view.
+#
+#     look count A.png         its width and height, and how many pixels are magenta and how many are red
+#     look compare A.png B.png how many in 10,000 pixels differ by more than 24 of 255 in a color
+#
+# Drivers round differently, so an approved picture and a new one are never compared byte for byte.
+
+include "lib/sankoch-zlib.cyr"
+include "lib/chitra.cyr"
+
+fn load(path) {
+    var len = 0;
+    var bytes = file_read_whole_max(path, 268435456, &len);
+    if (bytes <= 0) { return 0; }
+    var err: i64[1];
+    return chitra_image_decode_budget_via(fl_allocator(), bytes, len, 268435456, &err);
+}
+
+fn number(n) {
+    fmt_int(n);
+    print(" ", 1);
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    args_init();
+    if (argc() < 3) { return 2; }
+    var a = load(argv(2));
+    if (a == 0) {
+        println("look: the first picture can't be read");
+        return 1;
+    }
+    var width = chitra_image_width(a);
+    var height = chitra_image_height(a);
+    var p = chitra_image_pixels(a);
+    if (streq(argv(1), "count") == 1) {
+        var magenta = 0;
+        var red = 0;
+        for (var i = 0; i < width * height; i = i + 1) {
+            var r = load8(p + i * 4);
+            var g = load8(p + i * 4 + 1);
+            var b = load8(p + i * 4 + 2);
+            if (r >= 230 && g <= 60 && b >= 140) { magenta = magenta + 1; }
+            if (r >= 200 && g <= 70 && b <= 70) { red = red + 1; }
+        }
+        number(width);
+        number(height);
+        number(magenta);
+        number(red);
+        println("");
+        return 0;
+    }
+    if (argc() < 4) { return 2; }
+    var c = load(argv(3));
+    if (c == 0) {
+        println("look: the second picture can't be read");
+        return 1;
+    }
+    if (chitra_image_width(c) != width || chitra_image_height(c) != height) {
+        println("10000");
+        return 0;
+    }
+    var q = chitra_image_pixels(c);
+    var differ = 0;
+    for (var i = 0; i < width * height; i = i + 1) {
+        var far = 0;
+        for (var k = 0; k < 3; k = k + 1) {
+            var d = load8(p + i * 4 + k) - load8(q + i * 4 + k);
+            if (d > 24 || d < -24) { far = 1; }
+        }
+        differ = differ + far;
+    }
+    number((differ * 10000 + width * height - 1) / (width * height));
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

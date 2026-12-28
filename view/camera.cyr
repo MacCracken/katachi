@@ -1,0 +1,134 @@
+# camera.cyr — where the camera stands, so that the model fills the picture.
+#
+# A view is a direction: `around` in degrees from the front (+Z) towards the right (+X), and `above` in degrees over the
+# horizon. The distance follows from the model: the nearest place from which every vertex is inside the picture, with
+# the model in its middle.
+
+# right, up and back are unit vectors, back pointing from the model to the camera. The eye is at x along right, y along
+# up and z along back. wide and high are the tangents of half the angles of view.
+struct KvCamera {
+    right: f64[3]; up: f64[3]; back: f64[3]; x: f64; y: f64; z: f64; wide: f64; high: f64; near: f64; far: f64;
+}
+
+fn _kv_axis(c: *KvCamera, offset): *f64 { var p = c; return p + offset; }
+
+fn _kv_dot(a: *f64, x: f64, y: f64, z: f64): f64 { return a[0] * x + a[1] * y + a[2] * z; }
+
+# Half the angle of view across the height: 14 degrees, that of a 90 mm lens. Little distortion.
+var _KV_HIGH: f64 = 0.24932800284318068;             # tan 14°
+
+# Aims `c` at the scene from (around, above), for a picture `width` by `height`. `margin` is the part of the picture
+# left free on each side, 0.05 for a twentieth.
+fn kv_aim(c: *KvCamera, s: *KvScene, around: f64, above: f64, width, height, margin: f64): i64 {
+    var sa: f64[1];
+    var ca: f64[1];
+    var se: f64[1];
+    var ce: f64[1];
+    _katachi_sincos(around, &sa, &ca);
+    _katachi_sincos(above, &se, &ce);
+    var right: *f64 = _kv_axis(c, offsetof(KvCamera, right));
+    var up: *f64 = _kv_axis(c, offsetof(KvCamera, up));
+    var back: *f64 = _kv_axis(c, offsetof(KvCamera, back));
+    right[0] = ca[0];
+    right[1] = 0.0;
+    right[2] = -sa[0];
+    back[0] = sa[0] * ce[0];
+    back[1] = se[0];
+    back[2] = ca[0] * ce[0];
+    up[0] = -(sa[0] * se[0]);
+    up[1] = ce[0];
+    up[2] = -(ca[0] * se[0]);
+    c.high = _KV_HIGH;
+    c.wide = _KV_HIGH * f64_from(width) / f64_from(height);
+    # A vertex at (x, y, z) in the camera's axes is inside when |x - eye.x| <= (eye.z - z) · tangent, and so for y. Each
+    # side gives the largest value of ±x + z · tangent; the two together give the distance and the middle.
+    var tx: f64 = c.wide * (1.0 - 2.0 * margin);
+    var ty: f64 = c.high * (1.0 - 2.0 * margin);
+    var most: f64[6];
+    var none = 1;
+    for (var i = 0; i < kv_materials(s); i = i + 1) {
+        var vb: *KatachiBuf = _kv_vertices(kv_group(s, i));
+        var ib: *KatachiBuf = _kv_indices(kv_group(s, i));
+        for (var k = 0; k < ib.len; k = k + 1) {
+            var p = vb.ptr + load32(ib.ptr + k * 4) * _KV_VERTEX;
+            var wx: f64 = f32_to(load32(p));
+            var wy: f64 = f32_to(load32(p + 4));
+            var wz: f64 = f32_to(load32(p + 8));
+            var x: f64 = _kv_dot(right, wx, wy, wz);
+            var y: f64 = _kv_dot(up, wx, wy, wz);
+            var z: f64 = _kv_dot(back, wx, wy, wz);
+            var here: f64[6];
+            here[0] = x + z * tx;
+            here[1] = -x + z * tx;
+            here[2] = y + z * ty;
+            here[3] = -y + z * ty;
+            here[4] = z;
+            here[5] = -z;
+            for (var j = 0; j < 6; j = j + 1) { if (none == 1 || here[j] > most[j]) { most[j] = here[j]; } }
+            none = 0;
+        }
+    }
+    var size: f64 = kv_radius(s);
+    c.z = (most[0] + most[1]) / (2.0 * tx);
+    var other: f64 = (most[2] + most[3]) / (2.0 * ty);
+    if (other > c.z) { c.z = other; }
+    c.x = (most[0] - most[1]) / 2.0;
+    c.y = (most[2] - most[3]) / 2.0;
+    if (c.z < most[4] + size * 0.05) { c.z = most[4] + size * 0.05; }      # flat and seen from its edge
+    c.near = (c.z - most[4]) * 0.5;                  # before the model, and before the floor in front of it
+    var farthest: f64 = c.z + most[5];               # from the eye to the last vertex
+    if (c.near > farthest * 0.02) { c.near = farthest * 0.02; }
+    c.far = farthest + size * 12.0;                  # the floor reaches far behind the model
+    return 0;
+}
+
+# Half the diagonal of the box around the scene.
+fn kv_radius(s: *KvScene): f64 {
+    var low: *f64 = _kv_low(s);
+    var high: *f64 = _kv_high(s);
+    var x: f64 = high[0] - low[0];
+    var y: f64 = high[1] - low[1];
+    var z: f64 = high[2] - low[2];
+    var r: f64 = f64_sqrt(x * x + y * y + z * z) / 2.0;
+    if (!(r > 0.0)) { r = 1.0; }
+    return r;
+}
+
+# Where the world position (x, y, z) falls in a picture of width by height: across at out[0], down at out[1].
+fn kv_project(c: *KvCamera, x: f64, y: f64, z: f64, width, height, out: *f64): i64 {
+    var a: f64 = _kv_dot(_kv_axis(c, offsetof(KvCamera, right)), x, y, z) - c.x;
+    var b: f64 = _kv_dot(_kv_axis(c, offsetof(KvCamera, up)), x, y, z) - c.y;
+    var d: f64 = c.z - _kv_dot(_kv_axis(c, offsetof(KvCamera, back)), x, y, z);
+    out[0] = (a / (d * c.wide) + 1.0) / 2.0 * f64_from(width);
+    out[1] = (1.0 - b / (d * c.high)) / 2.0 * f64_from(height);
+    return 0;
+}
+
+# The world position of the eye at out.
+fn kv_eye(c: *KvCamera, out: *f64): i64 {
+    var right: *f64 = _kv_axis(c, offsetof(KvCamera, right));
+    var up: *f64 = _kv_axis(c, offsetof(KvCamera, up));
+    var back: *f64 = _kv_axis(c, offsetof(KvCamera, back));
+    for (var i = 0; i < 3; i = i + 1) { out[i] = c.x * right[i] + c.y * up[i] + c.z * back[i]; }
+    return 0;
+}
+
+# The matrix from the world to WebGPU's clip space (depth 0 to 1) at out: 16 f32 by columns.
+fn kv_matrix(c: *KvCamera, out): i64 {
+    var right: *f64 = _kv_axis(c, offsetof(KvCamera, right));
+    var up: *f64 = _kv_axis(c, offsetof(KvCamera, up));
+    var back: *f64 = _kv_axis(c, offsetof(KvCamera, back));
+    var a: f64 = c.far / (c.near - c.far);
+    var b: f64 = c.near * c.far / (c.near - c.far);
+    for (var i = 0; i < 3; i = i + 1) {
+        store32(out + i * 16, f32_from(right[i] / c.wide));
+        store32(out + i * 16 + 4, f32_from(up[i] / c.high));
+        store32(out + i * 16 + 8, f32_from(a * back[i]));
+        store32(out + i * 16 + 12, f32_from(-back[i]));
+    }
+    store32(out + 48, f32_from(-c.x / c.wide));
+    store32(out + 52, f32_from(-c.y / c.high));
+    store32(out + 56, f32_from(b - a * c.z));
+    store32(out + 60, f32_from(c.z));
+    return 0;
+}

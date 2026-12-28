@@ -1,0 +1,310 @@
+# view.tcyr — katachi-view's half without a GPU: reading files, placing nodes, finding open edges, aiming the camera.
+
+include "src/lib.cyr"
+include "view/scene.cyr"
+include "view/edges.cyr"
+include "view/camera.cyr"
+include "tests/measure.cyr"
+
+var out: KatachiBuf = KatachiBuf { 0, 0, 0 };
+
+# A .glb from its JSON text and `n` bytes of data, in `out`.
+fn glb(json: cstring, data, n) {
+    out.len = 0;
+    var len = strlen(json);
+    var pad = (4 - len % 4) % 4;
+    var p = _katachi_buf_add(&out, 28 + len + pad + n, 1);
+    store32(p, 0x46546C67);
+    store32(p + 4, 2);
+    store32(p + 8, out.len);
+    store32(p + 12, len + pad);
+    store32(p + 16, 0x4E4F534A);
+    memcpy(p + 20, json, len);
+    memset(p + 20 + len, 32, pad);
+    p = p + 20 + len + pad;
+    store32(p, n);
+    store32(p + 4, 0x004E4942);
+    memcpy(p + 8, data, n);
+    return 0;
+}
+
+# The mesh `m` as a file, read into `s`.
+fn through_file(m: *KatachiMesh, s: *KvScene) {
+    assert_eq(katachi_glb(m, &out, 0), KATACHI_ERR_NONE, "written");
+    var bad = kv_read(s, out.ptr, out.len);
+    if (bad != 0) { println(bad); }
+    assert_eq(bad, 0, "...and read");
+    return 0;
+}
+
+fn open_edges(s: *KvScene): i64 {
+    assert_eq(kv_edges(s, 1), 1, "edges");
+    var b: *KatachiBuf = _kv_buf(s, offsetof(KvScene, open));
+    return b.len;
+}
+fn all_edges(s: *KvScene): i64 {
+    var b: *KatachiBuf = _kv_buf(s, offsetof(KvScene, wire));
+    return b.len;
+}
+
+# The volume that the scene's triangles enclose, above 0 when they look outward.
+fn volume(s: *KvScene): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < kv_materials(s); i = i + 1) {
+        var vb: *KatachiBuf = _kv_vertices(kv_group(s, i));
+        var ib: *KatachiBuf = _kv_indices(kv_group(s, i));
+        for (var k = 0; k < ib.len; k = k + 3) {
+            var v: f64[9];
+            for (var c = 0; c < 9; c = c + 1) {
+                v[c] = f32_to(load32(vb.ptr + load32(ib.ptr + (k + c / 3) * 4) * 48 + c % 3 * 4));
+            }
+            sum = sum + v[0] * (v[4] * v[8] - v[5] * v[7]) + v[1] * (v[5] * v[6] - v[3] * v[8])
+            + v[2] * (v[3] * v[7] - v[4] * v[6]);
+        }
+    }
+    return sum / 6.0;
+}
+
+# How many vertices have a normal that doesn't look the way of a triangle they belong to.
+fn wrong_normals(s: *KvScene): i64 {
+    var wrong = 0;
+    for (var i = 0; i < kv_materials(s); i = i + 1) {
+        var vb: *KatachiBuf = _kv_vertices(kv_group(s, i));
+        var ib: *KatachiBuf = _kv_indices(kv_group(s, i));
+        for (var k = 0; k < ib.len; k = k + 3) {
+            var a = vb.ptr + load32(ib.ptr + k * 4) * 48;
+            var b = vb.ptr + load32(ib.ptr + (k + 1) * 4) * 48;
+            var c = vb.ptr + load32(ib.ptr + (k + 2) * 4) * 48;
+            var u: f64[3];
+            var v: f64[3];
+            var n: f64[3];
+            var x: f64[3];
+            for (var j = 0; j < 3; j = j + 1) {
+                u[j] = f32_to(load32(b + j * 4)) - f32_to(load32(a + j * 4));
+                v[j] = f32_to(load32(c + j * 4)) - f32_to(load32(a + j * 4));
+                n[j] = f32_to(load32(a + 12 + j * 4));
+            }
+            hvec3d_cross(&x, &u, &v);
+            hvec3d_normalize_or_zero(&x, &x);
+            var along: f64 = hvec3d_dot(&x, &n);
+            if (!(along > 0.999)) { wrong = wrong + 1; }
+        }
+    }
+    return wrong;
+}
+
+fn box_is(s: *KvScene, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64): i64 {
+    var l: *f64 = _kv_low(s);
+    var h: *f64 = _kv_high(s);
+    var d: f64 = f64_abs(l[0] - x0) + f64_abs(l[1] - y0) + f64_abs(l[2] - z0) + f64_abs(h[0] - x1) + f64_abs(h[1] - y1)
+    + f64_abs(h[2] - z1);
+    return d < 0.000001;
+}
+
+var data: f32[18] = { 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0 };
+
+# A file with one triangle, (0,0,0) (2,0,0) (0,1,0), looking at +Z, and the given nodes.
+fn triangle_file(nodes: cstring) {
+    var json: u8[2048];
+    var n = 0;
+    var parts: i64[3];
+    parts[0] = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[";
+    parts[1] = nodes;
+    parts[2] = "],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1}}]}],"
+        + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],"
+        + "\"max\":[2,1,0]},{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],"
+        + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":36}],"
+        + "\"buffers\":[{\"byteLength\":72}]}";
+    for (var i = 0; i < 3; i = i + 1) {
+        memcpy(&json + n, parts[i], strlen(parts[i]));
+        n = n + strlen(parts[i]);
+    }
+    store8(&json + n, 0);
+    return glb(&json, &data, 72);
+}
+
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    var s: KvScene;
+    var c: KvCamera;
+    katachi_init(&m);
+    kv_init(&s);
+    katachi_buf_init(&out);
+
+    test_group("a closed model has no open edges");
+    var red = katachi_material(&m, "red", 0xFF0000, 0.25, 0.5);
+    katachi_paint(&m, katachi_box(&m, "box", 1.0, 2.0, 3.0), red);
+    through_file(&m, &s);
+    assert_eq(s.triangles, 12, "12 triangles");
+    assert(box_is(&s, -0.5, -1.0, -1.5, 0.5, 1.0, 1.5), "its box");
+    assert_eq(open_edges(&s), 0, "no open edge, though the sides share no vertices in the file");
+    assert_eq(all_edges(&s), 18, "12 edges and 6 diagonals");
+    var a: *KvMaterial = kv_material(&s, 0);
+    assert(a.red == 1.0 && a.green == 0.0 && a.metal == 0.25 && a.rough == 0.5 && a.alpha == 1.0, "its material");
+    assert_eq(kv_materials(&s), 2, "and the default one");
+    kv_drop(&s);
+
+    test_group("a face that is missing");
+    var fs: *KatachiBuf = _katachi_faces(&m);
+    var p: *KatachiPart = _katachi_part_at(&m, 1);
+    fs.len = 5;                                      # the bottom is the last
+    p.faces = 5;
+    var cs: *KatachiBuf = _katachi_corners(&m);
+    cs.len = 20;
+    through_file(&m, &s);
+    assert_eq(open_edges(&s), 4, "leaves four open edges");
+    kv_drop(&s);
+    katachi_drop(&m);
+
+    test_group("a face that is turned the wrong way");
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    var x: *KatachiCorner = _katachi_corner_at(&m, 5);
+    var y: *KatachiCorner = _katachi_corner_at(&m, 7);
+    var t = x.vertex;
+    x.vertex = y.vertex;
+    y.vertex = t;
+    through_file(&m, &s);
+    assert_eq(open_edges(&s), 4, "all four of its edges show it");
+    kv_drop(&s);
+    katachi_drop(&m);
+
+    test_group("two boxes side by side are each closed");
+    katachi_box(&m, "a", 1.0, 1.0, 1.0);
+    katachi_move(&m, katachi_box(&m, "b", 1.0, 1.0, 1.0), 1.0, 0.0, 0.0);
+    through_file(&m, &s);
+    assert_eq(open_edges(&s), 0, "even with a side in common");
+    kv_drop(&s);
+    katachi_drop(&m);
+
+    test_group("vertices are one only where they are the same in x, y and z");
+    var table = _katachi_words(16);                  # 8 places for 8 positions: some must move on to the next one
+    var places: f32[72];
+    var wrong = 0;
+    for (var i = 0; i < 24; i = i + 1) {
+        places[i * 3] = f32_from(f64_from(i & 1));
+        places[i * 3 + 1] = f32_from(f64_from((i >> 1) & 1));
+        places[i * 3 + 2] = f32_from(f64_from((i >> 2) & 1));
+        if (_kv_weld(table, 3, &places + i * 12, i) != i % 8) { wrong = wrong + 1; }
+    }
+    fl_free(table);
+    assert_eq(wrong, 0, "24 vertices at the corners of a cube are 8");
+
+    test_group("the camera takes the whole model in, from anywhere");
+    katachi_turn(&m, katachi_cone(&m, "cone", 0.5, 0.1, 3.0, 24), KATACHI_Z, 50.0);
+    katachi_move(&m, KATACHI_ALL, 7.0, -3.0, 11.0);
+    through_file(&m, &s);
+    var outside = 0;
+    var loose = 0;
+    var differ = 0;
+    for (var around = -180; around < 180; around = around + 40) {
+        for (var above = -90; above <= 90; above = above + 30) {
+            kv_aim(&c, &s, f64_from(around), f64_from(above), 640, 480, 0.05);
+            var most: f64[4];                        # left, right, top and bottom room, as a part of the picture
+            for (var i = 0; i < 4; i = i + 1) { most[i] = 1.0; }
+            var mat: u8[64];
+            kv_matrix(&c, &mat);
+            var vb: *KatachiBuf = _kv_vertices(kv_group(&s, 0));
+            for (var i = 0; i < vb.len; i = i + 1) {
+                var v: f64[4];
+                var at: f64[2];
+                for (var k = 0; k < 3; k = k + 1) { v[k] = f32_to(load32(vb.ptr + i * 48 + k * 4)); }
+                v[3] = 1.0;
+                kv_project(&c, v[0], v[1], v[2], 640, 480, &at);
+                var room: f64[4];
+                room[0] = at[0] / 640.0;
+                room[1] = 1.0 - at[0] / 640.0;
+                room[2] = at[1] / 480.0;
+                room[3] = 1.0 - at[1] / 480.0;
+                for (var k = 0; k < 4; k = k + 1) { if (room[k] < most[k]) { most[k] = room[k]; } }
+                var clip: f64[4];
+                for (var r = 0; r < 4; r = r + 1) {
+                    clip[r] = 0.0;
+                    for (var k = 0; k < 4; k = k + 1) { clip[r] = clip[r] + f32_to(load32(&mat + k * 16 + r * 4)) * v[k]; }
+                }
+                var px: f64 = (clip[0] / clip[3] + 1.0) * 320.0;
+                var py: f64 = (1.0 - clip[1] / clip[3]) * 240.0;
+                if (f64_abs(px - at[0]) + f64_abs(py - at[1]) > 0.01) { differ = differ + 1; }
+                if (!(clip[2] > 0.0 && clip[2] < clip[3])) { outside = outside + 1; }
+            }
+            for (var k = 0; k < 4; k = k + 1) { if (most[k] < 0.0499) { outside = outside + 1; } }
+            var across: f64 = f64_abs(most[0] - 0.05) + f64_abs(most[1] - 0.05);
+            var down: f64 = f64_abs(most[2] - 0.05) + f64_abs(most[3] - 0.05);
+            if (across > 0.001 && down > 0.001) { loose = loose + 1; }
+        }
+    }
+    assert_eq(outside, 0, "no vertex outside the margin, from 63 directions");
+    assert_eq(loose, 0, "and it touches the margin on two opposite sides");
+    assert_eq(differ, 0, "the matrix for the GPU says the same");
+    kv_drop(&s);
+    katachi_drop(&m);
+
+    test_group("nodes put meshes in their places");
+    triangle_file("{\"mesh\":0}");
+    assert_eq(kv_read(&s, out.ptr, out.len), 0, "one node: read");
+    assert(box_is(&s, 0.0, 0.0, 0.0, 2.0, 1.0, 0.0), "where it was made");
+    assert_eq(wrong_normals(&s), 0, "its normals look the way of the triangle");
+    kv_drop(&s);
+    triangle_file("{\"mesh\":0,\"translation\":[10,20,30],\"scale\":[2,3,1]}");
+    assert_eq(kv_read(&s, out.ptr, out.len), 0, "moved and scaled: read");
+    assert(box_is(&s, 10.0, 20.0, 30.0, 14.0, 23.0, 30.0), "scaled first, then moved");
+    kv_drop(&s);
+    # A quarter turn about Y takes +X to -Z. The child is moved by 5 along its parent's X.
+    triangle_file("{\"children\":[1],\"rotation\":[0,0.70710678118654757,0,0.70710678118654757]},"
+      + "{\"mesh\":0,\"translation\":[5,0,0]}");
+    assert_eq(kv_read(&s, out.ptr, out.len), 0, "a child of a turned node: read");
+    assert(box_is(&s, 0.0, 0.0, -7.0, 0.0, 1.0, -5.0), "its place follows its parent");
+    assert_eq(wrong_normals(&s), 0, "and so do its normals");
+    kv_drop(&s);
+    triangle_file("{\"children\":[1],\"translation\":[1,2,3],\"scale\":[2,2,2]},{\"children\":[2],\"translation\":[10,0,0]},"
+      + "{\"mesh\":0,\"translation\":[0,100,0]}");
+    assert_eq(kv_read(&s, out.ptr, out.len), 0, "a grandchild: read");
+    assert(box_is(&s, 21.0, 202.0, 3.0, 25.0, 204.0, 3.0), "1 + 2 (10 + x), 2 + 2 (100 + y), 3");
+    kv_drop(&s);
+    triangle_file("{\"mesh\":0,\"matrix\":[0,0,-1,0, 0,1,0,0, 1,0,0,0, 3,4,5,1]}");
+    assert_eq(kv_read(&s, out.ptr, out.len), 0, "a matrix: read");
+    assert(box_is(&s, 3.0, 4.0, 3.0, 3.0, 5.0, 5.0), "the same turn, written as columns");
+    assert_eq(wrong_normals(&s), 0, "and its normals");
+    kv_drop(&s);
+    triangle_file("{\"mesh\":0,\"scale\":[-1,1,1]}");
+    assert_eq(kv_read(&s, out.ptr, out.len), 0, "a mirror: read");
+    assert(box_is(&s, -2.0, 0.0, 0.0, 0.0, 1.0, 0.0), "on the other side");
+    assert_eq(wrong_normals(&s), 0, "and still looking at +Z, its corners turned around");
+    kv_drop(&s);
+    triangle_file("{\"mesh\":0,\"scale\":[1,1,4],\"rotation\":[0.38268343236508978,0,0,0.92387953251128674]}");
+    kv_read(&s, out.ptr, out.len);
+    assert_eq(wrong_normals(&s), 0, "an uneven scale and a turn");
+    kv_drop(&s);
+
+    test_group("a box faces outward after the way through a file");
+    katachi_box(&m, "box", 1.0, 2.0, 3.0);
+    through_file(&m, &s);
+    assert_close(volume(&s), 6.0, 1, "its volume is 6, not -6");
+    kv_drop(&s);
+    katachi_drop(&m);
+
+    test_group("what is refused");
+    assert_neq(kv_read(&s, "not a file at all...", 20), 0, "something else");
+    kv_drop(&s);
+    triangle_file("{\"mesh\":0}");
+    assert_neq(kv_read(&s, out.ptr, out.len - 4), 0, "a file cut short");
+    kv_drop(&s);
+    triangle_file("{\"mesh\":1}");
+    assert_neq(kv_read(&s, out.ptr, out.len), 0, "a mesh that isn't there");
+    kv_drop(&s);
+    triangle_file("{\"children\":[1]},{\"children\":[0],\"mesh\":0}");
+    assert_neq(kv_read(&s, out.ptr, out.len), 0, "nodes in a circle");
+    kv_drop(&s);
+    triangle_file("{\"name\":\"nothing here\"}");
+    assert_streq(kv_read(&s, out.ptr, out.len), "it has no triangles", "a scene without meshes");
+    kv_drop(&s);
+    triangle_file("{\"mesh\":0,\"scale\":[1e30,1e30,1e30]}");
+    assert_neq(kv_read(&s, out.ptr, out.len), 0, "a position out of reach");
+    kv_drop(&s);
+
+    katachi_buf_drop(&out);
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -3,7 +3,7 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: not released.** Basic shapes, materials, parameters and glTF export work (M1). Pictures come next (M2). Real shapes, checks and the
+> **Status: not released.** Basic shapes, materials, parameters and glTF export work (M1), and so do pictures (M2). Real shapes, checks and the
 > first release, 0.1.0, follow with M3. Names may still change.
 
 ## A model
@@ -43,6 +43,17 @@ build/lamp build lamp.glb --set height=2       # write the model
 
 [Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, and every basic shape.
 
+## A picture of it
+
+```sh
+build/katachi-view stool.glb stool.png
+```
+
+![A stool from six sides](docs/images/stool.png)
+
+Mistakes stand out: the inside of a surface is magenta, and open edges are red. [Looking at a model](docs/guides/looking-at-a-model.md) has the
+options, and how to build `katachi-view`.
+
 ## Why
 
 - **Models are text.** They can be compared, reviewed, repeated, and changed by one number, by people and by coding agents.
@@ -56,7 +67,7 @@ katachi makes shapes. Drawing them in real time is [soorat](https://github.com/M
 
 - [Plan](docs/development/plan.md): scope, design, milestones and measurements
 - [Decisions](docs/adr/README.md) and [notes on the code](docs/architecture/README.md)
-- [Writing a model](docs/guides/writing-a-model.md)
+- [Writing a model](docs/guides/writing-a-model.md) and [looking at a model](docs/guides/looking-at-a-model.md)
 - [Getting started](docs/guides/getting-started.md) for work on katachi itself
 
 ## Build

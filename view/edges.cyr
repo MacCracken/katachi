@@ -1,0 +1,111 @@
+# edges.cyr — the edges of a scene, and those where something is wrong.
+#
+# Vertices at the same place count as one, however many the file has there. In a closed surface whose faces all look
+# outward, each edge is used as often in one direction as in the other. Where it isn't, the surface ends, or a face
+# beside it is turned the wrong way. Surfaces with a two-sided material are left out: they are meant to be open.
+
+# The number of the first vertex at the position of p, putting p's own number `id` into the table when it is new.
+# Open addressing with 2^bits places; a place holds a number plus 1 and the vertex's address.
+fn _kv_weld(table, bits, p, id): i64 {
+    var a = load32(p);
+    var b = load32(p + 4);
+    var c = load32(p + 8);
+    var h = (a * 73856093) ^ (b * 19349663) ^ (c * 83492791);
+    h = (h * 0x9E3779B97F4A7C15) >> (64 - bits);
+    var mask = (1 << bits) - 1;
+    while (load64(table + h * 16) != 0) {
+        var q = load64(table + h * 16 + 8);
+        if (load32(q) == a && load32(q + 4) == b && load32(q + 8) == c) { return load64(table + h * 16) - 1; }
+        h = (h + 1) & mask;
+    }
+    store64(table + h * 16, id + 1);
+    store64(table + h * 16 + 8, p);
+    return id;
+}
+
+# Adds the line between the vertices numbered a and b to `out`; places[i] is the address of vertex i.
+fn _kv_line(out: *KatachiBuf, places: *i64, a, b): i64 {
+    var p = _katachi_buf_add(out, 1, 24);
+    if (p == 0) { return 0; }
+    memcpy(p, places[a], 12);
+    memcpy(p + 12, places[b], 12);
+    return 1;
+}
+
+# Fills s.open, and s.wire too when `wire` is 1: 1, or 0 when memory is refused.
+fn kv_edges(s: *KvScene, wire): i64 {
+    var all: *KatachiBuf = _kv_buf(s, offsetof(KvScene, wire));
+    var open: *KatachiBuf = _kv_buf(s, offsetof(KvScene, open));
+    all.len = 0;
+    open.len = 0;
+    var total = 0;
+    for (var i = 0; i < kv_materials(s); i = i + 1) {
+        var vb: *KatachiBuf = _kv_vertices(kv_group(s, i));
+        total = total + vb.len;
+    }
+    var bits = 4;
+    while ((1 << bits) < 2 * total) { bits = bits + 1; }
+    var table = _katachi_words(2 << bits);
+    var places: *i64 = _katachi_i64s(_katachi_words(total));
+    var edges: *i64 = _katachi_i64s(_katachi_words(3 * s.triangles));
+    var spare = _katachi_words(3 * s.triangles);
+    var ok = 0;
+    var n = 0;
+    if (table != 0 && places != 0 && edges != 0 && spare != 0) { ok = 1; }
+    # An edge is one word: its smaller vertex, its larger one, which direction, and whether it counts as open at all.
+    var base = 0;
+    for (var i = 0; i < kv_materials(s) && ok == 1; i = i + 1) {
+        var m: *KvMaterial = kv_material(s, i);
+        var vb: *KatachiBuf = _kv_vertices(kv_group(s, i));
+        var ib: *KatachiBuf = _kv_indices(kv_group(s, i));
+        if (m.two_sided == 0 || wire == 1) {
+            for (var k = 0; k < ib.len; k = k + 3) {
+                var v: i64[3];
+                for (var c = 0; c < 3; c = c + 1) {
+                    var number = load32(ib.ptr + (k + c) * 4);
+                    var p = vb.ptr + number * _KV_VERTEX;
+                    v[c] = _kv_weld(table, bits, p, base + number);
+                    places[v[c]] = p;
+                }
+                if (v[0] == v[1] || v[1] == v[2] || v[2] == v[0]) { continue; }
+                for (var c = 0; c < 3; c = c + 1) {
+                    var a = v[c];
+                    var b = v[(c + 1) % 3];
+                    var back = 0;
+                    if (a > b) {
+                        var t = a;
+                        a = b;
+                        b = t;
+                        back = 1;
+                    }
+                    edges[n] = (a << 32) | (b << 2) | (m.two_sided << 1) | back;
+                    n = n + 1;
+                }
+            }
+        }
+        base = base + vb.len;
+    }
+    if (ok == 1) {
+        sort_stable_words(edges, n, spare, 0, 0);
+        var i = 0;
+        while (i < n && ok == 1) {
+            var key = edges[i] >> 2;
+            var balance = 0;
+            var k = i;
+            while (k < n && (edges[k] >> 2) == key) {
+                if ((edges[k] & 2) == 0) { balance = balance + 1 - 2 * (edges[k] & 1); }
+                k = k + 1;
+            }
+            var a = key >> 30;
+            var b = key & 0x3FFFFFFF;
+            if (wire == 1) { ok = _kv_line(all, places, a, b); }
+            if (balance != 0 && ok == 1) { ok = _kv_line(open, places, a, b); }
+            i = k;
+        }
+    }
+    if (table != 0) { fl_free(table); }
+    if (places != 0) { fl_free(places); }
+    if (edges != 0) { fl_free(edges); }
+    if (spare != 0) { fl_free(spare); }
+    return ok;
+}

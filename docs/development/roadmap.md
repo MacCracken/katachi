@@ -7,8 +7,8 @@
 - [x] **M0 Preparation** — repository, decisions, probes (2026-12-27)
 - [x] **M1 First model** — the mesh, basic shapes, transforms, materials, normals, parameters, glTF writer, `build` and `params`
       (2026-12-27). soorat loads the files, and Khronos's glTF validator accepts them.
-- [ ] **M2 Seeing it** — `katachi-view`: framing, floor, three lights, several angles on one sheet, wireframe, normals.
-      *Done when* one command turns a `.glb` into a picture that shows a mistake.
+- [x] **M2 Seeing it** — `katachi-view`: framing, floor, three lights, six angles on one sheet, wireframe, normals (2026-12-27).
+      One command turns any `.glb` into a picture, and mistakes in it are magenta and red.
 - [ ] **M3 Real shapes** — outlines with holes; extrude, lathe, sweep, loft; mirror and repeat; simple UVs; checks; integer tables.
       *Done when* mine-cart runs with its cart from a model of at most 45 triangles. **Release 0.1.0.**
 - [ ] **M4 Editing** — inset, bevel, extrude a face, cut, bridge, subdivision with sharp edges.

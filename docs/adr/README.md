@@ -30,3 +30,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0007](0007-mine-cart-first.md) | cyrius-mine-cart is the first user | D2 |
 | [0008](0008-name-license-toolchain.md) | Name, license and toolchain | D1, D10, D11 |
 | [0009](0009-errors-stay-in-the-mesh.md) | The first error stays in the mesh, and nothing happens after it | — |
+| [0010](0010-a-picture-shows-mistakes-first.md) | A picture shows mistakes first: a sheet of views, magenta and red | — |

@@ -12,11 +12,13 @@ bash scripts/gates.sh models                           # one part of it
 ```
 
 The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine), compares the bytes of the sample models on all three with
-`tests/golden/models.sha256`, checks them with Khronos's `gltf_validator`, and fuzzes. What is not installed is skipped by name.
+`tests/golden/models.sha256`, checks them with Khronos's `gltf_validator`, fuzzes, and draws broken and whole models with `katachi-view`. What is not
+installed is skipped by name.
 
 ## Where things are
 
 - `src/` — the library. A new module goes into `src/lib.cyr` and, in the same order, into `[lib] modules` in `cyrius.cyml`.
+- `view/` — `katachi-view`. All but `draw.cyr` and `main.cyr` works without a GPU and is tested in `tests/view.tcyr`.
 - `examples/` — models. Their bytes are checked, so a change in the library that moves a vertex shows.
 - `tests/measure.cyr` — what the suites share. Begin a suite with `begin()` and end it with `done()`
   ([why](../architecture/003-leak-checks-need-poison-mode.md)).
@@ -32,4 +34,5 @@ The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine), c
 3. Name the source of the method in a comment, and add it to [sources](../sources.md).
 4. Run `bash scripts/gates.sh`. When the bytes of a sample model were meant to change, run `bash scripts/gates.sh golden` and say so in the
    CHANGELOG.
-5. Run `cyrius distlib`, so that `dist/katachi.cyr` is current.
+5. When a picture was meant to look different, run `bash scripts/gates.sh pictures` and look at `tests/golden/*.png` before you commit them.
+6. Run `cyrius distlib`, so that `dist/katachi.cyr` is current.

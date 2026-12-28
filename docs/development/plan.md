@@ -2,7 +2,8 @@
 
 > **ACCEPTED, 2026-12-27**: the maintainer chose the name (D1) and took D2 to D11 as proposed. **M0 is done**: the repository exists, the
 > decisions are [ADRs](../adr/README.md), and the four [probes](#probes) are answered. **M1 is
-> done** too: a model of basic shapes is written as a glTF file that soorat loads and Khronos's validator accepts. M2 is next.
+> done** too: a model of basic shapes is written as a glTF file that soorat loads and Khronos's validator accepts. **M2 is done**
+> as well: `katachi-view` turns any `.glb` into a sheet of pictures that shows its mistakes. M3 is next.
 
 **In one sentence:** a Cyrius library for writing 3D models as programs, with tools that check them, show them and export them as glTF.
 
@@ -127,9 +128,10 @@ Checked in the sources on 2026-12-27.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
-| L1 | soorat | **Material values of a glTF.** `SrModel` gives each mesh its material's index, not its color, metalness and roughness. Until then `katachi-view` reads them from the file itself | M2 |
+| L1 | soorat | **Material values of a glTF.** `SrModel` gives each mesh its material's index, not its color, metalness and roughness. Until then `katachi-view` reads them from the file itself | M2, worked around |
 | L2 | soorat | **Node transforms.** The mesh loader ignores them; only skeletons use them. Until then the exporter applies every transform to the vertices | M1, worked around |
-| L3 | soorat, mabda | **The GPU route on AMD.** mabda reports that its wgpu route on AMD cards is deprecated, and soorat 2.1.0 uses it. Software Vulkan needs wgpu too. Ask what replaces it before `katachi-view` is built on it | M2 |
+| L3 | soorat, mabda | **The GPU route on AMD.** mabda reports that its wgpu route on AMD cards is deprecated, and soorat 2.1.0 uses it. Software Vulkan needs wgpu too. **Answered in M2** from their roadmaps: nothing yet. soorat moves when mabda compiles shaders for its own backends, planned for mabda 5; the old route works until then ([ADR 0010](../adr/0010-a-picture-shows-mistakes-first.md)) | M2, when soorat moves |
+| L4 | soorat | **The mirror table together with glTF.** `sr_create_brdf_lut_texture` is only in the `gpu-optics` bundle, which can't be combined with `gpu-gltf`. Until then `katachi-view` makes its own by an approximation | M2, worked around |
 | K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. After kiran 2.0.0 | kiran as a consumer |
 
 Nothing has been filed. Each row is checked against the target's issues and CHANGELOG first.
@@ -182,7 +184,7 @@ Each ends with the tests of §8, `cyrius audit`, benchmarks and the CHANGELOG. *
 |---|---|---|
 | **M0** ✅ | Repository from `cyrius init`, the decisions as ADRs, the probes below | done, 2026-12-27 |
 | **M1 First model** ✅ | the mesh, basic shapes, transforms, materials (color, metalness, roughness), normals, parameters, glTF writer, `build` and `params` | done, 2026-12-27: soorat loads the file, and it passes Khronos's glTF validator without a warning |
-| **M2 Seeing it** | `katachi-view`: automatic framing, floor, three lights, several angles on one sheet, wireframe, normals | one command turns a `.glb` into a picture that shows a mistake |
+| **M2 Seeing it** ✅ | `katachi-view`: automatic framing, floor, three lights, several angles on one sheet, wireframe, normals | done, 2026-12-27: one command turns a `.glb` into a picture that shows a mistake |
 | **M3 Real shapes** | outlines with holes; extrude, lathe, sweep and loft; mirror and repeat; simple UVs; all checks except `self_overlap` and `thin_part`; integer tables, sorted for one view | mine-cart runs with its cart from a model of at most 45 triangles, and `mine-cart --check` passes |
 | **M4 Editing** | inset, bevel, extrude a face, cut, bridge, Catmull-Clark subdivision with sharp edges | a hard-surface prop with rounded edges and clean checks |
 | **M5 For games** | UV unwrapping and packing, baked vertex shading, levels of detail, the last two checks | one model with three levels of detail, its UVs without overlap |
@@ -223,7 +225,8 @@ triangles, closed, no face the wrong way, its volume right to 4 parts in 100 mil
 - **Same bytes.** One digest per sample model, equal on three targets.
 - **Checks that fail.** For each name in §6.3 a model with that mistake, and one just inside the limit.
 - **Hostile input.** `katachi check` reads files from strangers: a memory cap, a size limit and a fuzz target.
-- **Pictures.** Drawn on Mesa's software driver and compared with approved ones. A driver update may change them, so the version is pinned.
+- **Pictures.** Broken models must show magenta and red, and a whole one neither. A few pictures are compared with approved ones: at most 25 in
+  10,000 pixels may differ visibly, which leaves room for drivers.
 
 ---
 
