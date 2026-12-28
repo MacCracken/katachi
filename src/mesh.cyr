@@ -10,11 +10,19 @@
 struct KatachiVertex { x: f64; y: f64; z: f64; peak; }          # peak: a point, where faces keep their own normals
 struct KatachiCorner { vertex; sharp; u: f64; v: f64; }         # vertex: its number in the whole mesh
 struct KatachiFace { first; count; material; part; }            # first: its first corner
-struct KatachiPart { name; first_vertex; vertices; first_face; faces; }
+# textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0.
+struct KatachiPart { name; first_vertex; vertices; first_face; faces; textured; instead; }
+
+# Where a table is seen from, and its units (src/table.cyr). from: a KatachiSide, or 0 when no viewer is set. The viewer
+# stands `distance` from the origin on that side, up to `side` to the left or right and from `low` to `high` above it.
+# step: how many metres one unit of the table is. texels: how many the texture is wide and high.
+struct KatachiView { from; distance: f64; side: f64; low: f64; high: f64; step: f64; texels; }
 
 struct KatachiMesh {
     vertices: KatachiBuf; corners: KatachiBuf; faces: KatachiBuf; parts: KatachiBuf; materials: KatachiBuf;
     error; error_part; error_face;
+    budget;                                          # the most triangles it may have, or 0
+    view: KatachiView;
 }
 
 # Stands for every part where a function takes one.

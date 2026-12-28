@@ -10,15 +10,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **shapes** — box, plane, cylinder, cone, ball and torus. Rings are symmetrical to the last bit.
 - **move** — move, turn and scale a part or all of them. Quarter turns are exact, and a mirrored part still faces outward.
 - **normals** — smooth across a surface, broken at sharp edges, weighted by angle. `katachi_sharpen` finds sharp edges by angle.
-- **material** — color, metal and roughness, with colors given as 0xRRGGBB.
+- **path**, **solid** — outlines with curves and holes, and the closed solids made from them: extrude, loft, sweep and lathe. Outlines that cross
+  or touch themselves are refused, by exact decisions. A sweep keeps its width around a bend and never twists.
+- **copy** — a part again: copied, mirrored, in a row, or evenly around an axis.
+- **uv** — places in a texture: projected along an axis, laid on from every side, or fitted to a rectangle.
+- **check** — nine kinds of mistakes by name, part, face and place, as text or JSON: holes, flipped faces, edges of more than two faces, flat faces,
+  missing and overlapping places in a texture, too many triangles, and what can't be made or written.
+- **table** — a Cyrius source file with the triangles as integers, for games without a loader or a depth buffer, in an order that is right for a range
+  of viewers ([ADR 0011](docs/adr/0011-rows-for-a-range-of-viewers.md)).
+- **fill** — large faces get the shorter diagonal of each two triangles, so round lids are no longer cut into slivers.
+- **material** — color, metal and roughness, with colors given as 0xRRGGBB, and two-sided surfaces.
 - **glb** — glTF 2.0 binary files, the same bytes on x86_64, aarch64 and Windows.
-- **params**, **run** — named parameters with ranges, and the commands `params` and `build` for every model.
+- **params**, **run** — named parameters with ranges, and the commands `params`, `check`, `build` and `table` for every model.
 - **katachi-view** — a picture from any `.glb`: a sheet of six views with floor, shadow and the file's materials, or one view. The inside of a
   surface is magenta and open edges are red. `--wire` shows the triangles, `--normals` the normals.
-- Two examples: a stool with parameters, and every basic shape.
+- Four examples: a stool with parameters, every basic shape, what outlines become, and the cart of cyrius-mine-cart.
 - `scripts/gates.sh`: suites and sample models on three targets, Khronos's validator, pictures of broken and whole models, and
   two fuzzers.
 - The repository, from `cyrius init`, on cyrius 6.7.24.
-- The [plan](docs/development/plan.md), eight [decisions](docs/adr/README.md) and two [notes](docs/architecture/README.md) on what the
+- The [plan](docs/development/plan.md), eleven [decisions](docs/adr/README.md) and three [notes](docs/architecture/README.md) on what the
   code has to respect.
 - `scripts/probes`: the programs that answered the four questions of M0. They are no part of the library.

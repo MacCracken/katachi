@@ -22,8 +22,8 @@ mistakes hide well in an ordinary picture. A missing or turned face just shows w
 
 - **Positive** — One command and one picture are enough to see a mistake. In the tests, three broken models show thousands of such pixels and a whole
   one shows none.
-- **Negative** — A model that is open on purpose, such as a single wall, is full of warnings until its material says it is double-sided. katachi
-  can't write that yet.
+- **Negative** — A model that is open on purpose, such as a single wall, is full of warnings until its material says it is double-sided
+  (`katachi_two_sided`, since M3).
 - **Negative** — mabda has deprecated wgpu on AMD cards, and it prints a warning on each run. soorat can only leave wgpu when mabda compiles
   shaders for its own backends, which is planned for mabda 5. Until then it works; afterwards the software driver, which CI uses, goes with it.
 - **Neutral** — soorat doesn't give a mesh its material or its node's place, so `katachi-view` reads both from the file itself.

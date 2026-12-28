@@ -93,16 +93,15 @@ fn _katachi_ring(m: *KatachiMesh, r: f64, y: f64, n): i64 {
     return first;
 }
 
-# The band between the ring that starts at `low` and the one above it at `high`, texture rows `bottom` to `top`.
-fn _katachi_band(m: *KatachiMesh, low, high, n, top: f64, bottom: f64, sharp): i64 {
+# The band between the ring that starts at `low` and the one above it at `high`, texture rows `bottom` to `top`. Its
+# edge on either ring is sharp or not.
+fn _katachi_band(m: *KatachiMesh, low, high, n, top: f64, bottom: f64, sharp_low, sharp_high): i64 {
     for (var k = 0; k < n; k = k + 1) {
         var next = (k + 1) % n;
         _katachi_small(m, low + k, low + next, high + next, high + k);
         _katachi_square(m, f64_from(k) / f64_from(n), f64_from(k + 1) / f64_from(n), top, bottom);
-        if (sharp == 1) {
-            katachi_sharp(m, 0);
-            katachi_sharp(m, 2);
-        }
+        if (sharp_low == 1) { katachi_sharp(m, 0); }
+        if (sharp_high == 1) { katachi_sharp(m, 2); }
     }
     return 0;
 }
@@ -219,7 +218,7 @@ fn katachi_cone(m: *KatachiMesh, name: cstring, bottom: f64, top: f64, height: f
     if (bottom != 0.0 && top != 0.0) {
         var low = _katachi_ring(m, bottom, -y, segments);
         var high = _katachi_ring(m, top, y, segments);
-        _katachi_band(m, low, high, segments, 0.0, 1.0, 1);
+        _katachi_band(m, low, high, segments, 0.0, 1.0, 1, 1);
         _katachi_lid(m, high, segments, 1);
         _katachi_lid(m, low, segments, 0);
         return _katachi_shape(m, part);
@@ -270,7 +269,7 @@ fn katachi_sphere(m: *KatachiMesh, name: cstring, radius: f64, segments, rings):
     _katachi_fan(m, 1, north, segments, 1, 0.0, 1.0 / n, 0);
     for (var i = 1; i < rings - 1; i = i + 1) {
         var high = 1 + (i - 1) * segments;
-        _katachi_band(m, high + segments, high, segments, f64_from(i) / n, f64_from(i + 1) / n, 0);
+        _katachi_band(m, high + segments, high, segments, f64_from(i) / n, f64_from(i + 1) / n, 0, 0);
     }
     _katachi_fan(m, 1 + (rings - 2) * segments, south, segments, 0, 1.0, f64_from(rings - 1) / n, 0);
     return _katachi_shape(m, part);
@@ -297,7 +296,8 @@ fn katachi_torus(m: *KatachiMesh, name: cstring, radius: f64, tube: f64, segment
     var n: f64 = f64_from(sides);
     for (var j = 0; j < sides; j = j + 1) {
         var above = (j + 1) % sides;
-        _katachi_band(m, j * segments, above * segments, segments, 1.0 - f64_from(j + 1) / n, 1.0 - f64_from(j) / n, 0);
+        _katachi_band(m, j * segments, above * segments, segments, 1.0 - f64_from(j + 1) / n, 1.0 - f64_from(j) / n, 0,
+          0);
     }
     return _katachi_shape(m, part);
 }

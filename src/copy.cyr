@@ -1,0 +1,149 @@
+# copy.cyr — the same part again: copied, mirrored, in a row, or around an axis.
+#
+# A copy is a part of its own with the same name, material and texture places. Each function returns the number of the
+# first part it made, and the others follow it. When something fails, all of them are taken away again.
+
+# Adds a copy of part `id`: its number, or 0.
+fn _katachi_copy_one(m: *KatachiMesh, id): i64 {
+    var part = katachi_part(m, katachi_part_name(m, id));
+    if (part == 0) { return 0; }
+    var from: *KatachiPart = _katachi_part_at(m, id);
+    var to: *KatachiPart = _katachi_part_at(m, part);
+    if (from.faces == 0) {
+        _katachi_unpart(m);
+        _katachi_fail(m, KATACHI_ERR_EMPTY, id, -1);
+        return 0;
+    }
+    var vb: *KatachiBuf = _katachi_vertices(m);
+    var cb: *KatachiBuf = _katachi_corners(m);
+    var fb: *KatachiBuf = _katachi_faces(m);
+    var a: *KatachiFace = _katachi_face_at(m, from.first_face);
+    var b: *KatachiFace = _katachi_face_at(m, from.first_face + from.faces - 1);
+    var first = a.first;
+    var corners = b.first + b.count - first;
+    var new_corner = cb.len;
+    var ok = _katachi_buf_add(vb, from.vertices, sizeof(KatachiVertex)) != 0;
+    if (ok == 1) { ok = _katachi_buf_add(cb, corners, sizeof(KatachiCorner)) != 0; }
+    if (ok == 1) { ok = _katachi_buf_add(fb, from.faces, sizeof(KatachiFace)) != 0; }
+    if (ok == 0) {
+        vb.len = to.first_vertex;
+        cb.len = new_corner;
+        fb.len = to.first_face;
+        _katachi_unpart(m);
+        _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+        return 0;
+    }
+    memcpy(_katachi_vertex_at(m, to.first_vertex), _katachi_vertex_at(m, from.first_vertex),
+      from.vertices * sizeof(KatachiVertex));
+    memcpy(_katachi_corner_at(m, new_corner), _katachi_corner_at(m, first), corners * sizeof(KatachiCorner));
+    memcpy(_katachi_face_at(m, to.first_face), _katachi_face_at(m, from.first_face), from.faces * sizeof(KatachiFace));
+    for (var i = 0; i < corners; i = i + 1) {
+        var c: *KatachiCorner = _katachi_corner_at(m, new_corner + i);
+        c.vertex = c.vertex - from.first_vertex + to.first_vertex;
+    }
+    for (var i = 0; i < from.faces; i = i + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, to.first_face + i);
+        f.first = f.first - first + new_corner;
+        f.part = part;
+    }
+    to.vertices = from.vertices;
+    to.faces = from.faces;
+    to.textured = from.textured;
+    return part;
+}
+
+# The parts that `part` names, at from and to: 1, or 0 with an error noted.
+fn _katachi_which(m: *KatachiMesh, part, from: *i64, to: *i64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    from[0] = part;
+    to[0] = part;
+    if (part == KATACHI_ALL) {
+        from[0] = 1;
+        to[0] = katachi_parts(m);
+    }
+    if (from[0] >= 1 && from[0] <= to[0] && to[0] <= katachi_parts(m)) { return 1; }
+    _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
+    return 0;
+}
+
+# Takes parts away until `have` are left, when something has failed: `first`, or 0.
+fn _katachi_keep(m: *KatachiMesh, have, first): i64 {
+    if (m.error == KATACHI_ERR_NONE) { return first; }
+    while (katachi_parts(m) > have) { _katachi_unpart(m); }
+    m.error_part = 0;
+    return 0;
+}
+
+# A copy of `part`, or of KATACHI_ALL, in the same place.
+fn katachi_copy(m: *KatachiMesh, part): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return 0; }
+    var have = katachi_parts(m);
+    for (var i = from[0]; i <= to[0]; i = i + 1) { _katachi_copy_one(m, i); }
+    return _katachi_keep(m, have, have + 1);
+}
+
+# A mirror image of `part`, or of KATACHI_ALL, on the other side of the origin along `axis`: the left hand for a right
+# hand.
+fn katachi_mirror(m: *KatachiMesh, part, axis): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (axis < KATACHI_X || axis > KATACHI_Z) {
+        _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+        return 0;
+    }
+    var have = katachi_parts(m);
+    var first = katachi_copy(m, part);
+    var s: f64[3];
+    s[0] = 1.0;
+    s[1] = 1.0;
+    s[2] = 1.0;
+    s[axis] = -1.0;
+    for (var i = have + 1; i <= katachi_parts(m); i = i + 1) { katachi_scale(m, i, s[0], s[1], s[2]); }
+    return _katachi_keep(m, have, first);
+}
+
+# Makes `part` the first of `count` in a row, each (x, y, z) further than the one before. With a count of 1 nothing is
+# made, and the number returned is `part`.
+fn katachi_repeat(m: *KatachiMesh, part, count, x: f64, y: f64, z: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_count(m, count, 1) == 0) { return 0; }
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return 0; }
+    var have = katachi_parts(m);
+    var size = to[0] - from[0] + 1;
+    for (var k = 1; k < count && m.error == KATACHI_ERR_NONE; k = k + 1) {
+        var n: f64 = f64_from(k);
+        for (var i = 0; i < size; i = i + 1) {
+            katachi_move(m, _katachi_copy_one(m, from[0] + i), n * x, n * y, n * z);
+        }
+    }
+    if (count == 1) { return part; }
+    return _katachi_keep(m, have, have + 1);
+}
+
+# Makes `part` the first of `count` that stand evenly around `axis`, like the legs of a stool. A count of 1 is as above.
+fn katachi_around(m: *KatachiMesh, part, count, axis): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_count(m, count, 1) == 0) { return 0; }
+    if (axis < KATACHI_X || axis > KATACHI_Z) {
+        _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+        return 0;
+    }
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return 0; }
+    var have = katachi_parts(m);
+    var size = to[0] - from[0] + 1;
+    var s: f64[1];
+    var c: f64[1];
+    for (var k = 1; k < count && m.error == KATACHI_ERR_NONE; k = k + 1) {
+        _katachi_circle(k, count, &s, &c);
+        for (var i = 0; i < size; i = i + 1) {
+            _katachi_turn_by(m, _katachi_copy_one(m, from[0] + i), axis, s[0], c[0]);
+        }
+    }
+    if (count == 1) { return part; }
+    return _katachi_keep(m, have, have + 1);
+}

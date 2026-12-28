@@ -1,0 +1,258 @@
+# fill.cyr — flat areas cut into triangles: outlines with holes, and better triangles for any of them.
+#
+# Holes are joined to the first loop by a line there and back (Eberly, "Triangulation by Ear Clipping", 2002), which
+# makes one long outline that meets itself, and that is cut ear by ear. hisab's triangulate_polygon does the same for an
+# outline without holes, but takes no outline that meets itself. Every turn is decided exactly.
+#
+# Then each pair of triangles gets the shorter of its two diagonals. Cutting ears alone leaves a round lid in slivers.
+
+fn _katachi_step(h): i64 { return h - h % 3 + (h + 1) % 3; }        # the edge after edge h, in its triangle
+
+# Orders two edges by their ends: keys[h] holds the smaller and the larger one.
+fn _katachi_key_order(keys: *i64, a, b): i64 {
+    if (keys[a] < keys[b]) { return -1; }
+    if (keys[a] > keys[b]) { return 1; }
+    return a - b;
+}
+
+# Replaces diagonals by shorter ones among the `n` triangles at `tri`, three point numbers each and counter-clockwise,
+# until none is left. `p` has the points, seen in X and Y. 1, or 0 when memory is refused.
+fn _katachi_shorten(p: *KatachiPath, tri: *i64, n): i64 {
+    var edges = 3 * n;
+    var keys: *i64 = _katachi_i64s(_katachi_words(edges));
+    var order: *i64 = _katachi_i64s(_katachi_words(edges));
+    var spare = _katachi_words(edges);
+    var twin: *i64 = _katachi_i64s(_katachi_words(edges));          # the same edge in the next triangle, or -1
+    var ok = keys != 0 && order != 0 && spare != 0 && twin != 0;
+    if (ok == 1) {
+        for (var h = 0; h < edges; h = h + 1) {
+            var a = tri[h];
+            var b = tri[_katachi_step(h)];
+            if (a > b) { var t = a; a = b; b = t; }
+            keys[h] = a * 0x80000000 + b;
+            order[h] = h;
+            twin[h] = -1;
+        }
+        sort_stable_words(order, edges, spare, &_katachi_key_order, keys);
+        for (var i = 1; i < edges; i = i + 1) {
+            if (keys[order[i]] == keys[order[i - 1]]) {
+                twin[order[i]] = order[i - 1];
+                twin[order[i - 1]] = order[i];
+            }
+        }
+        var again = 1;
+        while (again == 1) {
+            again = 0;
+            for (var h = 0; h < edges; h = h + 1) {
+                var g = twin[h];
+                if (g < h) { continue; }                             # none, or seen from its other side
+                # The triangles a, b, c and b, a, d lie on the two sides of the line from a to b.
+                var ha = _katachi_step(h);
+                var hb = _katachi_step(ha);
+                var ga = _katachi_step(g);
+                var gb = _katachi_step(ga);
+                var a: *KatachiPoint = _katachi_point_at(p, tri[h]);
+                var b: *KatachiPoint = _katachi_point_at(p, tri[g]);
+                var c: *KatachiPoint = _katachi_point_at(p, tri[hb]);
+                var d: *KatachiPoint = _katachi_point_at(p, tri[gb]);
+                var now: f64 = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
+                var then: f64 = (d.x - c.x) * (d.x - c.x) + (d.y - c.y) * (d.y - c.y);
+                if (then >= now * 0.999999999999) { continue; }
+                if (_katachi_bend(d, b, c) <= 0 || _katachi_bend(c, a, d) <= 0) { continue; }
+                # Now a, d, c in place of the first and d, b, c in place of the second.
+                var na = tri[h];
+                var nb = tri[g];
+                var nc = tri[hb];
+                var nd = tri[gb];
+                var t_ad = twin[ga];
+                var t_db = twin[gb];
+                var t_bc = twin[ha];
+                var t_ca = twin[hb];
+                var s = h - h % 3;
+                var u = g - g % 3;
+                _katachi_triple(tri + s, na, nd, nc);
+                _katachi_triple(tri + u, nd, nb, nc);
+                _katachi_pair(twin, s, t_ad);
+                _katachi_pair(twin, s + 1, u + 2);
+                _katachi_pair(twin, s + 2, t_ca);
+                _katachi_pair(twin, u, t_db);
+                _katachi_pair(twin, u + 1, t_bc);
+                again = 1;
+            }
+        }
+    }
+    if (keys != 0) { fl_free(keys); }
+    if (order != 0) { fl_free(order); }
+    if (spare != 0) { fl_free(spare); }
+    if (twin != 0) { fl_free(twin); }
+    return ok;
+}
+
+# Notes that edges a and b are the same line; b may be -1, for none.
+fn _katachi_pair(twin: *i64, a, b): i64 {
+    twin[a] = b;
+    if (b >= 0) { twin[b] = a; }
+    return 0;
+}
+
+# 1 when the line from point i of `p` to point j touches none of its lines, apart from those that end in i or j.
+fn _katachi_free(p: *KatachiPath, i, j): i64 {
+    var a: *KatachiPoint = _katachi_point_at(p, i);
+    var b: *KatachiPoint = _katachi_point_at(p, j);
+    for (var l = 0; l < _katachi_loop_count(p); l = l + 1) {
+        for (var q = _katachi_loop_first(p, l); q < _katachi_loop_first(p, l + 1); q = q + 1) {
+            var r = _katachi_after(p, l, q);
+            if (q == i || q == j || r == i || r == j) { continue; }
+            if (_katachi_lines_meet(a, b, _katachi_point_at(p, q), _katachi_point_at(p, r)) == 1) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# 1 when q lies between the lines that lead from b to a and from b to c, on the left side of the way a, b, c.
+fn _katachi_between_lines(a: *KatachiPoint, b: *KatachiPoint, c: *KatachiPoint, q: *KatachiPoint): i64 {
+    var first = _katachi_bend(a, b, q) > 0;
+    var second = _katachi_bend(b, c, q) > 0;
+    if (_katachi_bend(a, b, c) > 0) { return first && second; }
+    return first || second;
+}
+
+# The rightmost point of loop l.
+fn _katachi_rightmost(p: *KatachiPath, l): i64 {
+    var best = _katachi_loop_first(p, l);
+    for (var i = best + 1; i < _katachi_loop_first(p, l + 1); i = i + 1) {
+        var a: *KatachiPoint = _katachi_point_at(p, i);
+        var b: *KatachiPoint = _katachi_point_at(p, best);
+        if (a.x > b.x) { best = i; }
+    }
+    return best;
+}
+
+# Joins hole l to the ring of `len` point numbers at `ring`, by the shortest line that is free: the new length, or 0
+# when there is none. `lines` holds the joining lines made so far, two point numbers each.
+fn _katachi_join_hole(p: *KatachiPath, l, ring: *i64, len, lines: *i64, made): i64 {
+    var m = _katachi_rightmost(p, l);
+    var from: *KatachiPoint = _katachi_point_at(p, m);
+    var best = -1;
+    var least: f64 = 0.0;
+    for (var k = 0; k < len; k = k + 1) {
+        var to: *KatachiPoint = _katachi_point_at(p, ring[k]);
+        var far: f64 = (to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y);
+        if (best >= 0 && far >= least) { continue; }
+        var a: *KatachiPoint = _katachi_point_at(p, ring[(k + len - 1) % len]);
+        var c: *KatachiPoint = _katachi_point_at(p, ring[(k + 1) % len]);
+        if (_katachi_between_lines(a, to, c, from) == 0 || _katachi_free(p, m, ring[k]) == 0) { continue; }
+        var clear = 1;
+        for (var i = 0; i < made && clear == 1; i = i + 1) {
+            var x = lines[2 * i];
+            var y = lines[2 * i + 1];
+            if (x == ring[k] || y == ring[k]) { continue; }
+            if (_katachi_lines_meet(from, to, _katachi_point_at(p, x), _katachi_point_at(p, y)) == 1) { clear = 0; }
+        }
+        if (clear == 1) {
+            best = k;
+            least = far;
+        }
+    }
+    if (best < 0) { return 0; }
+    lines[2 * made] = m;
+    lines[2 * made + 1] = ring[best];
+    # After the point at `best` come the hole, from m around to m again, and that point a second time.
+    var size = _katachi_loop_size(p, l);
+    var more = size + 2;
+    for (var k = len - 1; k > best; k = k - 1) { ring[k + more] = ring[k]; }
+    var at = m;
+    for (var k = 0; k <= size; k = k + 1) {
+        ring[best + 1 + k] = at;
+        at = _katachi_after(p, l, at);
+    }
+    ring[best + more] = ring[best];
+    return len + more;
+}
+
+# 1 when the corner at place `i` of the ring can be cut off: it turns left and no other point lies in its triangle.
+fn _katachi_ear(p: *KatachiPath, ring: *i64, before: *i64, after: *i64, i): i64 {
+    var na = ring[before[i]];
+    var nb = ring[i];
+    var nc = ring[after[i]];
+    var a: *KatachiPoint = _katachi_point_at(p, na);
+    var b: *KatachiPoint = _katachi_point_at(p, nb);
+    var c: *KatachiPoint = _katachi_point_at(p, nc);
+    if (_katachi_bend(a, b, c) <= 0) { return 0; }
+    var k = after[after[i]];
+    while (k != before[i]) {
+        var q = ring[k];
+        if (q != na && q != nb && q != nc) {
+            var x: *KatachiPoint = _katachi_point_at(p, q);
+            if (_katachi_bend(a, b, x) >= 0 && _katachi_bend(b, c, x) >= 0 && _katachi_bend(c, a, x) >= 0) { return 0; }
+        }
+        k = after[k];
+    }
+    return 1;
+}
+
+# Cuts the ring of `len` places into len - 2 triangles at `out`: how many it made.
+fn _katachi_cut_ears(p: *KatachiPath, ring: *i64, before: *i64, after: *i64, len, out: *i64): i64 {
+    for (var i = 0; i < len; i = i + 1) {
+        before[i] = (i + len - 1) % len;
+        after[i] = (i + 1) % len;
+    }
+    var made = 0;
+    var i = 0;
+    var tried = 0;
+    while (len - made > 2 && tried <= len - made) {
+        if (_katachi_ear(p, ring, before, after, i) == 1) {
+            _katachi_triple(out + 3 * made, ring[before[i]], ring[i], ring[after[i]]);
+            after[before[i]] = after[i];
+            before[after[i]] = before[i];
+            made = made + 1;
+            tried = 0;
+        } else { tried = tried + 1; }
+        i = after[i];
+    }
+    return made;
+}
+
+# Cuts the outline `p`, made by _katachi_outline, into triangles of its points, counter-clockwise, into the buffer of
+# words `out`. An error code.
+fn _katachi_fill(p: *KatachiPath, out: *KatachiBuf): i64 {
+    var holes = _katachi_loop_count(p) - 1;
+    var len = katachi_path_points(p) + 2 * holes;
+    out.len = 0;
+    var tri = _katachi_buf_add(out, 3 * (len - 2), 8);
+    var ring: *i64 = _katachi_i64s(_katachi_words(len));
+    var before: *i64 = _katachi_i64s(_katachi_words(len));
+    var after: *i64 = _katachi_i64s(_katachi_words(len));
+    var lines: *i64 = _katachi_i64s(_katachi_words(2 * holes + 1));
+    var done: *i64 = _katachi_i64s(_katachi_words(holes + 1));
+    var bad = KATACHI_ERR_NONE;
+    if (tri == 0 || ring == 0 || before == 0 || after == 0 || lines == 0 || done == 0) { bad = KATACHI_ERR_MEMORY; }
+    if (bad == KATACHI_ERR_NONE) {
+        var have = _katachi_loop_size(p, 0);
+        for (var i = 0; i < have; i = i + 1) { ring[i] = i; }
+        # The hole that reaches furthest to the right goes first: nothing stands between it and the ring there.
+        for (var k = 0; k < holes && bad == KATACHI_ERR_NONE; k = k + 1) {
+            var next = 0;
+            for (var l = 1; l <= holes; l = l + 1) {
+                if (done[l] == 1) { continue; }
+                if (next == 0) { next = l; }
+                var a: *KatachiPoint = _katachi_point_at(p, _katachi_rightmost(p, l));
+                var b: *KatachiPoint = _katachi_point_at(p, _katachi_rightmost(p, next));
+                if (a.x > b.x) { next = l; }
+            }
+            done[next] = 1;
+            have = _katachi_join_hole(p, next, ring, have, lines, k);
+            if (have == 0) { bad = KATACHI_ERR_OUTLINE; }
+        }
+    }
+    if (bad == KATACHI_ERR_NONE) {
+        if (_katachi_cut_ears(p, ring, before, after, len, tri) != len - 2) { bad = KATACHI_ERR_OUTLINE; }
+        elif (_katachi_shorten(p, tri, len - 2) == 0) { bad = KATACHI_ERR_MEMORY; }
+    }
+    if (ring != 0) { fl_free(ring); }
+    if (before != 0) { fl_free(before); }
+    if (after != 0) { fl_free(after); }
+    if (lines != 0) { fl_free(lines); }
+    if (done != 0) { fl_free(done); }
+    return bad;
+}

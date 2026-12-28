@@ -1,0 +1,132 @@
+# solids.cyr — what outlines become: a plate with holes, a vase, a pipe, a hull, and parts repeated in a row and around.
+#
+# cyrius build examples/solids.cyr build/solids && build/solids build solids.glb
+
+include "src/lib.cyr"
+
+# A plate with round corners, a slot and two holes, cut from an outline.
+fn plate(m: *KatachiMesh) {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    var k: f64 = 0.0552;                             # a curve this far out from each end is a quarter circle of 0.1
+    katachi_to(&o, -0.4, 0.0);
+    katachi_to(&o, 0.4, 0.0);
+    katachi_smooth(&o);
+    katachi_curve(&o, 0.4 + k, 0.0, 0.5, 0.1 - k, 0.5, 0.1, 6);
+    katachi_smooth(&o);
+    katachi_to(&o, 0.5, 0.9);
+    katachi_smooth(&o);
+    katachi_curve(&o, 0.5, 0.9 + k, 0.4 + k, 1.0, 0.4, 1.0, 6);
+    katachi_to(&o, -0.5, 1.0);
+    katachi_to(&o, -0.5, 0.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, -0.05, 0.3, 0.5, 0.14);
+    katachi_hole(&o);
+    katachi_circle(&o, -0.2, 0.7, 0.12, 24);
+    katachi_hole(&o);
+    katachi_circle(&o, 0.22, 0.7, 0.16, 32);
+    var part = katachi_extrude(m, "plate", &o, 0.12);
+    katachi_path_drop(&o);
+    return part;
+}
+
+# A vase with a wall, turned from half its cross-section.
+fn vase(m: *KatachiMesh) {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 0.2, 0.0);
+    katachi_curve(&o, 0.55, 0.25, 0.3, 0.6, 0.14, 0.75, 12);
+    katachi_smooth(&o);
+    katachi_curve(&o, 0.1, 0.8, 0.14, 0.95, 0.24, 1.0, 6);
+    katachi_to(&o, 0.22, 1.02);
+    katachi_curve(&o, 0.1, 0.96, 0.06, 0.8, 0.1, 0.74, 6);
+    katachi_smooth(&o);
+    katachi_curve(&o, 0.27, 0.57, 0.48, 0.26, 0.17, 0.04, 12);
+    katachi_to(&o, 0.0, 0.04);
+    var part = katachi_lathe(m, "vase", &o, 48);
+    katachi_path_drop(&o);
+    return part;
+}
+
+# A pipe along a way that climbs, bends and goes on to the side.
+fn pipe(m: *KatachiMesh) {
+    var o: KatachiPath;
+    var way: KatachiPath;
+    katachi_path_init(&o);
+    katachi_path_init(&way);
+    katachi_circle(&o, 0.0, 0.0, 0.09, 20);
+    katachi_hole(&o);
+    katachi_circle(&o, 0.0, 0.0, 0.065, 20);
+    katachi_to3(&way, -0.35, 0.0, 0.0);
+    katachi_to3(&way, -0.35, 0.5, 0.0);
+    katachi_smooth(&way);
+    katachi_curve3(&way, -0.35, 0.8, 0.0, -0.35, 0.85, 0.0, 0.0, 0.85, 0.0, 10);
+    katachi_smooth(&way);
+    katachi_to3(&way, 0.25, 0.85, 0.0);
+    katachi_to3(&way, 0.25, 0.4, 0.3);
+    var part = katachi_sweep(m, "pipe", &o, &way, 0);
+    katachi_path_drop(&o);
+    katachi_path_drop(&way);
+    return part;
+}
+
+# A boat's hull: one outline, larger in the middle than at the ends.
+fn hull(m: *KatachiMesh) {
+    var o: KatachiPath[5];
+    var outlines: i64[5];
+    var at: f64[5];
+    for (var i = 0; i < 5; i = i + 1) {
+        var out: f64 = f64_from(i - 2) / 2.0;
+        var size: f64 = 1.0 - 0.85 * out * out;
+        outlines[i] = &o + i * sizeof(KatachiPath);
+        katachi_path_init(outlines[i]);
+        katachi_to(outlines[i], 0.0, 0.0);
+        katachi_curve(outlines[i], 0.2 * size, 0.0, 0.3 * size, 0.1, 0.3 * size, 0.3, 6);
+        katachi_to(outlines[i], -0.3 * size, 0.3);
+        katachi_curve(outlines[i], -0.3 * size, 0.1, -0.2 * size, 0.0, 0.0, 0.0, 6);
+        katachi_smooth(outlines[i]);
+        at[i] = 0.7 * out;
+    }
+    var part = katachi_loft(m, "hull", &outlines, &at, 5);
+    for (var i = 0; i < 5; i = i + 1) { katachi_path_drop(outlines[i]); }
+    return part;
+}
+
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var brass = katachi_material(m, "brass", 0xC9A227, 1.0, 0.35);
+    var glaze = katachi_material(m, "blue glaze", 0x1F5FA8, 0.0, 0.2);
+    var tin = katachi_material(m, "tin", 0xB8BDC2, 1.0, 0.45);
+    var wood = katachi_material(m, "wood", 0x9A6A3C, 0.0, 0.7);
+    var slate = katachi_material(m, "slate", 0x4A5058, 0.0, 0.9);
+
+    var part = plate(m);
+    katachi_paint(m, part, brass);
+    katachi_move(m, part, -2.4, 0.0, 0.0);
+    part = vase(m);
+    katachi_paint(m, part, glaze);
+    katachi_move(m, part, -1.2, 0.0, 0.0);
+    part = pipe(m);
+    katachi_paint(m, part, tin);
+    part = hull(m);
+    katachi_paint(m, part, wood);
+    katachi_move(m, part, 1.1, 0.0, 0.0);
+
+    # Three steps in a row, and six bolts around a disc.
+    part = katachi_box(m, "step", 0.7, 0.15, 0.25);
+    katachi_paint(m, part, slate);
+    katachi_move(m, part, 2.3, 0.075, 0.4);
+    katachi_repeat(m, part, 3, 0.0, 0.15, -0.25);
+    part = katachi_cylinder(m, "disc", 0.35, 0.08, 40);
+    katachi_paint(m, part, tin);
+    katachi_move(m, part, 0.0, 0.04, 0.0);
+    var bolt = katachi_cylinder(m, "bolt", 0.045, 0.06, 6);
+    katachi_paint(m, bolt, brass);
+    katachi_move(m, bolt, 0.25, 0.1, 0.0);
+    katachi_around(m, bolt, 6, KATACHI_Y);
+    for (var i = part; i <= katachi_parts(m); i = i + 1) { katachi_move(m, i, 3.4, 0.0, 0.0); }
+    return 0;
+}
+
+var r = katachi_main("solids", 0, &build);
+sys_exit_group(r);

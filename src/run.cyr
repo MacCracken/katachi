@@ -6,9 +6,12 @@
 # where `declare(p)` declares its parameters and `build(m, p)` makes its parts:
 #
 #     cup params [--json] [--set NAME=VALUE]...    the parameters
+#     cup check [--json] [--set NAME=VALUE]...     what is wrong with the model
 #     cup build OUT.glb [--set NAME=VALUE]...      write the model
+#     cup table OUT.cyr [--set NAME=VALUE]...      write it as integer tables, for a viewer that it names
 #
-# The exit code is 0, 1 when the model or the file failed, and 2 when the command line is wrong.
+# The exit code is 0, 1 when the model or the file failed or something is wrong with it, and 2 when the command line is
+# wrong.
 
 fn _katachi_say(s: cstring): i64 { return print(s, strlen(s)); }
 fn _katachi_warn(s: cstring): i64 { return eprint(s, strlen(s)); }
@@ -99,47 +102,188 @@ fn _katachi_usage(title: cstring): i64 {
     _katachi_warn(title);
     _katachi_warn(" params [--json] [--set NAME=VALUE]...\n       ");
     _katachi_warn(title);
-    _katachi_warn(" build OUT.glb [--set NAME=VALUE]...\n");
+    _katachi_warn(" check [--json] [--set NAME=VALUE]...\n       ");
+    _katachi_warn(title);
+    _katachi_warn(" build OUT.glb [--set NAME=VALUE]...\n       ");
+    _katachi_warn(title);
+    _katachi_warn(" table OUT.cyr [--set NAME=VALUE]...\n");
     return 2;
 }
 
-# Builds the model with the parameters in `p` and writes it to `path`.
-fn _katachi_build(title: cstring, p: *KatachiParams, build, path: cstring): i64 {
-    var m: KatachiMesh;
+# ", 12 things", or "1 thing" as the first of a list.
+fn _katachi_say_count(n, one: cstring, more: cstring, first): i64 {
+    if (first == 0) { _katachi_say(", "); }
+    _katachi_say_int(n);
+    _katachi_say(" ");
+    if (n == 1) { return _katachi_say(one); }
+    return _katachi_say(more);
+}
+
+# Writes `m` as a glTF file and says what is in it: the exit code.
+fn _katachi_build(title: cstring, m: *KatachiMesh, path: cstring): i64 {
     var told: KatachiSummary;
+    if (katachi_save(m, path, &told) != KATACHI_ERR_NONE) { return _katachi_say_error(title, m); }
+    _katachi_say(path);
+    _katachi_say(": ");
+    _katachi_say_count(told.parts, "part", "parts", 1);
+    _katachi_say_count(told.vertices, "vertex", "vertices", 0);
+    _katachi_say_count(told.triangles, "triangle", "triangles", 0);
+    _katachi_say_count(told.bytes, "byte", "bytes", 0);
+    println("");
+    return 0;
+}
+
+# The same as a table.
+fn _katachi_build_table(title: cstring, m: *KatachiMesh, path: cstring): i64 {
+    var told: KatachiTable;
+    if (katachi_save_table(m, title, path, &told) != KATACHI_ERR_NONE) { return _katachi_say_error(title, m); }
+    _katachi_say(path);
+    _katachi_say(": ");
+    _katachi_say_count(told.triangles, "triangle", "triangles", 1);
+    _katachi_say(", at most ");
+    _katachi_say_int(told.most);
+    println(" of them seen at once");
+    return 0;
+}
+
+# One problem as a line of text, or as an object of JSON.
+fn _katachi_say_problem(m: *KatachiMesh, p: *KatachiProblem, json): i64 {
+    var name = katachi_part_name(m, p.part);
+    var text = katachi_problem_text(p.kind);
+    if (p.error != KATACHI_ERR_NONE) { text = katachi_error_text(p.error); }
+    var placed = p.kind != KATACHI_TOO_MANY_TRIANGLES && p.error == KATACHI_ERR_NONE;
+    if (json == 1) {
+        _katachi_say("{\"name\":\"");
+        _katachi_say(katachi_problem_name(p.kind));
+        _katachi_say("\"");
+        if (name != 0) {
+            _katachi_say(",\"part\":");
+            _katachi_say_quoted(name);
+            _katachi_say(",\"part_number\":");
+            _katachi_say_int(p.part);
+        }
+        if (p.face >= 0) {
+            _katachi_say(",\"face\":");
+            _katachi_say_int(p.face);
+        }
+        if (placed == 1) { _katachi_say(",\"at\":["); }
+    } else {
+        _katachi_say(katachi_problem_name(p.kind));
+        if (name != 0) {
+            _katachi_say(" in part '");
+            _katachi_say(name);
+            _katachi_say("'");
+        }
+        if (p.face >= 0) {
+            _katachi_say(", face ");
+            _katachi_say_int(p.face);
+        }
+        if (placed == 1) { _katachi_say(", at ("); }
+    }
+    if (placed == 1) {
+        _katachi_say_value(p.x, 0);
+        if (json == 1) { _katachi_say(","); } else { _katachi_say(", "); }
+        _katachi_say_value(p.y, 0);
+        if (json == 1) { _katachi_say(","); } else { _katachi_say(", "); }
+        _katachi_say_value(p.z, 0);
+        if (json == 1) { _katachi_say("]"); } else { _katachi_say(")"); }
+    }
+    if (json == 1) {
+        _katachi_say(",\"text\":");
+        _katachi_say_quoted(text);
+        return _katachi_say("}");
+    }
+    _katachi_say(": ");
+    return println(text);
+}
+
+const _KATACHI_LINES = 10;                           # how many problems of a kind the text shows
+
+# Checks `m` and says what is wrong with it: the exit code.
+fn _katachi_say_check(title: cstring, m: *KatachiMesh, json): i64 {
+    var r: KatachiReport;
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) {
+        _katachi_warn(title);
+        _katachi_warn(": out of memory\n");
+        return 1;
+    }
+    var all = katachi_problems(&r, KATACHI_ALL);
+    if (json == 1) {
+        _katachi_say("{\"count\":");
+        _katachi_say_int(all);
+        _katachi_say(",\"triangles\":");
+        _katachi_say_int(r.triangles);
+        _katachi_say(",\"problems\":[");
+        for (var i = 0; i < katachi_problems_kept(&r); i = i + 1) {
+            if (i > 0) { _katachi_say(","); }
+            _katachi_say_problem(m, katachi_problem(&r, i), 1);
+        }
+        println("]}");
+    } else {
+        for (var kind = 1; kind < _KATACHI_KINDS; kind = kind + 1) {
+            var shown = 0;
+            for (var i = 0; i < katachi_problems_kept(&r) && shown < _KATACHI_LINES; i = i + 1) {
+                var p: *KatachiProblem = katachi_problem(&r, i);
+                if (p.kind != kind) { continue; }
+                _katachi_say_problem(m, p, 0);
+                shown = shown + 1;
+            }
+            if (katachi_problems(&r, kind) > shown) {
+                _katachi_say(katachi_problem_name(kind));
+                _katachi_say(": ");
+                _katachi_say_int(katachi_problems(&r, kind) - shown);
+                println(" more");
+            }
+        }
+        _katachi_say(title);
+        _katachi_say(": ");
+        _katachi_say_count(all, "problem", "problems", 1);
+        if (r.triangles > 0) { _katachi_say_count(r.triangles, "triangle", "triangles", 0); }
+        println("");
+    }
+    katachi_report_drop(&r);
+    return all > 0;
+}
+
+enum KatachiCommand {
+    _KATACHI_NONE = 0;
+    _KATACHI_PARAMS = 1;
+    _KATACHI_CHECK = 2;
+    _KATACHI_BUILD = 3;
+    _KATACHI_TABLE = 4;
+}
+
+# Makes the model with the parameters in `p` and does what `command` says with it: the exit code.
+fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstring, json): i64 {
+    var m: KatachiMesh;
     katachi_init(&m);
     fncall2(build, &m, p);
-    var bad = 0;
+    var r = 0;
     if (katachi_params_error(p) != KATACHI_ERR_NONE) {
         _katachi_warn(title);
         _katachi_warn(": the model reads a parameter that it doesn't declare: ");
         _katachi_warn(p.missing);
         _katachi_warn("\n");
-        bad = 1;
-    } elif (katachi_save(&m, path, &told) != KATACHI_ERR_NONE) {
-        bad = _katachi_say_error(title, &m);
-    } else {
-        _katachi_say(path);
-        _katachi_say(": ");
-        _katachi_say_int(told.parts);
-        _katachi_say(" parts, ");
-        _katachi_say_int(told.vertices);
-        _katachi_say(" vertices, ");
-        _katachi_say_int(told.triangles);
-        _katachi_say(" triangles, ");
-        _katachi_say_int(told.bytes);
-        println(" bytes");
+        r = 1;
     }
+    elif (command == _KATACHI_CHECK) { r = _katachi_say_check(title, &m, json); }
+    elif (command == _KATACHI_BUILD) { r = _katachi_build(title, &m, path); }
+    else { r = _katachi_build_table(title, &m, path); }
     katachi_drop(&m);
-    return bad;
+    return r;
 }
 
 # Runs a command with the parameters of `p`: the words from number `first` on.
 fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
-    if (argc() < 2) { return _katachi_usage(title); }
-    var command = argv(1);
-    var building = streq(command, "build");
-    if (building == 0 && streq(command, "params") == 0) { return _katachi_usage(title); }
+    var command = _KATACHI_NONE;
+    if (argc() >= 2) {
+        if (streq(argv(1), "params") == 1) { command = _KATACHI_PARAMS; }
+        if (streq(argv(1), "check") == 1) { command = _KATACHI_CHECK; }
+        if (streq(argv(1), "build") == 1) { command = _KATACHI_BUILD; }
+        if (streq(argv(1), "table") == 1) { command = _KATACHI_TABLE; }
+    }
+    if (command == _KATACHI_NONE) { return _katachi_usage(title); }
+    var writes = command == _KATACHI_BUILD || command == _KATACHI_TABLE;
     var json = 0;
     var path = 0;
     var i = 2;
@@ -157,14 +301,14 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
                 _katachi_warn("\n");
                 return 2;
             }
-        } elif (streq(word, "--json") == 1 && building == 0) { json = 1; }
-        elif (building == 1 && path == 0 && load8(word) != 45) { path = word; }
+        } elif (streq(word, "--json") == 1 && writes == 0) { json = 1; }
+        elif (writes == 1 && path == 0 && load8(word) != 45) { path = word; }
         else { return _katachi_usage(title); }
         i = i + 1;
     }
-    if (building == 0) { return _katachi_say_params(p, json); }
-    if (path == 0) { return _katachi_usage(title); }
-    return _katachi_build(title, p, build, path);
+    if (command == _KATACHI_PARAMS) { return _katachi_say_params(p, json); }
+    if (writes == 1 && path == 0) { return _katachi_usage(title); }
+    return _katachi_make(title, p, build, command, path, json);
 }
 
 # Runs the model called `title`: the exit code. `declare` and `build` are the addresses of its two functions; the first

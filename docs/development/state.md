@@ -7,14 +7,14 @@
 
 ## Version
 
-`VERSION` says **0.1.0**, which is not released. It comes after M3 ([plan](plan.md#7-milestones)).
+`VERSION` says **0.1.0**. It is complete and not tagged yet.
 
 ## Where it stands
 
-- **M0 to M2 are done**: a model of basic shapes, with materials and parameters, becomes a glTF file, and `katachi-view` makes a picture of any
-  `.glb` that shows its mistakes.
-- **M3 is next**: real shapes, `check`, and mine-cart's cart.
-- No checks yet beyond what an operation refuses: `check` comes with M3.
+- **M0 to M3 are done**: basic shapes and solids from outlines, with materials, parameters and places in a texture, become a glTF file or a table of
+  integers. `check` names mistakes, and `katachi-view` shows them in a picture of any `.glb`.
+- **Next: tag 0.1.0**, then M4, editing.
+- Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
 ## Toolchain
 
@@ -22,29 +22,34 @@
 
 ## Source
 
-11 modules, 2,160 lines in `dist/katachi.cyr`. Two examples. `katachi-view` has 6 modules, about 1,600 lines.
+19 modules, 4,700 lines in `dist/katachi.cyr`. Four examples. `katachi-view` has 6 modules, about 1,600 lines.
 
 ## Tests
 
-- 8 suites, run on x86_64, aarch64 (qemu) and Windows (wine)
-- 3 sample models, the same bytes on all three, accepted by Khronos's validator 2.0.0-dev.3.10
-- 2 fuzzers under poisoned memory: 3,000 random models a run, every file read back by soorat, and 6,000 damaged files for `katachi-view`'s reader
-- 3 broken models that must show it, and 6 approved pictures, on a GPU or on Mesa's software driver
-- `bash scripts/gates.sh` runs all of it in about half a minute
+- 12 suites with 815 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 5 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
+- 2 fuzzers under poisoned memory: 1,500 random models a run, every file read back by soorat and compared with what `check` says, and 6,000 damaged
+  files for `katachi-view`'s reader
+- 3 broken models that `check` must name and pictures must show, and 7 approved pictures, on a GPU or on Mesa's software driver
+- `bash scripts/gates.sh` runs all of it in about a minute and a half
 
 ## Speed
 
-`cyrius bench tests` on a Ryzen 7 5800H, 2026-12-27. A ball of 1,024 faces: made in 0.5 ms, written in 10 ms. One of 65,536 faces: 43 ms and 650 ms,
-of which 470 ms are normals. From a saved change to the sheet of the
-stool: about 2.4 s, 1.6 s of it compiling, or 2.0 s to a single view. On a machine with other work it can take twice as long. The sheet itself: 0.8 s on
-the GPU, 1.5 s without one.
+`cyrius bench tests` on a Ryzen 7 5800H, 2026-12-27, on a quiet machine. A ball of 1,024 faces: made in 0.5 ms, written in 10 ms. One of 65,536
+faces: 43 ms and 650 ms, of which 470 ms are normals. From a saved change to the sheet of the stool: about 2.4 s, 1.6 s of it compiling, or 2.0 s to a
+single view. The sheet itself: 0.8 s on the GPU, 1.5 s without one.
+
+What M3 added, on a machine with a load of 19, where the older rows take 1.2 to 1.9 times as long: a plate with 9 round holes 27 ms, a lathe of 65
+rings by 64 5 ms, a check of the ball of 1,024 faces 47 ms, a table of 246 triangles 450 ms. The cart's table takes 0.15 s, the whole command
+included. Models compile as fast as before M3: 3.1 s under that load with either library.
 
 ## Dependencies
 
 - stdlib — see `cyrius.cyml`
-- hisab 3.6.0 — exact vectors, and the triangulation of an outline
+- hisab 3.6.0 — exact vectors, the exact turn of three points, and the triangulation of an outline without holes
 - soorat 2.1.0 — in the tests its strict glTF loader; for `katachi-view` its GPU half, with mabda 4.5.4, chitra 1.4.2 and kashi 1.5.0
 
 ## Consumers
 
-- cyrius-mine-cart, from M3 ([ADR 0007](../adr/0007-mine-cart-first.md)). Nothing uses katachi yet.
+- cyrius-mine-cart: its cart, as a table ([ADR 0007](../adr/0007-mine-cart-first.md)). It holds the written table and doesn't depend on katachi

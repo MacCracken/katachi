@@ -15,6 +15,8 @@ glTF loader. No other format is written, and none is read back into a model.
 
 soorat's loader ignores node transforms, so the exporter applies every transform to the vertices.
 
+The order of the triangles was to be made for one view. It is made for a range of them now ([ADR 0011](0011-rows-for-a-range-of-viewers.md)).
+
 ## Consequences
 
 - **Positive** — One open, specified format that other programs read too. soorat's strict loader is an independent check of the writer.

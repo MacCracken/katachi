@@ -1,0 +1,391 @@
+# check.cyr — finds what is wrong with a finished model, by name and place.
+#
+# Some things are only wrong when the model says so: how many triangles are too many (katachi_budget), and which parts
+# need places in a texture (katachi_textured). A surface that is open on purpose has a two-sided material.
+
+# The names are for programs and never change; codes are append-only.
+enum KatachiProblemKind {
+    KATACHI_OPEN_EDGE = 1;
+    KATACHI_FLIPPED_FACE = 2;
+    KATACHI_SHARED_EDGE = 3;
+    KATACHI_FLAT_FACE = 4;
+    KATACHI_NO_UV = 5;
+    KATACHI_UV_OVERLAP = 6;
+    KATACHI_TOO_MANY_TRIANGLES = 7;
+    KATACHI_BAD_NUMBER = 8;
+    KATACHI_REFUSED = 9;
+}
+const _KATACHI_KINDS = 10;                           # one more than the last
+
+# part: from 1, or 0; face: its number in the part, or -1; error: for KATACHI_BAD_NUMBER and KATACHI_REFUSED the mesh's.
+struct KatachiProblem { kind; part; face; x: f64; y: f64; z: f64; error; }
+
+# list: the problems, at most KATACHI_KEPT of each kind. counts: how many there are of each, by code. triangles: those
+# that count against the budget.
+struct KatachiReport { list: KatachiBuf; counts: KatachiBuf; triangles; }
+
+const KATACHI_KEPT = 100;
+
+fn _katachi_report_list(r: *KatachiReport): *KatachiBuf { var a = r; return a + offsetof(KatachiReport, list); }
+fn _katachi_report_counts(r: *KatachiReport): *KatachiBuf { var a = r; return a + offsetof(KatachiReport, counts); }
+
+# Frees what `r` holds.
+fn katachi_report_drop(r: *KatachiReport): i64 {
+    katachi_buf_drop(_katachi_report_list(r));
+    katachi_buf_drop(_katachi_report_counts(r));
+    return 0;
+}
+
+# How many problems were found: of `kind`, or of every kind for KATACHI_ALL.
+#must_use
+fn katachi_problems(r: *KatachiReport, kind): i64 {
+    var b: *KatachiBuf = _katachi_report_counts(r);
+    if (kind > 0 && kind < b.len) { return load64(b.ptr + kind * 8); }
+    var sum = 0;
+    if (kind == KATACHI_ALL) { for (var k = 1; k < b.len; k = k + 1) { sum = sum + load64(b.ptr + k * 8); } }
+    return sum;
+}
+
+# How many problems are in the list, and number `i` of them, from 0.
+#must_use
+fn katachi_problems_kept(r: *KatachiReport): i64 {
+    var b: *KatachiBuf = _katachi_report_list(r);
+    return b.len;
+}
+#must_use
+fn katachi_problem(r: *KatachiReport, i): *KatachiProblem {
+    var b: *KatachiBuf = _katachi_report_list(r);
+    return b.ptr + i * sizeof(KatachiProblem);
+}
+
+# The fixed name of a kind of problem, and what it means.
+#must_use
+fn katachi_problem_name(kind): cstring {
+    if (kind == KATACHI_OPEN_EDGE) { return "open_edge"; }
+    if (kind == KATACHI_FLIPPED_FACE) { return "flipped_face"; }
+    if (kind == KATACHI_SHARED_EDGE) { return "shared_edge"; }
+    if (kind == KATACHI_FLAT_FACE) { return "flat_face"; }
+    if (kind == KATACHI_NO_UV) { return "no_uv"; }
+    if (kind == KATACHI_UV_OVERLAP) { return "uv_overlap"; }
+    if (kind == KATACHI_TOO_MANY_TRIANGLES) { return "too_many_triangles"; }
+    if (kind == KATACHI_BAD_NUMBER) { return "bad_number"; }
+    return "refused";
+}
+#must_use
+fn katachi_problem_text(kind): cstring {
+    if (kind == KATACHI_OPEN_EDGE) { return "a hole: no other face shares this edge"; }
+    if (kind == KATACHI_FLIPPED_FACE) { return "a face looks inward, or its neighbour does"; }
+    if (kind == KATACHI_SHARED_EDGE) { return "more than two faces share this edge"; }
+    if (kind == KATACHI_FLAT_FACE) { return "a face without area"; }
+    if (kind == KATACHI_NO_UV) { return "a face without a place in the texture"; }
+    if (kind == KATACHI_UV_OVERLAP) { return "a face lies on another one's place in the texture"; }
+    if (kind == KATACHI_TOO_MANY_TRIANGLES) { return "more triangles than the model allows"; }
+    return "the model can't be written";
+}
+
+# ── what the model says about itself ────────────────────────────────────────────────────────────────────────────────
+
+# The most triangles the model may have. When it says where it is seen from (katachi_seen_from), those count that face
+# the viewer at the same time.
+fn katachi_budget(m: *KatachiMesh, triangles): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (triangles < 1) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
+    m.budget = triangles;
+    return KATACHI_ERR_NONE;
+}
+
+# Says that `part` has a texture, so that each of its faces needs a place there. `once` is 1 when no two faces of the
+# parts with that material may lie on the same place, as for baked light.
+fn katachi_textured(m: *KatachiMesh, part, once): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
+    for (var i = from[0]; i <= to[0]; i = i + 1) {
+        var p: *KatachiPart = _katachi_part_at(m, i);
+        p.textured = 1;
+        if (once == 1) { p.textured = 2; }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# ── finding ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Counts a problem and keeps it: 1, or 0 when memory is refused.
+fn _katachi_found(r: *KatachiReport, kind, part, face, at: *f64, error): i64 {
+    var counts: *KatachiBuf = _katachi_report_counts(r);
+    var n = load64(counts.ptr + kind * 8) + 1;
+    store64(counts.ptr + kind * 8, n);
+    if (n > KATACHI_KEPT) { return 1; }
+    if (_katachi_buf_add(_katachi_report_list(r), 1, sizeof(KatachiProblem)) == 0) { return 0; }
+    var p: *KatachiProblem = katachi_problem(r, katachi_problems_kept(r) - 1);
+    p.kind = kind;
+    p.part = part;
+    p.face = face;
+    p.error = error;
+    if (at != 0) {
+        p.x = at[0];
+        p.y = at[1];
+        p.z = at[2];
+    }
+    return 1;
+}
+
+# The same for face `k` of the mesh, at the middle of its corners.
+fn _katachi_found_face(m: *KatachiMesh, r: *KatachiReport, kind, k): i64 {
+    var f: *KatachiFace = _katachi_face_at(m, k);
+    var p: *KatachiPart = _katachi_part_at(m, f.part);
+    var at: f64[3];
+    hvec3d_set(&at, 0.0, 0.0, 0.0);
+    for (var i = f.first; i < f.first + f.count; i = i + 1) {
+        hvec3d_add(&at, &at, _katachi_vertex_at(m, _katachi_corner_vertex(m, i)));
+    }
+    hvec3d_div(&at, &at, f64_from(f.count));
+    return _katachi_found(r, kind, f.part, k - p.first_face, &at, 0);
+}
+
+# The same for the edge that starts at corner i of face k and ends at corner j.
+fn _katachi_found_edge(m: *KatachiMesh, r: *KatachiReport, kind, k, i, j): i64 {
+    var f: *KatachiFace = _katachi_face_at(m, k);
+    var p: *KatachiPart = _katachi_part_at(m, f.part);
+    var at: f64[3];
+    var from = _katachi_vertex_at(m, _katachi_corner_vertex(m, i));
+    hvec3d_add(&at, from, _katachi_vertex_at(m, _katachi_corner_vertex(m, j)));
+    hvec3d_div(&at, &at, 2.0);
+    return _katachi_found(r, kind, f.part, k - p.first_face, &at, 0);
+}
+
+# 1 when face `k` has a two-sided material: it needs no neighbours.
+fn _katachi_open_ok(m: *KatachiMesh, k): i64 {
+    var f: *KatachiFace = _katachi_face_at(m, k);
+    if (f.material == 0) { return 0; }
+    var a: *KatachiMaterial = _katachi_material_at(m, f.material);
+    return a.two_sided;
+}
+
+# Holes, edges of more than two faces, and neighbours that disagree. `sound` gets a word for each part, 0 where one was
+# found. 1, or 0 when memory is refused.
+fn _katachi_check_edges(m: *KatachiMesh, r: *KatachiReport, sound: *i64): i64 {
+    var e: KatachiEdges;
+    var ok = _katachi_edges(m, &e);
+    var i = 0;
+    while (ok == 1 && i < e.n) {
+        var keys: *i64 = _katachi_i64s(e.keys);
+        var order: *i64 = _katachi_i64s(e.order);
+        var end = i + 1;
+        while (end < e.n && keys[order[end]] == keys[order[i]]) { end = end + 1; }
+        var a = order[i];
+        var k = load64(e.owner + a * 8);
+        var kind = 0;
+        if (end - i == 1 && _katachi_open_ok(m, k) == 0) { kind = KATACHI_OPEN_EDGE; }
+        if (end - i > 2) { kind = KATACHI_SHARED_EDGE; }
+        if (end - i == 2 && _katachi_corner_vertex(m, a) == _katachi_corner_vertex(m, order[i + 1])) {
+            kind = KATACHI_FLIPPED_FACE;
+            k = load64(e.owner + order[i + 1] * 8);
+        }
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        if (kind != 0) { ok = _katachi_found_edge(m, r, kind, k, a, load64(e.after + a * 8)); }
+        if (kind != 0 || end - i == 1) { sound[f.part] = 0; }
+        i = end;
+    }
+    _katachi_edges_drop(&e);
+    return ok;
+}
+
+# Six times the volume of part `id`, below 0 when it is inside out. Measured from one of its own vertices.
+fn _katachi_volume(m: *KatachiMesh, id): f64 {
+    var p: *KatachiPart = _katachi_part_at(m, id);
+    var sum: f64 = 0.0;
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var x: f64[3];
+    for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        _katachi_between(m, p.first_vertex, _katachi_corner_vertex(m, f.first), &a);
+        for (var i = 1; i < f.count - 1; i = i + 1) {
+            _katachi_between(m, p.first_vertex, _katachi_corner_vertex(m, f.first + i), &b);
+            _katachi_between(m, p.first_vertex, _katachi_corner_vertex(m, f.first + i + 1), &c);
+            hvec3d_cross(&x, &b, &c);
+            sum = sum + hvec3d_dot(&a, &x);
+        }
+    }
+    return sum;
+}
+
+# The texture place of the triangle whose corners are at `cut`, 3 points of 2 f64 at `out`.
+fn _katachi_uv_triangle(m: *KatachiMesh, cut: *i64, out: *f64): i64 {
+    for (var i = 0; i < 3; i = i + 1) {
+        var c: *KatachiCorner = _katachi_corner_at(m, cut[i]);
+        out[2 * i] = c.u;
+        out[2 * i + 1] = c.v;
+    }
+    return 0;
+}
+
+struct KatachiPlace { left: f64; right: f64; top: f64; bottom: f64; triangle; face; }
+
+fn _katachi_place(places, i): *KatachiPlace { return places + i * sizeof(KatachiPlace); }
+
+fn _katachi_place_order(places, a, b): i64 {
+    var x: *KatachiPlace = _katachi_place(places, a);
+    var y: *KatachiPlace = _katachi_place(places, b);
+    if (x.left < y.left) { return -1; }
+    if (x.left > y.left) { return 1; }
+    return a - b;
+}
+
+# Faces whose parts have a texture of their own (textured 2) and that lie on another one's place. 1, or 0 when memory is
+# refused. The places are sorted from left to right, so that each is compared only with those that begin above it.
+fn _katachi_check_places(m: *KatachiMesh, r: *KatachiReport, cut: *i64): i64 {
+    var b: KatachiBuf;
+    katachi_buf_init(&b);
+    var t: f64[6];
+    var ok = 1;
+    for (var k = 0; k < katachi_faces(m) && ok == 1; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        var part: *KatachiPart = _katachi_part_at(m, f.part);
+        if (part.textured != 2) { continue; }
+        var first = _katachi_first_triangle(f, k);
+        for (var i = first; i < first + f.count - 2 && ok == 1; i = i + 1) {
+            if (_katachi_buf_add(&b, 1, sizeof(KatachiPlace)) == 0) {
+                ok = 0;
+                continue;
+            }
+            var p: *KatachiPlace = _katachi_place(b.ptr, b.len - 1);
+            _katachi_uv_triangle(m, cut + 3 * i, &t);
+            p.left = t[0];
+            p.right = t[0];
+            p.top = t[1];
+            p.bottom = t[1];
+            for (var j = 1; j < 3; j = j + 1) {
+                if (t[2 * j] < p.left) { p.left = t[2 * j]; }
+                if (t[2 * j] > p.right) { p.right = t[2 * j]; }
+                if (t[2 * j + 1] < p.top) { p.top = t[2 * j + 1]; }
+                if (t[2 * j + 1] > p.bottom) { p.bottom = t[2 * j + 1]; }
+            }
+            p.triangle = i;
+            p.face = k;
+        }
+    }
+    var order: *i64 = _katachi_i64s(_katachi_words(b.len));
+    var spare = _katachi_words(b.len);
+    if (order == 0 || spare == 0) { ok = 0; }
+    if (ok == 1) {
+        for (var i = 0; i < b.len; i = i + 1) { order[i] = i; }
+        sort_stable_words(order, b.len, spare, &_katachi_place_order, b.ptr);
+    }
+    var told = -1;
+    for (var i = 0; i < b.len && ok == 1; i = i + 1) {
+        var p: *KatachiPlace = _katachi_place(b.ptr, order[i]);
+        var f: *KatachiFace = _katachi_face_at(m, p.face);
+        for (var j = i + 1; j < b.len && p.face != told; j = j + 1) {
+            var q: *KatachiPlace = _katachi_place(b.ptr, order[j]);
+            if (q.left >= p.right) { break; }
+            var g: *KatachiFace = _katachi_face_at(m, q.face);
+            if (q.top >= p.bottom || p.top >= q.bottom || g.material != f.material) { continue; }
+            var u: f64[6];
+            var both: f64[16];
+            _katachi_uv_triangle(m, cut + 3 * p.triangle, &t);
+            _katachi_uv_triangle(m, cut + 3 * q.triangle, &u);
+            if (_katachi_common(&t, &u, &both) > 0) {
+                told = p.face;
+                ok = _katachi_found_face(m, r, KATACHI_UV_OVERLAP, p.face);
+            }
+        }
+    }
+    if (order != 0) { fl_free(order); }
+    if (spare != 0) { fl_free(spare); }
+    katachi_buf_drop(&b);
+    return ok;
+}
+
+# Twice the area of face `k` in the texture; it may turn inward.
+fn _katachi_uv_area(m: *KatachiMesh, k): f64 {
+    var f: *KatachiFace = _katachi_face_at(m, k);
+    var sum: f64 = 0.0;
+    var o: *KatachiCorner = _katachi_corner_at(m, f.first);
+    for (var i = f.first + 1; i < f.first + f.count - 1; i = i + 1) {
+        var a: *KatachiCorner = _katachi_corner_at(m, i);
+        var b: *KatachiCorner = _katachi_corner_at(m, i + 1);
+        sum = sum + (a.u - o.u) * (b.v - o.v) - (b.u - o.u) * (a.v - o.v);
+    }
+    return f64_abs(sum);
+}
+
+# Everything but what the mesh itself refuses: 1, or 0 when memory is refused.
+fn _katachi_check_all(m: *KatachiMesh, r: *KatachiReport): i64 {
+    var nf = katachi_faces(m);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var normals = _katachi_words(3 * nf);
+    var sound: *i64 = _katachi_i64s(_katachi_words(katachi_parts(m) + 1));
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * (corners.len - 2 * nf)));
+    var ok = normals != 0 && sound != 0 && cut != 0;
+    var places = 0;
+    for (var i = 1; i <= katachi_parts(m) && ok == 1; i = i + 1) {
+        var p: *KatachiPart = _katachi_part_at(m, i);
+        sound[i] = p.faces > 0;
+        if (p.textured == 2) { places = 1; }
+    }
+    for (var k = 0; k < nf && ok == 1; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        var p: *KatachiPart = _katachi_part_at(m, f.part);
+        if (_katachi_face_normal(m, f, _katachi_f64s(normals + k * 24)) == 0) {
+            ok = _katachi_found_face(m, r, KATACHI_FLAT_FACE, k);
+            sound[f.part] = 0;
+        }
+        if (p.textured > 0 && _katachi_uv_area(m, k) == 0.0 && ok == 1) {
+            ok = _katachi_found_face(m, r, KATACHI_NO_UV, k);
+        }
+    }
+    if (ok == 1) { ok = _katachi_check_edges(m, r, sound); }
+    for (var i = 1; i <= katachi_parts(m) && ok == 1; i = i + 1) {
+        if (sound[i] == 0) { continue; }
+        var volume: f64 = _katachi_volume(m, i);
+        var p: *KatachiPart = _katachi_part_at(m, i);
+        if (volume < 0.0) {
+            ok = _katachi_found(r, KATACHI_FLIPPED_FACE, i, -1, _katachi_vertex_at(m, p.first_vertex), 0);
+        }
+    }
+    r.triangles = corners.len - 2 * nf;
+    # The rest cuts the faces into triangles, which takes faces with an area.
+    if (ok == 1 && katachi_problems(r, KATACHI_FLAT_FACE) == 0) {
+        if (_katachi_cut(m, normals, cut) == KATACHI_ERR_NONE) {
+            if (places == 1) { ok = _katachi_check_places(m, r, cut); }
+            var out: KatachiBuf;
+            katachi_buf_init(&out);
+            katachi_glb(m, &out, 0);
+            var seen: KatachiTable;
+            if (m.view.from != 0) {
+                if (katachi_table(m, "model", &out, &seen) == KATACHI_ERR_NONE) { r.triangles = seen.most; }
+            }
+            katachi_buf_drop(&out);
+        }
+    }
+    if (ok == 1 && m.budget > 0 && r.triangles > m.budget) {
+        ok = _katachi_found(r, KATACHI_TOO_MANY_TRIANGLES, 0, -1, 0, 0);
+    }
+    if (normals != 0) { fl_free(normals); }
+    if (sound != 0) { fl_free(sound); }
+    if (cut != 0) { fl_free(cut); }
+    return ok;
+}
+
+# Checks `m` and fills `r`, to be freed with katachi_report_drop: KATACHI_ERR_NONE, whatever it found, or
+# KATACHI_ERR_MEMORY. What the mesh refuses to write is among the problems, and is its error afterwards.
+fn katachi_check(m: *KatachiMesh, r: *KatachiReport): i64 {
+    memset(r, 0, sizeof(KatachiReport));
+    var ok = _katachi_buf_add(_katachi_report_counts(r), _KATACHI_KINDS, 8) != 0;
+    if (ok == 1 && m.error == KATACHI_ERR_NONE) {
+        if (katachi_parts(m) == 0) { _katachi_fail(m, KATACHI_ERR_EMPTY, 0, -1); }
+        else { ok = _katachi_check_all(m, r); }
+    }
+    if (m.error == KATACHI_ERR_MEMORY) { ok = 0; }
+    if (ok == 1 && m.error != KATACHI_ERR_NONE) {
+        var kind = KATACHI_REFUSED;
+        if (m.error == KATACHI_ERR_SIZE) { kind = KATACHI_BAD_NUMBER; }
+        ok = _katachi_found(r, kind, m.error_part, m.error_face, 0, m.error);
+    }
+    if (ok == 1) { return KATACHI_ERR_NONE; }
+    katachi_report_drop(r);
+    return KATACHI_ERR_MEMORY;
+}

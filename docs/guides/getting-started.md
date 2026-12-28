@@ -7,7 +7,7 @@ For work on katachi itself. To make models with it, see [writing a model](writin
 ```sh
 cyrius deps                                            # fill lib/ and cyrius.lock
 cyrius test                                            # the suites on this machine
-bash scripts/gates.sh                                  # everything: about half a minute
+bash scripts/gates.sh                                  # everything: one to one and a half minutes
 bash scripts/gates.sh models                           # one part of it
 ```
 

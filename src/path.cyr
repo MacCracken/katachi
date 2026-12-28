@@ -1,0 +1,336 @@
+# path.cyr — points in a row: outlines, and the ways they are moved along.
+#
+# An outline is drawn in X and Y, as seen from the front, and closes by itself: its last point joins its first, or
+# lies on it. After katachi_hole the points that follow draw a hole in it. It may be drawn either way around. A way is
+# an open line in space. Points are corners, where the light breaks, except those inside a curve.
+#
+# As in a mesh, the first error stays in the path. The operation that uses the path hands it to its mesh.
+
+# curved: the line that leads to the point is part of a curve. loops: the number of each one's first point.
+struct KatachiPoint { x: f64; y: f64; z: f64; smooth; curved; }
+struct KatachiPath { points: KatachiBuf; loops: KatachiBuf; error; }
+
+fn _katachi_points(p: *KatachiPath): *KatachiBuf { var a = p; return a + offsetof(KatachiPath, points); }
+fn _katachi_loops(p: *KatachiPath): *KatachiBuf { var a = p; return a + offsetof(KatachiPath, loops); }
+
+# Point `i`, from 0.
+fn _katachi_point_at(p: *KatachiPath, i): *KatachiPoint {
+    var b: *KatachiBuf = _katachi_points(p);
+    return b.ptr + i * sizeof(KatachiPoint);
+}
+
+# Makes `p` an empty path. Call it on a new record before anything else.
+fn katachi_path_init(p: *KatachiPath): i64 {
+    memset(p, 0, sizeof(KatachiPath));
+    return 0;
+}
+
+# Frees what `p` holds and makes it empty, its error gone.
+fn katachi_path_drop(p: *KatachiPath): i64 {
+    katachi_buf_drop(_katachi_points(p));
+    katachi_buf_drop(_katachi_loops(p));
+    return katachi_path_init(p);
+}
+
+# How many points there are, and the first thing that went wrong, or KATACHI_ERR_NONE.
+#must_use
+fn katachi_path_points(p: *KatachiPath): i64 {
+    var b: *KatachiBuf = _katachi_points(p);
+    return b.len;
+}
+#must_use
+fn katachi_path_error(p: *KatachiPath): i64 { return p.error; }
+
+fn _katachi_path_fail(p: *KatachiPath, code): i64 {
+    if (p.error == KATACHI_ERR_NONE) { p.error = code; }
+    return p.error;
+}
+
+# How many loops there are, where loop `l` begins, and how many points it has.
+fn _katachi_loop_count(p: *KatachiPath): i64 {
+    var b: *KatachiBuf = _katachi_loops(p);
+    return b.len;
+}
+fn _katachi_loop_first(p: *KatachiPath, l): i64 {
+    var b: *KatachiBuf = _katachi_loops(p);
+    if (l == b.len) { return katachi_path_points(p); }
+    return load64(b.ptr + l * 8);
+}
+fn _katachi_loop_size(p: *KatachiPath, l): i64 { return _katachi_loop_first(p, l + 1) - _katachi_loop_first(p, l); }
+
+# ── drawing ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn _katachi_add_point(p: *KatachiPath, x: f64, y: f64, z: f64, smooth, curved): i64 {
+    if (p.error != KATACHI_ERR_NONE) { return p.error; }
+    if (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) {
+        return _katachi_path_fail(p, KATACHI_ERR_SIZE);
+    }
+    if (katachi_path_points(p) >= KATACHI_MAX_SEGMENTS) { return _katachi_path_fail(p, KATACHI_ERR_COUNT); }
+    if (_katachi_loop_count(p) == 0) {
+        if (_katachi_buf_add(_katachi_loops(p), 1, 8) == 0) { return _katachi_path_fail(p, KATACHI_ERR_MEMORY); }
+    }
+    if (_katachi_buf_add(_katachi_points(p), 1, sizeof(KatachiPoint)) == 0) {
+        return _katachi_path_fail(p, KATACHI_ERR_MEMORY);
+    }
+    var a: *KatachiPoint = _katachi_point_at(p, katachi_path_points(p) - 1);
+    a.x = x + 0.0;                                   # -0 becomes 0, as in a mesh
+    a.y = y + 0.0;
+    a.z = z + 0.0;
+    a.smooth = smooth;
+    a.curved = curved;
+    return KATACHI_ERR_NONE;
+}
+
+# A straight line to (x, y), or the first point of a loop: a corner.
+fn katachi_to(p: *KatachiPath, x: f64, y: f64): i64 { return _katachi_add_point(p, x, y, 0.0, 0, 0); }
+
+# The same in space, for a way.
+fn katachi_to3(p: *KatachiPath, x: f64, y: f64, z: f64): i64 { return _katachi_add_point(p, x, y, z, 0, 0); }
+
+# Bernstein's sum for a cubic Bézier curve, t and s = 1 - t being the place on it.
+fn _katachi_bezier(a: f64, b: f64, c: f64, d: f64, t: f64): f64 {
+    var s: f64 = 1.0 - t;
+    return a * s * s * s + 3.0 * b * s * s * t + 3.0 * c * s * t * t + d * t * t * t;
+}
+
+# A curve in `steps` straight lines from the last point to (x, y, z): a cubic Bézier curve. It leaves towards
+# (ax, ay, az) and arrives from (bx, by, bz).
+fn katachi_curve3(p: *KatachiPath, ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64, x: f64, y: f64, z: f64,
+  steps): i64 {
+    if (p.error != KATACHI_ERR_NONE) { return p.error; }
+    var n = katachi_path_points(p);
+    if (steps < 1 || steps > KATACHI_MAX_SEGMENTS || n == 0) { return _katachi_path_fail(p, KATACHI_ERR_COUNT); }
+    if (n == _katachi_loop_first(p, _katachi_loop_count(p) - 1)) { return _katachi_path_fail(p, KATACHI_ERR_COUNT); }
+    var from: *KatachiPoint = _katachi_point_at(p, n - 1);
+    var fx: f64 = from.x;
+    var fy: f64 = from.y;
+    var fz: f64 = from.z;
+    for (var i = 1; i < steps; i = i + 1) {
+        var t: f64 = f64_from(i) / f64_from(steps);
+        _katachi_add_point(p, _katachi_bezier(fx, ax, bx, x, t), _katachi_bezier(fy, ay, by, y, t),
+          _katachi_bezier(fz, az, bz, z, t), 1, 1);
+    }
+    return _katachi_add_point(p, x, y, z, 0, 1);
+}
+
+# The same in X and Y, for an outline.
+fn katachi_curve(p: *KatachiPath, ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64, steps): i64 {
+    return katachi_curve3(p, ax, ay, 0.0, bx, by, 0.0, x, y, 0.0, steps);
+}
+
+# Lets the light flow over the last point, for lines that meet without a corner.
+fn katachi_smooth(p: *KatachiPath): i64 {
+    if (p.error != KATACHI_ERR_NONE) { return p.error; }
+    if (katachi_path_points(p) == 0) { return _katachi_path_fail(p, KATACHI_ERR_COUNT); }
+    var a: *KatachiPoint = _katachi_point_at(p, katachi_path_points(p) - 1);
+    a.smooth = 1;
+    return KATACHI_ERR_NONE;
+}
+
+# Closes the loop: the points that follow draw a hole.
+fn katachi_hole(p: *KatachiPath): i64 {
+    if (p.error != KATACHI_ERR_NONE) { return p.error; }
+    var l = _katachi_loop_count(p);
+    if (l == 0) { return _katachi_path_fail(p, KATACHI_ERR_OUTLINE); }
+    if (_katachi_loop_size(p, l - 1) < 3) { return _katachi_path_fail(p, KATACHI_ERR_OUTLINE); }
+    var at = _katachi_buf_add(_katachi_loops(p), 1, 8);
+    if (at == 0) { return _katachi_path_fail(p, KATACHI_ERR_MEMORY); }
+    store64(at, katachi_path_points(p));
+    return KATACHI_ERR_NONE;
+}
+
+# A rectangle around (x, y).
+fn katachi_rectangle(p: *KatachiPath, x: f64, y: f64, width: f64, height: f64): i64 {
+    if (!(width > 0.0) || !(height > 0.0)) { return _katachi_path_fail(p, KATACHI_ERR_SIZE); }
+    katachi_to(p, x - width / 2.0, y - height / 2.0);
+    katachi_to(p, x + width / 2.0, y - height / 2.0);
+    katachi_to(p, x + width / 2.0, y + height / 2.0);
+    return katachi_to(p, x - width / 2.0, y + height / 2.0);
+}
+
+# A circle around (x, y), of `segments` straight lines.
+fn katachi_circle(p: *KatachiPath, x: f64, y: f64, radius: f64, segments): i64 {
+    if (!(radius > 0.0)) { return _katachi_path_fail(p, KATACHI_ERR_SIZE); }
+    if (segments < 3 || segments > KATACHI_MAX_SEGMENTS) { return _katachi_path_fail(p, KATACHI_ERR_COUNT); }
+    var s: f64[1];
+    var c: f64[1];
+    for (var k = 0; k < segments; k = k + 1) {
+        _katachi_circle(k, segments, &s, &c);
+        _katachi_add_point(p, x + radius * c[0], y + radius * s[0], 0.0, 1, 1);
+    }
+    return p.error;
+}
+
+# ── checking an outline ─────────────────────────────────────────────────────────────────────────────────────────────
+
+# Which way the line from a to b to c turns in X and Y: 1 to the left, -1 to the right, 0 straight. Exact.
+fn _katachi_bend(a: *KatachiPoint, b: *KatachiPoint, c: *KatachiPoint): i64 {
+    var bad, sign = orient2d_sign(a.x, a.y, b.x, b.y, c.x, c.y);
+    if (bad != 0) { return 0; }
+    return sign;
+}
+
+# 1 when the ranges from a to b and from c to d have a number in common.
+fn _katachi_ranges_meet(a: f64, b: f64, c: f64, d: f64): i64 {
+    if (a > b) { var t: f64 = a; a = b; b = t; }
+    if (c > d) { var t: f64 = c; c = d; d = t; }
+    return a <= d && c <= b;
+}
+
+# 1 when the lines a–b and c–d have a point in common, their ends included.
+fn _katachi_lines_meet(a: *KatachiPoint, b: *KatachiPoint, c: *KatachiPoint, d: *KatachiPoint): i64 {
+    if (_katachi_ranges_meet(a.x, b.x, c.x, d.x) == 0 || _katachi_ranges_meet(a.y, b.y, c.y, d.y) == 0) { return 0; }
+    if (_katachi_bend(a, b, c) * _katachi_bend(a, b, d) > 0) { return 0; }
+    return _katachi_bend(c, d, a) * _katachi_bend(c, d, b) <= 0;
+}
+
+# The point after point i in its loop l.
+fn _katachi_after(p: *KatachiPath, l, i): i64 {
+    if (i + 1 == _katachi_loop_first(p, l + 1)) { return _katachi_loop_first(p, l); }
+    return i + 1;
+}
+
+# 1 when point `q` lies inside loop `l`: a line from it to the right crosses the loop an odd number of times. No point
+# of the loop's lines is q itself.
+fn _katachi_inside(p: *KatachiPath, l, q: *KatachiPoint): i64 {
+    var odd = 0;
+    for (var i = _katachi_loop_first(p, l); i < _katachi_loop_first(p, l + 1); i = i + 1) {
+        var a: *KatachiPoint = _katachi_point_at(p, i);
+        var b: *KatachiPoint = _katachi_point_at(p, _katachi_after(p, l, i));
+        if ((a.y > q.y) == (b.y > q.y)) { continue; }
+        var left = _katachi_bend(a, b, q);
+        if ((b.y > a.y && left > 0) || (b.y < a.y && left < 0)) { odd = 1 - odd; }
+    }
+    return odd;
+}
+
+# Whether loop `l` goes around counter-clockwise: its lowest point, the leftmost of those, is a corner that turns that
+# way. Exact.
+fn _katachi_leftward(p: *KatachiPath, l): i64 {
+    var first = _katachi_loop_first(p, l);
+    var end = _katachi_loop_first(p, l + 1);
+    var low = first;
+    for (var i = first + 1; i < end; i = i + 1) {
+        var a: *KatachiPoint = _katachi_point_at(p, i);
+        var b: *KatachiPoint = _katachi_point_at(p, low);
+        if (a.y < b.y || (a.y == b.y && a.x < b.x)) { low = i; }
+    }
+    var before = low - 1;
+    if (low == first) { before = end - 1; }
+    return _katachi_bend(_katachi_point_at(p, before), _katachi_point_at(p, low),
+      _katachi_point_at(p, _katachi_after(p, l, low))) > 0;
+}
+
+# Turns loop `l` around. Its first point stays the first, and "curved" stays with its line.
+fn _katachi_reverse(p: *KatachiPath, l): i64 {
+    var a = _katachi_loop_first(p, l) + 1;
+    var b = _katachi_loop_first(p, l + 1) - 1;
+    var t: u8[40];
+    while (a < b) {
+        memcpy(&t, _katachi_point_at(p, a), sizeof(KatachiPoint));
+        memcpy(_katachi_point_at(p, a), _katachi_point_at(p, b), sizeof(KatachiPoint));
+        memcpy(_katachi_point_at(p, b), &t, sizeof(KatachiPoint));
+        a = a + 1;
+        b = b - 1;
+    }
+    var last: *KatachiPoint = _katachi_point_at(p, _katachi_loop_first(p, l + 1) - 1);
+    var kept = last.curved;
+    for (var i = _katachi_loop_first(p, l + 1) - 1; i > _katachi_loop_first(p, l); i = i - 1) {
+        var to: *KatachiPoint = _katachi_point_at(p, i);
+        var from: *KatachiPoint = _katachi_point_at(p, i - 1);
+        to.curved = from.curved;
+    }
+    var first: *KatachiPoint = _katachi_point_at(p, _katachi_loop_first(p, l));
+    first.curved = kept;
+    return 0;
+}
+
+# 1 when the loops of `p` are an outline: three points or more, no line crosses or touches another, and each hole lies
+# in the first loop and in no other hole.
+fn _katachi_outline_ok(p: *KatachiPath): i64 {
+    var loops = _katachi_loop_count(p);
+    if (loops == 0) { return 0; }
+    for (var l = 0; l < loops; l = l + 1) {
+        if (_katachi_loop_size(p, l) < 3) { return 0; }
+        for (var i = _katachi_loop_first(p, l); i < _katachi_loop_first(p, l + 1); i = i + 1) {
+            var a: *KatachiPoint = _katachi_point_at(p, i);
+            var j = _katachi_after(p, l, i);
+            var b: *KatachiPoint = _katachi_point_at(p, j);
+            var c: *KatachiPoint = _katachi_point_at(p, _katachi_after(p, l, j));
+            if (a.x == b.x && a.y == b.y) { return 0; }
+            # The next line may go straight on, not back.
+            if (_katachi_bend(a, b, c) == 0) {
+                if ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0.0) { return 0; }
+            }
+            # Every line further on, but not the two that share an end with this one.
+            for (var k = l; k < loops; k = k + 1) {
+                var from = _katachi_loop_first(p, k);
+                if (k == l) { from = i + 2; }
+                for (var q = from; q < _katachi_loop_first(p, k + 1); q = q + 1) {
+                    var r = _katachi_after(p, k, q);
+                    if (r == i) { continue; }
+                    if (_katachi_lines_meet(a, b, _katachi_point_at(p, q), _katachi_point_at(p, r)) == 1) { return 0; }
+                }
+            }
+        }
+    }
+    for (var l = 1; l < loops; l = l + 1) {
+        var q: *KatachiPoint = _katachi_point_at(p, _katachi_loop_first(p, l));
+        if (_katachi_inside(p, 0, q) == 0) { return 0; }
+        for (var k = 1; k < loops; k = k + 1) {
+            if (k != l) { if (_katachi_inside(p, k, q) == 1) { return 0; } }
+        }
+    }
+    return 1;
+}
+
+# Takes away the last point of each loop that lies on its first one: a curve that ends where the loop began. The line
+# that led to it leads to the first point now.
+fn _katachi_close(p: *KatachiPath): i64 {
+    var points: *KatachiBuf = _katachi_points(p);
+    var loops: *KatachiBuf = _katachi_loops(p);
+    for (var l = 0; l < loops.len; l = l + 1) {
+        if (_katachi_loop_size(p, l) < 2) { continue; }
+        var end = _katachi_loop_first(p, l + 1) - 1;
+        var a: *KatachiPoint = _katachi_point_at(p, _katachi_loop_first(p, l));
+        var b: *KatachiPoint = _katachi_point_at(p, end);
+        if (a.x != b.x || a.y != b.y) { continue; }
+        a.curved = b.curved;
+        a.smooth = a.smooth | b.smooth;
+        for (var i = end + 1; i < points.len; i = i + 1) {
+            memcpy(_katachi_point_at(p, i - 1), _katachi_point_at(p, i), sizeof(KatachiPoint));
+        }
+        points.len = points.len - 1;
+        for (var k = l + 1; k < loops.len; k = k + 1) { store64(loops.ptr + k * 8, load64(loops.ptr + k * 8) - 1); }
+    }
+    return 0;
+}
+
+# Copies the outline `p` to the new path `out`, its first loop counter-clockwise and its holes the other way: 1, or 0
+# with an error noted in `m`. To be dropped either way.
+fn _katachi_outline(m: *KatachiMesh, p: *KatachiPath, out: *KatachiPath): i64 {
+    katachi_path_init(out);
+    var bad = p.error;
+    var points: *KatachiBuf = _katachi_points(p);
+    var loops: *KatachiBuf = _katachi_loops(p);
+    if (bad == KATACHI_ERR_NONE && points.len == 0) { bad = KATACHI_ERR_OUTLINE; }
+    if (bad == KATACHI_ERR_NONE) {
+        var a = _katachi_buf_add(_katachi_points(out), points.len, sizeof(KatachiPoint));
+        var b = _katachi_buf_add(_katachi_loops(out), loops.len, 8);
+        if (a == 0 || b == 0) { bad = KATACHI_ERR_MEMORY; }
+        else {
+            memcpy(a, points.ptr, points.len * sizeof(KatachiPoint));
+            memcpy(b, loops.ptr, loops.len * 8);
+            _katachi_close(out);
+            if (_katachi_outline_ok(out) == 0) { bad = KATACHI_ERR_OUTLINE; }
+        }
+    }
+    if (bad == KATACHI_ERR_NONE) {
+        for (var l = 0; l < _katachi_loop_count(out); l = l + 1) {
+            if (_katachi_leftward(out, l) != (l == 0)) { _katachi_reverse(out, l); }
+        }
+        return 1;
+    }
+    _katachi_fail(m, bad, 0, -1);
+    return 0;
+}

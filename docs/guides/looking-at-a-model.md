@@ -15,7 +15,10 @@ It takes any `.glb`, and a `.gltf` whose data is inside it. Pictures for the col
 - **Red lines** are open edges: the surface ends there, or the faces on both sides disagree about the outside.
 - The sizes in the corner are the model's own, in metres.
 
-A single sheet of paper or a floor without an underside is open, and shows both. That is no mistake.
+A single sheet of paper or a floor without an underside is open, and shows both. Where that is meant, `katachi_two_sided(m, material)` says so, and
+the warnings go.
+
+`check` finds such mistakes without a picture ([writing a model](writing-a-model.md#checking-it)).
 
 ## Options
 

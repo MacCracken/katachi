@@ -1,4 +1,4 @@
-# broken.cyr — models with one mistake each, for the tests of katachi-view: broken build OUT.glb --set mistake=N
+# broken.cyr — models with one mistake each, for the tests of check and of katachi-view: broken check --set mistake=N
 #
 # 0: none. 1: a box without its lid. 2: a box with one side turned the wrong way. 3: a tube whose end is missing, among
 # others that are whole.
@@ -54,7 +54,7 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
                 _katachi_circle(k % n, n, &s, &c);
                 katachi_vertex(m, 0.3 * c[0], f64_from(k / n), -(0.3 * s[0]));
             }
-            _katachi_band(m, 0, n, n, 0.0, 1.0, 1);
+            _katachi_band(m, 0, n, n, 0.0, 1.0, 1, 1);
             _katachi_lid(m, 0, n, 0);
             if (i != 1) { _katachi_lid(m, n, n, 1); }
             katachi_move(m, tube, 0.8 * f64_from(i), 0.0, 0.0);

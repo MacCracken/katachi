@@ -250,7 +250,9 @@ fn _katachi_put_material(g: *KatachiGlb, a: *KatachiMaterial): i64 {
     _katachi_put_f32(g, b, f32_from(a.metal));
     _katachi_put(g, b, ",\"roughnessFactor\":");
     _katachi_put_f32(g, b, f32_from(a.rough));
-    return _katachi_put(g, b, "}}");
+    _katachi_put(g, b, "}");
+    if (a.two_sided == 1) { _katachi_put(g, b, ",\"doubleSided\":true"); }
+    return _katachi_put(g, b, "}");
 }
 
 # Writes part `part` with one primitive for each of its materials.
@@ -380,6 +382,7 @@ fn katachi_glb(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary): i64 {
             grey.blue = grey.red;
             grey.metal = 0.0;
             grey.rough = 0.6;
+            grey.two_sided = 0;
             _katachi_put_material(&g, &grey);
         }
         bad = _katachi_assemble(&g, m, out);

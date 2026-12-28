@@ -3,7 +3,7 @@
 # These are the numbers of glTF 2.0's metallic-roughness material. Colors are given as they appear on a screen,
 # 0xRRGGBB in sRGB, and stored as the linear values that glTF takes.
 
-struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; }
+struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; }
 
 # Material `id`, from 1.
 fn _katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial {
@@ -63,6 +63,16 @@ fn katachi_material(m: *KatachiMesh, name: cstring, rgb, metal: f64, rough: f64)
     a.metal = metal;
     a.rough = rough;
     return katachi_materials(m);
+}
+
+# Lets material `id` be seen from both sides: for a leaf, a flag or a ground without an underside. Its faces need no
+# neighbours, so an open edge is not a mistake there.
+fn katachi_two_sided(m: *KatachiMesh, id): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
+    var a: *KatachiMaterial = _katachi_material_at(m, id);
+    a.two_sided = 1;
+    return KATACHI_ERR_NONE;
 }
 
 # Gives every face of `part`, or of KATACHI_ALL, the material `id`. Faces without one are written in plain light grey.

@@ -14,7 +14,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_VERTEX = 5;          # a face names a vertex its part doesn't have, or one vertex twice
     KATACHI_ERR_FACE = 6;            # a face with fewer than three corners, or no such corner
     KATACHI_ERR_FLAT = 7;            # a face without area
-    KATACHI_ERR_OUTLINE = 8;         # a face whose outline crosses itself
+    KATACHI_ERR_OUTLINE = 8;         # an outline that crosses or touches itself, or a hole that isn't inside it
     KATACHI_ERR_MATERIAL = 9;        # there is no such material, or its color or a value is out of range
     KATACHI_ERR_EMPTY = 10;          # no part, or a part without faces
     KATACHI_ERR_NAME = 11;           # a name that is empty or not UTF-8
@@ -24,6 +24,9 @@ enum KatachiErrorCode {
     KATACHI_ERR_PARAM_VALUE = 15;    # not a number, or not a whole one
     KATACHI_ERR_PARAM_RANGE = 16;    # outside the parameter's range
     KATACHI_ERR_PARAM_TWICE = 17;    # a parameter declared twice, or with a range that doesn't hold its default
+    KATACHI_ERR_WAY = 18;            # a sweep that can't follow its way
+    KATACHI_ERR_ORDER = 19;          # triangles that no order of drawing gets right
+    KATACHI_ERR_VIEW = 20;           # a table without a viewer, or with one inside the model
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -39,7 +42,7 @@ fn katachi_error_text(code): cstring {
     if (code == KATACHI_ERR_VERTEX) { return "a face names a vertex its part doesn't have, or one twice"; }
     if (code == KATACHI_ERR_FACE) { return "a face has fewer than three corners, or no such corner"; }
     if (code == KATACHI_ERR_FLAT) { return "a face has no area"; }
-    if (code == KATACHI_ERR_OUTLINE) { return "the outline of a face crosses itself"; }
+    if (code == KATACHI_ERR_OUTLINE) { return "an outline crosses or touches itself, or a hole isn't inside it"; }
     if (code == KATACHI_ERR_MATERIAL) { return "there is no such material, or one of its values is out of range"; }
     if (code == KATACHI_ERR_EMPTY) { return "there is nothing to write: no part, or a part without faces"; }
     if (code == KATACHI_ERR_NAME) { return "a name is empty or not UTF-8"; }
@@ -53,5 +56,10 @@ fn katachi_error_text(code): cstring {
     if (code == KATACHI_ERR_PARAM_TWICE) {
         return "a parameter is declared twice, or its default is outside its range";
     }
+    if (code == KATACHI_ERR_WAY) {
+        return "a way is too short, bends more tightly than its outline is wide, or closes with a twist";
+    }
+    if (code == KATACHI_ERR_ORDER) { return "no order of drawing is right: two parts pass through each other"; }
+    if (code == KATACHI_ERR_VIEW) { return "the model doesn't say where it is seen from, or that is inside it"; }
     return "unknown error";
 }

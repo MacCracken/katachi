@@ -30,9 +30,73 @@ fn size(): f64 {
 
 fn count(): i64 { return below(26) - 1; }
 
+# A random outline: mostly one that goes around its middle, sometimes any points at all, sometimes with holes.
+fn outline(o: *KatachiPath) {
+    katachi_path_init(o);
+    var loops = 1 + below(3);
+    for (var l = 0; l < loops; l = l + 1) {
+        if (l > 0) { katachi_hole(o); }
+        var k = below(8);
+        var r: f64 = size() / f64_from(1 + 5 * l);
+        var x: f64 = f64_from(below(3)) / 2.0;
+        if (k == 0) { katachi_rectangle(o, x, 0.0, r, size()); }
+        elif (k == 1) { katachi_circle(o, x, 0.0, r, count()); }
+        elif (k == 2) {
+            for (var i = below(6); i >= 0; i = i - 1) { katachi_to(o, f64_from(below(5)), f64_from(below(5))); }
+        } else {
+            var n = 3 + below(9);
+            var s: f64[1];
+            var c: f64[1];
+            for (var i = 0; i < n; i = i + 1) {
+                _katachi_circle(i, n, &s, &c);
+                var far: f64 = r * (0.5 + f64_from(below(100)) / 100.0);
+                if (k == 3 && i > 0) { katachi_curve(o, x + r, r, x - r, size(), x + far * c[0], far * s[0], below(5)); }
+                else { katachi_to(o, x + far * c[0], far * s[0]); }
+                if (below(4) == 0) { katachi_smooth(o); }
+            }
+        }
+    }
+    return 0;
+}
+
+# A random solid from one, two or three random outlines.
+fn solid(m: *KatachiMesh, k) {
+    var o: KatachiPath;
+    var way: KatachiPath;
+    outline(&o);
+    katachi_path_init(&way);
+    if (k == 0) { katachi_extrude(m, "plate", &o, size()); }
+    if (k == 1) { katachi_lathe(m, "turned", &o, count()); }
+    if (k == 2) {
+        for (var i = below(6); i >= 0; i = i - 1) {
+            katachi_to3(&way, 3.0 * size(), f64_from(below(3)), 3.0 * f64_from(below(4)));
+            if (below(3) == 0) { katachi_curve3(&way, 1.0, 2.0, 3.0, size(), 0.0, 9.0, 0.0, size(), 12.0, below(7)); }
+        }
+        katachi_sweep(m, "pipe", &o, &way, below(2));
+    }
+    if (k == 3) {
+        var next: KatachiPath;
+        outline(&next);
+        var both: i64[3];
+        var at: f64[3];
+        both[0] = &o;
+        both[1] = &o;
+        if (below(3) == 0) { both[1] = &next; }
+        both[2] = &o;
+        at[0] = 0.0;
+        at[1] = size();
+        at[2] = at[1] + size();
+        katachi_loft(m, "form", &both, &at, 1 + below(3));
+        katachi_path_drop(&next);
+    }
+    katachi_path_drop(&o);
+    katachi_path_drop(&way);
+    return 0;
+}
+
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(16);
+    var k = below(28);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -55,22 +119,64 @@ fn step(m: *KatachiMesh) {
         }
         katachi_face(m, &ids, n);
     }
+    if (k >= 16 && k < 20) { solid(m, k - 16); }
+    if (k == 20) { katachi_copy(m, part); }
+    if (k == 21) { katachi_mirror(m, part, below(4)); }
+    if (k == 22) { katachi_repeat(m, part, below(5), size(), size(), 0.0); }
+    if (k == 23) { katachi_around(m, part, below(5), below(3)); }
+    if (k == 24) { katachi_uv_box(m, part, size()); }
+    if (k == 25) { katachi_uv_flat(m, part, below(4) - 1, below(3)); }
+    if (k == 26) { katachi_uv_fit(m, part, below(4) - 1, 0.0, size(), size(), 1.0); }
+    if (k == 27) {
+        katachi_textured(m, part, below(2));
+        katachi_two_sided(m, below(3));
+    }
     return 0;
 }
 
+# Checks the model and writes its table: 1, or 0 when these two and the file (`wrote` 1 when it was written) don't
+# agree about it.
+fn consistent(m: *KatachiMesh, wrote): i64 {
+    var r: KatachiReport;
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return 0; }
+    var refused = katachi_problems(&r, KATACHI_REFUSED) + katachi_problems(&r, KATACHI_BAD_NUMBER)
+    + katachi_problems(&r, KATACHI_FLAT_FACE);
+    katachi_report_drop(&r);
+    if ((refused == 0) != wrote) { return 0; }
+    if (wrote == 0 || below(4) > 0) { return 1; }
+    var out: KatachiBuf;
+    var told: KatachiTable;
+    katachi_buf_init(&out);
+    katachi_seen_from(m, 1 + below(4), 20.0, f64_from(below(9)), 1.0, 2.0 + f64_from(below(9)));
+    var bad = katachi_table(m, "thing", &out, &told);
+    var ok = 1;
+    if (bad == KATACHI_ERR_NONE) {
+        tables = tables + 1;
+        ok = told.most <= told.triangles && told.triangles <= KATACHI_TABLE_MOST && out.len > 0;
+    } elif (out.len != 0) { ok = 0; }
+    katachi_buf_drop(&out);
+    return ok;
+}
+var tables = 0;
+
 fn main() {
     alloc_init();
+    var rounds = 1500;
     var a = arena_allocator_growable(1 << 20);
     var written = 0;
     var refused = 0;
     var held = 0;
-    for (var round = 0; round < 3000; round = round + 1) {
-        if (round == 1500) { held = fl_live_count(); }           # soorat's own tables are made by now
+    for (var round = 0; round < rounds; round = round + 1) {
+        if (round == rounds / 2) { held = fl_live_count(); }           # soorat's own tables are made by now
         var m: KatachiMesh;
         var out: KatachiBuf;
         katachi_init(&m);
         katachi_buf_init(&out);
-        for (var i = below(8); i >= 0; i = i - 1) { step(&m); }
+        # A step that is refused changes nothing, so the model goes on without its error, except now and then.
+        for (var i = below(8); i >= 0; i = i - 1) {
+            step(&m);
+            if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        }
         if (katachi_glb(&m, &out, 0) == KATACHI_ERR_NONE) {
             var gm: u8[32];
             reset_via(a);
@@ -80,7 +186,17 @@ fn main() {
                 return 1;
             }
             written = written + 1;
-        } else { refused = refused + 1; }
+            if (consistent(&m, 1) == 0) {
+                println("fuzz: the file was written, and check or table say something else");
+                return 1;
+            }
+        } else {
+            refused = refused + 1;
+            if (consistent(&m, 0) == 0) {
+                println("fuzz: the file was refused, and check says nothing of it");
+                return 1;
+            }
+        }
         katachi_buf_drop(&out);
         katachi_drop(&m);
     }
@@ -109,6 +225,8 @@ fn main() {
     print("fuzz: ", 6);
     fmt_int(written);
     print(" files written, ", 16);
+    fmt_int(tables);
+    print(" tables, ", 9);
     fmt_int(refused);
     println(" models refused");
     return 0;

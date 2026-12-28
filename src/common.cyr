@@ -1,0 +1,57 @@
+# common.cyr — what two flat triangles have in common.
+
+# Twice the area of the polygon of `n` points at `p`, 2 f64 each: above 0 when it goes around counter-clockwise.
+fn _katachi_twice_area(p: *f64, n): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 1; i < n - 1; i = i + 1) {
+        sum = sum + (p[2 * i] - p[0]) * (p[2 * i + 3] - p[1]) - (p[2 * i + 2] - p[0]) * (p[2 * i + 1] - p[1]);
+    }
+    return sum;
+}
+
+# The common area of the triangles `a` and `b`, three points of 2 f64 each: its corners at `out`, which has room for 16
+# f64, and how many there are. 0 when they share less than a thousand-millionth of the smaller one. (Sutherland,
+# Hodgman, "Reentrant polygon clipping", 1974: a is cut along each side of b.)
+fn _katachi_common(a: *f64, b: *f64, out: *f64): i64 {
+    var least: f64 = f64_abs(_katachi_twice_area(a, 3));
+    var way: f64 = _katachi_twice_area(b, 3);
+    var other: f64 = f64_abs(way);
+    if (other < least) { least = other; }
+    if (!(least > 0.0)) { return 0; }
+    var n = 3;
+    var t: f64[16];
+    memcpy(out, a, 48);
+    for (var side = 0; side < 3; side = side + 1) {
+        var px: f64 = b[2 * side];
+        var py: f64 = b[2 * side + 1];
+        var dx: f64 = b[2 * ((side + 1) % 3)] - px;
+        var dy: f64 = b[2 * ((side + 1) % 3) + 1] - py;
+        if (way < 0.0) {
+            dx = -dx;
+            dy = -dy;
+        }
+        var made = 0;
+        for (var i = 0; i < n; i = i + 1) {
+            var j = (i + 1) % n;
+            var here: f64 = dx * (out[2 * i + 1] - py) - dy * (out[2 * i] - px);
+            var next: f64 = dx * (out[2 * j + 1] - py) - dy * (out[2 * j] - px);
+            if (here >= 0.0 && made < 8) {
+                t[2 * made] = out[2 * i];
+                t[2 * made + 1] = out[2 * i + 1];
+                made = made + 1;
+            }
+            if (((here > 0.0 && next < 0.0) || (here < 0.0 && next > 0.0)) && made < 8) {
+                var f: f64 = here / (here - next);
+                t[2 * made] = out[2 * i] + f * (out[2 * j] - out[2 * i]);
+                t[2 * made + 1] = out[2 * i + 1] + f * (out[2 * j + 1] - out[2 * i + 1]);
+                made = made + 1;
+            }
+        }
+        if (made < 3) { return 0; }
+        n = made;
+        memcpy(out, &t, 16 * n);
+    }
+    var area: f64 = f64_abs(_katachi_twice_area(out, n));
+    if (area <= least * 0.000000001) { return 0; }
+    return n;
+}

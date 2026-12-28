@@ -1,0 +1,142 @@
+# cart.cyr — the mine cart of cyrius-mine-cart, with its crate and its rider: the first model in use.
+#
+# The game has no depth buffer, no light and a small budget of triangles, so the model is plain and its shading is
+# painted: every face takes a rectangle of the game's texture. The table goes into the game's src/:
+#
+#     cyrius build examples/cart.cyr build/cart
+#     build/cart check && build/cart table ../cyrius-mine-cart/src/cartmodel.cyr
+#
+# The rider is in it twice, standing and ducked, and the game draws one of them.
+
+include "src/lib.cyr"
+
+fn declare(p: *KatachiParams) {
+    katachi_number(p, "half", 1.44, 0.8, 1.9, "half the cart's width at the rim, in metres");
+    katachi_number(p, "rim", 1.76, 1.2, 2.4, "height of the rim above the rails, in metres");
+    katachi_number(p, "length", 2.4, 1.8, 4.0, "length of the cart, in metres");
+    katachi_whole(p, "pose", 0, 0, 2, "the rider: 1 stands, 2 is ducked, 0 is both, for the table");
+    return 0;
+}
+
+# Puts face `face` of `part` on the texels from (x, y) to (x + w, y + h) of the game's texture. A height below 0 turns
+# it upside down.
+fn tile(m: *KatachiMesh, part, face, x, y, w, h) {
+    var one: f64 = 128.0;
+    var top: f64 = f64_from(y) / one;
+    var bottom: f64 = f64_from(y + h) / one;
+    if (h < 0) {
+        top = f64_from(y - h) / one;
+        bottom = f64_from(y) / one;
+    }
+    return katachi_uv_fit(m, part, face, f64_from(x) / one, top, f64_from(x + w) / one, bottom);
+}
+
+# The tub and what it stands on, in one piece: a profile turned in four steps, which makes it square, and stretched. Its
+# walls end in an edge at the rim, so that the rim costs no triangles: the bright line there is painted.
+fn tub(m: *KatachiMesh, half: f64, rim: f64, bed: f64, long: f64) {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    var r: f64 = f64_sqrt(2.0);                      # a corner of a square is this much further out than a side
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 0.83 * r, 0.0);
+    katachi_to(&o, 0.83 * r, 0.44);
+    katachi_to(&o, 0.86 * r, 0.44);
+    katachi_to(&o, r, rim);
+    katachi_to(&o, 0.78 * r, bed);
+    katachi_to(&o, 0.0, bed);
+    var part = katachi_lathe(m, "tub", &o, 4);
+    katachi_path_drop(&o);
+    katachi_turn(m, part, KATACHI_Y, 45.0);
+    katachi_scale(m, part, half, 1.0, long);
+    katachi_move(m, part, 0.0, 0.0, long);
+    # Its faces: the underside, then four each of wheels, ledge, outside and inside, and the bed. The four begin at the
+    # back and go around by way of the viewer's right.
+    for (var side = 0; side < 4; side = side + 1) {
+        if (side % 2 == 0) {
+            tile(m, part, 1 + side, 32, 8, 16, 2);
+            tile(m, part, 9 + side, 32, 0, 16, 8);
+        } else {
+            tile(m, part, 1 + side, 32, 108, 16, 2);
+            tile(m, part, 9 + side, 32, 100, 16, 8);
+        }
+        tile(m, part, 13 + side, 32, 110, 16, -4);   # drawn from the rim down, so upside down
+    }
+    katachi_uv_flat(m, part, 17, KATACHI_Y);         # a lathe gives its lids a round place
+    tile(m, part, 17, 32, 114, 16, 4);
+    return part;
+}
+
+# The rider, in one piece: a body that widens to the shoulders, and a helmet on them. `low` is where the body begins,
+# `chest` where the shoulders are, and `top` the height, all in metres above the rails.
+fn rider(m: *KatachiMesh, name: cstring, low: f64, chest: f64, top: f64) {
+    var forms: KatachiPath[4];
+    var outlines: i64[4];
+    var at: f64[4];
+    for (var i = 0; i < 4; i = i + 1) {
+        outlines[i] = &forms + i * sizeof(KatachiPath);
+        katachi_path_init(outlines[i]);
+    }
+    katachi_rectangle(outlines[0], 0.0, 0.0, 0.52, 0.36);
+    katachi_rectangle(outlines[1], 0.0, 0.0, 0.84, 0.44);
+    katachi_rectangle(outlines[2], 0.0, 0.0, 0.44, 0.4);
+    katachi_rectangle(outlines[3], 0.0, 0.0, 0.4, 0.36);
+    at[0] = low;
+    at[1] = chest;
+    at[2] = chest + 0.12;
+    at[3] = top;
+    var part = katachi_loft(m, name, &outlines, &at, 4);
+    for (var i = 0; i < 4; i = i + 1) { katachi_path_drop(outlines[i]); }
+    katachi_turn(m, part, KATACHI_X, -90.0);         # what was in front is on top now
+    # Its faces: four each of the body, the shoulders and the helmet, then the helmet's top and the underside.
+    for (var side = 0; side < 4; side = side + 1) {
+        tile(m, part, side, 40, 14, 8, 4);
+        tile(m, part, 4 + side, 40, 13, 8, 1);
+        tile(m, part, 8 + side, 40, 10, 8, 3);
+    }
+    tile(m, part, 12, 40, 118, 8, -2);               # the lamp is at the far edge, over the forehead
+    return part;
+}
+
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var half: f64 = katachi_param(p, "half");
+    var rim: f64 = katachi_param(p, "rim");
+    var long: f64 = katachi_param(p, "length") / 2.0;
+    var pose = katachi_param_whole(p, "pose");
+    var bed: f64 = rim - 0.64;
+    var steel = katachi_material(m, "steel", 0x4A5C68, 1.0, 0.6);
+    var olive = katachi_material(m, "olive steel", 0x343A32, 0.0, 0.7);
+    var suit = katachi_material(m, "suit", 0x181C22, 0.0, 0.9);
+
+    katachi_paint(m, tub(m, half, rim, bed, long), steel);
+
+    # The viewer stands behind the cart, so their right is at -X. The crate is strapped on that side.
+    var crate = katachi_box(m, "crate", 0.96, 1.04, 0.8);
+    katachi_move(m, crate, -0.5, bed + 0.52, 1.36);
+    for (var side = 0; side < 4; side = side + 1) { tile(m, crate, side, 32, 10, 8, 8); }
+    tile(m, crate, 4, 32, 118, 8, 4);
+    katachi_paint(m, crate, olive);
+
+    # The rider stands on the other side, close to the rear.
+    var standing = 0;
+    if (pose != 2) {
+        standing = rider(m, "rider", bed, rim + 0.4, rim + 0.96);
+        katachi_move(m, standing, 0.6, 0.0, 0.56);
+        katachi_paint(m, standing, suit);
+    }
+    if (pose != 1) {
+        var ducked = rider(m, "ducked", bed, rim - 0.12, rim + 0.4);
+        katachi_move(m, ducked, 0.6, 0.0, 0.56);
+        katachi_paint(m, ducked, suit);
+        if (pose == 0) { katachi_instead(m, ducked, standing); }
+    }
+
+    # The game's camera: 124 units of 8 cm behind the cart, up to 105 of them to a side, 30 to 100 above the rails. The
+    # table counts in 256ths of a unit, and the texture has 128 texels.
+    katachi_seen_from(m, KATACHI_BACK, 9.92, 8.4, 2.4, 8.0);
+    katachi_table_units(m, 0.08 / 256.0, 128);
+    katachi_budget(m, 45);
+    return 0;
+}
+
+var r = katachi_main("cart", &declare, &build);
+sys_exit_group(r);

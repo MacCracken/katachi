@@ -18,7 +18,8 @@ OUT=build/gates
 mkdir -p "$OUT"
 export WINEDEBUG=-all
 VALIDATOR=${GLTF_VALIDATOR:-$(command -v gltf_validator || true)}
-MODELS=("stool:" "stool:--set legs=5 --set splay=15 --set height=0.8" "shapes:")
+MODELS=("stool:build" "stool:build --set legs=5 --set splay=15 --set height=0.8" "shapes:build" "solids:build"
+    "cart:build --set pose=1" "cart:table")
 
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
@@ -59,26 +60,50 @@ wine_ready() { # wine_ready <part>
 }
 part_pe() { if have wine; then wine_ready pe; suites pe --win; else echo "SKIPPED: no wine"; fi; }
 
-# Builds the sample models on one target: models <dir> <how to run> [flags...]. One file for each line of MODELS.
+# Builds the sample models on one target: models <dir> <how to run> [flags...]. One file for each entry of MODELS, a glTF
+# file or a table.
+kind() { case "$1" in *:table*) echo cyr ;; *) echo glb ;; esac; }
 models() {
-    local dir=$1 how=$2 i entry name exe
+    local dir=$1 how=$2 i entry name exe command rest jobs=()
     shift 2
     mkdir -p "$dir"
-    for name in stool shapes; do
+    for name in stool shapes solids cart; do
         exe="$dir/$name"
         [ "$how" != wine ] || exe="$exe.exe"
-        cyrius build "$@" "examples/$name.cyr" "$exe" > "$dir/$name.log" 2>&1 || { tail -5 "$dir/$name.log"; return 1; }
-        ! grep -q 'warning:' "$dir/$name.log" || { grep 'warning:' "$dir/$name.log" | head -5; return 1; }
+        cyrius build "$@" "examples/$name.cyr" "$exe" > "$dir/$name.log" 2>&1 & jobs+=($!)
     done
+    for i in "${jobs[@]}"; do wait "$i" || { tail -5 "$dir"/*.log; return 1; }; done
+    ! grep -q 'warning:' "$dir"/*.log || { grep 'warning:' "$dir"/*.log | head -5; return 1; }
     for i in "${!MODELS[@]}"; do
         entry=${MODELS[$i]}
         exe=${entry%%:*}
         [ "$how" != wine ] || exe="$exe.exe"
+        read -r command rest <<< "${entry#*:}"
         # shellcheck disable=SC2086 # the parameters are words
-        (cd "$dir" && $how ./"$exe" build "$i.glb" ${entry#*:} > "$i.told") || return 1
+        (cd "$dir" && $how ./"$exe" "$command" "$i.$(kind "$entry")" $rest > "$i.told" \
+            && $how ./"$exe" check $rest > "$i.check") || { cat "$dir/$i.check"; return 1; }
     done
 }
-sums() { (cd "$1" && for i in "${!MODELS[@]}"; do sha256sum "$i.glb" | sed "s/ .*/  ${MODELS[$i]}/"; done); }
+sums() { (cd "$1" && for i in "${!MODELS[@]}"; do sha256sum "$i.$(kind "${MODELS[$i]}")" | sed "s/ .*/  ${MODELS[$i]}/"; done); }
+
+# `check` names each mistake of the broken models and exits with 1, and a command that can't be done leaves no file.
+mistakes() {
+    local exe="$OUT/order/broken" i name none="$OUT/order/none"
+    cyrius build tests/models/broken.cyr "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log"; return 1; }
+    "$exe" check > /dev/null || { echo "a whole box has a problem"; return 1; }
+    for i in 1:open_edge 2:flipped_face 3:open_edge; do
+        name=${i#*:}
+        "$exe" check --json --set mistake="${i%%:*}" > "$exe.json"
+        [ $? -eq 1 ] && grep -q "{\"name\":\"$name\",\"part\"" "$exe.json" || { echo "mistake $i is not named"; return 1; }
+    done
+    "$exe" table "$none" 2> /dev/null
+    [ $? -eq 1 ] && [ ! -e "$none" ] || { echo "a table without a viewer"; return 1; }
+    for i in "" "table" "check $none" "table $none $none" "build $none --json"; do
+        # shellcheck disable=SC2086 # the options are words
+        "$exe" $i > /dev/null 2>&1
+        [ $? -eq 2 ] && [ ! -e "$none" ] || { echo "a wrong command line: $i"; return 1; }
+    done
+}
 
 part_models() {
     local jobs=() t
@@ -86,11 +111,17 @@ part_models() {
     models "$OUT/models/elf" "" & jobs+=($!)
     ! have qemu-aarch64 || { models "$OUT/models/aarch64" qemu-aarch64 --aarch64 & jobs+=($!); }
     ! have wine || { wine_ready models; models "$OUT/models/pe" wine --win & jobs+=($!); }
-    for t in "${jobs[@]}"; do wait "$t" || bad "building the sample models"; done
+    # The order of the cart's rows, judged by drawing them. The example ends in its commands, so those are cut off.
+    mkdir -p "$OUT/order"
+    head -n -2 examples/cart.cyr | cat - tests/models/order.cyr > "$OUT/order/cart.cyr"
+    { cyrius build "$OUT/order/cart.cyr" "$OUT/order/cart" > "$OUT/order/cart.log" 2>&1 && "$OUT/order/cart"; } & jobs+=($!)
+    mistakes & jobs+=($!)
+    for t in "${jobs[@]}"; do wait "$t" || bad "the sample models: building, checking, or the order of the cart's table"; done
     for t in "$OUT"/models/*; do
         diff <(sums "$t") tests/golden/models.sha256 || bad "the bytes of the sample models on $(basename "$t")"
     done
-    echo "${#MODELS[@]} models, the same bytes on: $(ls "$OUT/models" | tr '\n' ' ')"
+    echo "3 mistakes named, and the cart's table drawn in the right order"
+    echo "${#MODELS[@]} files, nothing wrong with their models, the same bytes on: $(ls "$OUT/models" | tr '\n' ' ')"
     if [ -z "$VALIDATOR" ]; then echo "SKIPPED: no gltf_validator"; return; fi
     for t in "$OUT"/models/elf/*.glb; do
         "$VALIDATOR" -o "$t" > "$t.json" 2> /dev/null || bad "Khronos's validator on $t"
@@ -106,15 +137,16 @@ part_fuzz() {
 
 # The approved pictures: a name, a model of build_view_models and how to look at it.
 PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --normals" "tubes:b3:--view above"
-    "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain" "panes:panes:--view front --plain")
+    "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain"
+    "solids:solids:--view corner" "panes:panes:--view front --plain")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()
-    for t in examples/stool examples/shapes tests/models/broken tests/models/look; do
+    for t in examples/stool examples/shapes examples/solids tests/models/broken tests/models/look; do
         cyrius build "$t.cyr" "$OUT/view/$(basename "$t")" > "$OUT/view/$(basename "$t").log" 2>&1 & jobs+=($!)
     done
     for t in "${jobs[@]}"; do wait "$t" || return 1; done
-    "$OUT/view/stool" build "$OUT/view/stool.glb" > /dev/null && "$OUT/view/shapes" build "$OUT/view/shapes.glb" > /dev/null || return 1
+    for t in stool shapes solids; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
     for i in 0 1 2 3; do "$OUT/view/broken" build "$OUT/view/b$i.glb" --set mistake=$i > /dev/null || return 1; done
 }
 view_ready() { # 0 when katachi-view is built and can draw; else says why not

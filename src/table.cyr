@@ -1,0 +1,548 @@
+# table.cyr — writes a mesh as a Cyrius source file with its triangles as integers, for a program without a glTF loader
+# and without a depth buffer.
+#
+# Such a program draws one triangle over the other, so their order decides what is seen. The model says where the viewer
+# can be, and the rows come in an order that is right for all of those places: a triangle stands after every one that it
+# can hide. Two rules save looking. A triangle can't hide one that lies wholly in front of its plane, nor can one that
+# lies wholly behind the other's plane. For the rest, both are seen from a grid of places, and where they cover each
+# other the nearer one goes later (as in Newell, Newell, Sancha, "A solution to the hidden surface problem", 1972).
+#
+# Coordinates are the viewer's: x to the right, y down, z away.
+
+enum KatachiSide {
+    KATACHI_FRONT = 1;
+    KATACHI_BACK = 2;
+    KATACHI_LEFT = 3;
+    KATACHI_RIGHT = 4;
+}
+
+const KATACHI_TABLE_MOST = 512;                      # the most triangles a table may have
+const _KATACHI_ACROSS = 17;                          # the places a pair is seen from
+const _KATACHI_UPWARD = 9;
+const _KATACHI_PLACES = 153;
+const _KATACHI_ROW = 72;                             # a triangle: 3 corners of 3 f64
+
+# Says where a table's viewer stands: on one side of the model, KATACHI_FRONT, KATACHI_BACK, KATACHI_LEFT or
+# KATACHI_RIGHT, `distance` from the origin, up to `side` further left or right, and from `low` to `high` above it.
+fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, side: f64, low: f64, high: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    var ok = from >= KATACHI_FRONT && from <= KATACHI_RIGHT && distance > 0.0 && side >= 0.0 && low <= high;
+    if (ok == 0 || _katachi_near(distance) == 0 || _katachi_near(side) == 0 || _katachi_near(low) == 0
+      || _katachi_near(high) == 0) { return _katachi_fail(m, KATACHI_ERR_VIEW, 0, -1); }
+    m.view.from = from;
+    m.view.distance = distance;
+    m.view.side = side;
+    m.view.low = low;
+    m.view.high = high;
+    if (m.view.texels == 0) {
+        m.view.step = 0.001;
+        m.view.texels = 256;
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Sets a table's units: `step` metres to one unit, and a texture of `texels` by `texels`. Without it a unit is a
+# millimetre and the texture 256 wide.
+fn katachi_table_units(m: *KatachiMesh, step: f64, texels): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_length(m, step) == 0) { return m.error; }
+    if (texels < 1 || texels > 32767) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
+    m.view.step = step;
+    m.view.texels = texels;
+    return KATACHI_ERR_NONE;
+}
+
+# Says that `part` is shown in place of `other` and never with it, like two poses of a figure. A table has both, and
+# they may lie in each other.
+fn katachi_instead(m: *KatachiMesh, part, other): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (part < 1 || part > katachi_parts(m) || other < 1 || other >= part) {
+        return _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
+    }
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    p.instead = _katachi_stands_for(m, other);
+    return KATACHI_ERR_NONE;
+}
+
+# The part whose place `id` takes: itself, unless katachi_instead said something else.
+fn _katachi_stands_for(m: *KatachiMesh, id): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, id);
+    if (p.instead == 0) { return id; }
+    return p.instead;
+}
+
+# What a table holds: how many triangles, and the most that face the viewer at the same time.
+struct KatachiTable { triangles; most; }
+
+# ── one triangle ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# x in units of `step`, as a whole number: i64.
+fn _katachi_units(x: f64, step: f64): i64 {
+    var r: f64 = f64_round_ties_away(x / step);
+    return f64_to(r);
+}
+
+# Position `v` as the viewer has it, 3 f64 at out, all whole.
+fn _katachi_viewed(m: *KatachiMesh, v: *KatachiVertex, out: *f64): i64 {
+    var right: f64 = v.x;
+    var away: f64 = -v.z;
+    if (m.view.from == KATACHI_BACK) { right = -v.x; away = v.z; }
+    if (m.view.from == KATACHI_RIGHT) { right = -v.z; away = -v.x; }
+    if (m.view.from == KATACHI_LEFT) { right = v.z; away = v.x; }
+    out[0] = f64_from(_katachi_units(right, m.view.step));
+    out[1] = f64_from(_katachi_units(-v.y, m.view.step));
+    out[2] = f64_from(_katachi_units(away, m.view.step));
+    return 0;
+}
+
+# The place number `k` of the viewer, 3 f64 at out: `across` of them from left to right, `upward` from top to bottom.
+fn _katachi_eye(m: *KatachiMesh, k, across, upward, out: *f64): i64 {
+    var x: f64 = f64_from(2 * (k % across) - (across - 1)) / f64_from(across - 1);
+    var y: f64 = f64_from(k / across) / f64_from(upward - 1);
+    out[0] = x * m.view.side / m.view.step;
+    out[1] = -(m.view.high + y * (m.view.low - m.view.high)) / m.view.step;
+    out[2] = -m.view.distance / m.view.step;
+    return 0;
+}
+
+# The unit normal of the triangle at t, 3 corners of 3 f64: 1, or 0 when it has no area.
+fn _katachi_plane(t: *f64, out: *f64): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    hvec3d_sub(&a, t + 3, t);
+    hvec3d_sub(&b, t + 6, t);
+    hvec3d_cross(out, &a, &b);
+    return hvec3d_try_normalize(out, out);
+}
+
+# How far point p stands in front of the plane of triangle t with the normal n.
+fn _katachi_ahead(t: *f64, n: *f64, p: *f64): f64 {
+    var d: f64[3];
+    hvec3d_sub(&d, p, t);
+    var r: f64 = hvec3d_dot(&d, n);
+    return r;
+}
+
+# 1 when triangle a could hide a part of triangle b from somewhere: it isn't wholly behind b's plane, and b isn't wholly
+# before a's.
+fn _katachi_may_hide(a: *f64, na: *f64, b: *f64, nb: *f64): i64 {
+    var behind = 1;
+    var before = 1;
+    for (var i = 0; i < 3; i = i + 1) {
+        if (_katachi_ahead(b, nb, a + 3 * i) > 0.01) { behind = 0; }
+        if (_katachi_ahead(a, na, b + 3 * i) < -0.01) { before = 0; }
+    }
+    return behind == 0 && before == 0;
+}
+
+# How far away the plane of triangle t is from the eye e in the direction (x, y, 1), as a depth.
+fn _katachi_depth(t: *f64, n: *f64, e: *f64, x: f64, y: f64): f64 {
+    var d: f64[3];
+    hvec3d_sub(&d, t, e);
+    var r: f64 = hvec3d_dot(&d, n) / (n[0] * x + n[1] * y + n[2]);
+    return r;
+}
+
+# What an eye sees of a triangle: its corners as slopes, 2 f64 each, and then the range of the first and of the second
+# slope. A triangle that faces away has a first range that meets no other.
+const _KATACHI_LOOK = 80;
+
+# The look of triangle t with the normal n for an eye at e, at out.
+fn _katachi_look(t: *f64, n: *f64, e: *f64, out: *f64): i64 {
+    for (var i = 0; i < 3; i = i + 1) {
+        var z: f64 = t[3 * i + 2] - e[2];
+        out[2 * i] = (t[3 * i] - e[0]) / z;
+        out[2 * i + 1] = (t[3 * i + 1] - e[1]) / z;
+    }
+    for (var j = 0; j < 2; j = j + 1) {
+        var low: f64 = out[j];
+        var high: f64 = out[j];
+        for (var i = 1; i < 3; i = i + 1) {
+            if (out[2 * i + j] < low) { low = out[2 * i + j]; }
+            if (out[2 * i + j] > high) { high = out[2 * i + j]; }
+        }
+        out[6 + 2 * j] = low;
+        out[7 + 2 * j] = high;
+    }
+    if (!(_katachi_ahead(t, n, e) > 0.0)) {
+        out[6] = 1000000000.0;
+        out[7] = -1000000000.0;
+    }
+    return 0;
+}
+
+# Whether one of the triangles a and b covers the other for an eye at e, `la` and `lb` being their looks: 1 when b is
+# the nearer one, -1 when a is, 0 when neither covers the other, and 2 when they pass through each other. Where they are
+# nearer to each other than a thousandth of the distance they count as touching.
+fn _katachi_covers(a: *f64, na: *f64, la: *f64, b: *f64, nb: *f64, lb: *f64, e: *f64): i64 {
+    var both: f64[16];
+    var n = _katachi_common(la, lb, &both);
+    var a_first: f64 = 0.0;                          # how far a is in front of b, at most, and b in front of a
+    var b_first: f64 = 0.0;
+    var far: f64 = 0.0;
+    for (var i = 0; i < n; i = i + 1) {
+        var za: f64 = _katachi_depth(a, na, e, both[2 * i], both[2 * i + 1]);
+        var zb: f64 = _katachi_depth(b, nb, e, both[2 * i], both[2 * i + 1]);
+        if (zb - za > a_first) { a_first = zb - za; }
+        if (za - zb > b_first) { b_first = za - zb; }
+        if (za > far) { far = za; }
+    }
+    if (a_first > far * 0.001 && b_first > far * 0.001) { return 2; }
+    if (a_first > b_first && a_first > 0.5) { return -1; }
+    if (b_first > a_first && b_first > 0.5) { return 1; }
+    return 0;
+}
+
+# ── the order ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The rows of a table while they are put in order: `corners` has the corner numbers of each triangle, `spots` its
+# positions, `planes` its normal, `eyes` the places of the grid and `looks` how each sees it, `hides` a byte for each
+# pair (a, b), 1 when a goes before b, `waits` how many go before each, and `order` the result. n triangles.
+struct KatachiRows { corners; spots; planes; eyes; looks; hides; waits; order; n; }
+
+fn _katachi_rows_drop(r: *KatachiRows): i64 {
+    if (r.corners != 0) { fl_free(r.corners); }
+    if (r.spots != 0) { fl_free(r.spots); }
+    if (r.planes != 0) { fl_free(r.planes); }
+    if (r.eyes != 0) { fl_free(r.eyes); }
+    if (r.looks != 0) { fl_free(r.looks); }
+    if (r.hides != 0) { fl_free(r.hides); }
+    if (r.waits != 0) { fl_free(r.waits); }
+    if (r.order != 0) { fl_free(r.order); }
+    return 0;
+}
+
+fn _katachi_spot(r: *KatachiRows, i): *f64 { return r.spots + i * _KATACHI_ROW; }
+fn _katachi_plane_at(r: *KatachiRows, i): *f64 { return r.planes + i * 24; }
+fn _katachi_look_at(r: *KatachiRows, i, k): *f64 { return r.looks + (i * _KATACHI_PLACES + k) * _KATACHI_LOOK; }
+
+# The part of triangle i.
+fn _katachi_row_part(m: *KatachiMesh, r: *KatachiRows, i): i64 {
+    var v = _katachi_corner_vertex(m, load64(r.corners + 24 * i));
+    var id = 1;
+    var p: *KatachiPart = _katachi_part_at(m, id);
+    while (v >= p.first_vertex + p.vertices) {
+        id = id + 1;
+        p = _katachi_part_at(m, id);
+    }
+    return id;
+}
+
+# Fills `r` with the triangles of `cut` (`n` of them) that have an area and face the viewer from at least one of the
+# places. That is a plane's question, so the four outermost places answer it. An error code.
+fn _katachi_rows(m: *KatachiMesh, r: *KatachiRows, cut: *i64, n): i64 {
+    memset(r, 0, sizeof(KatachiRows));
+    r.corners = _katachi_words(3 * n);
+    r.spots = _katachi_words(9 * n);
+    r.planes = _katachi_words(3 * n);
+    if (r.corners == 0 || r.spots == 0 || r.planes == 0) { return KATACHI_ERR_MEMORY; }
+    var e: f64[3];
+    _katachi_eye(m, 0, 2, 2, &e);
+    for (var i = 0; i < n; i = i + 1) {
+        var t: *f64 = _katachi_spot(r, r.n);
+        for (var k = 0; k < 3; k = k + 1) {
+            _katachi_viewed(m, _katachi_vertex_at(m, _katachi_corner_vertex(m, cut[3 * i + k])), t + 3 * k);
+            for (var j = 0; j < 3; j = j + 1) {
+                if (!(f64_abs(t[3 * k + j]) <= 16777216.0)) { return KATACHI_ERR_SIZE; }
+            }
+            if (t[3 * k + 2] - e[2] < 1.0) { return KATACHI_ERR_VIEW; }          # beside the viewer, or behind
+        }
+        if (_katachi_plane(t, _katachi_plane_at(r, r.n)) == 0) { continue; }
+        var seen = 0;
+        for (var k = 0; k < 4; k = k + 1) {
+            _katachi_eye(m, k, 2, 2, &e);
+            if (_katachi_ahead(t, _katachi_plane_at(r, r.n), &e) > 0.0) { seen = 1; }
+        }
+        if (seen == 0) { continue; }
+        if (r.n >= KATACHI_TABLE_MOST) { return KATACHI_ERR_COUNT; }
+        memcpy(r.corners + 24 * r.n, cut + 3 * i, 24);
+        r.n = r.n + 1;
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Notes at `hides` which of the triangles a and b goes first: an error code.
+fn _katachi_compare(m: *KatachiMesh, r: *KatachiRows, a, b): i64 {
+    var pa = _katachi_row_part(m, r, a);
+    var pb = _katachi_row_part(m, r, b);
+    if (pa != pb && _katachi_stands_for(m, pa) == _katachi_stands_for(m, pb)) { return KATACHI_ERR_NONE; }
+    var ta: *f64 = _katachi_spot(r, a);
+    var tb: *f64 = _katachi_spot(r, b);
+    var na: *f64 = _katachi_plane_at(r, a);
+    var nb: *f64 = _katachi_plane_at(r, b);
+    var a_may = _katachi_may_hide(ta, na, tb, nb);
+    var b_may = _katachi_may_hide(tb, nb, ta, na);
+    if (a_may == 0 && b_may == 0) { return KATACHI_ERR_NONE; }
+    var la: *f64 = _katachi_look_at(r, a, 0);
+    var lb: *f64 = _katachi_look_at(r, b, 0);
+    for (var at = 0; at < 10 * _KATACHI_PLACES; at = at + 10) {
+        # Both face the viewer, and the rectangles around them meet.
+        if (la[at + 6] >= lb[at + 7] || lb[at + 6] >= la[at + 7]) { continue; }
+        if (la[at + 8] >= lb[at + 9] || lb[at + 8] >= la[at + 9]) { continue; }
+        var covers = _katachi_covers(ta, na, la + at, tb, nb, lb + at, r.eyes + 24 * (at / 10));
+        if (covers == 2) { return KATACHI_ERR_ORDER; }
+        if (covers == 1 && b_may == 1) { store8(r.hides + a * r.n + b, 1); }
+        if (covers == -1 && a_may == 1) { store8(r.hides + b * r.n + a, 1); }
+    }
+    if (load8(r.hides + a * r.n + b) == 1 && load8(r.hides + b * r.n + a) == 1) { return KATACHI_ERR_ORDER; }
+    return KATACHI_ERR_NONE;
+}
+
+# Puts the triangles of `r` in order: each time the first one that waits for no other. An error code, noted with the
+# part of a triangle that has no place.
+fn _katachi_sort(m: *KatachiMesh, r: *KatachiRows): i64 {
+    r.hides = _katachi_words(r.n * r.n / 8 + 1);
+    r.waits = _katachi_words(r.n);
+    r.order = _katachi_words(r.n);
+    r.looks = _katachi_words(r.n * _KATACHI_PLACES * _KATACHI_LOOK / 8);
+    r.eyes = _katachi_words(3 * _KATACHI_PLACES);
+    if (r.hides == 0 || r.waits == 0 || r.order == 0 || r.looks == 0 || r.eyes == 0) {
+        return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+    }
+    for (var k = 0; k < _KATACHI_PLACES; k = k + 1) {
+        var e: *f64 = _katachi_f64s(r.eyes + 24 * k);
+        _katachi_eye(m, k, _KATACHI_ACROSS, _KATACHI_UPWARD, e);
+        for (var i = 0; i < r.n; i = i + 1) {
+            _katachi_look(_katachi_spot(r, i), _katachi_plane_at(r, i), e, _katachi_look_at(r, i, k));
+        }
+    }
+    var waits: *i64 = _katachi_i64s(r.waits);
+    var order: *i64 = _katachi_i64s(r.order);
+    for (var a = 0; a < r.n; a = a + 1) {
+        for (var b = a + 1; b < r.n; b = b + 1) {
+            var bad = _katachi_compare(m, r, a, b);
+            if (bad != KATACHI_ERR_NONE) { return _katachi_fail(m, bad, _katachi_row_part(m, r, b), -1); }
+            if (load8(r.hides + a * r.n + b) == 1) { waits[b] = waits[b] + 1; }
+            if (load8(r.hides + b * r.n + a) == 1) { waits[a] = waits[a] + 1; }
+        }
+    }
+    for (var k = 0; k < r.n; k = k + 1) {
+        var next = 0;
+        while (next < r.n && waits[next] != 0) { next = next + 1; }
+        if (next == r.n) {
+            next = 0;
+            while (waits[next] < 0) { next = next + 1; }
+            return _katachi_fail(m, KATACHI_ERR_ORDER, _katachi_row_part(m, r, next), -1);
+        }
+        order[k] = next;
+        waits[next] = -1;
+        for (var b = 0; b < r.n; b = b + 1) { if (load8(r.hides + next * r.n + b) == 1) { waits[b] = waits[b] - 1; } }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# The most triangles that face the viewer at the same time, or -1 when memory is refused. Of parts that are shown in
+# place of each other, the one with the most counts.
+fn _katachi_most(m: *KatachiMesh, r: *KatachiRows): i64 {
+    var parts = katachi_parts(m) + 1;
+    var facing: *i64 = _katachi_i64s(_katachi_words(2 * parts));     # for each part, and then for each place
+    if (facing == 0) { return -1; }
+    var most = 0;
+    for (var k = 0; k < _KATACHI_PLACES; k = k + 1) {
+        memset(facing, 0, 16 * parts);
+        for (var i = 0; i < r.n; i = i + 1) {
+            var look: *f64 = _katachi_look_at(r, i, k);
+            if (look[6] <= look[7]) {
+                var id = _katachi_row_part(m, r, i);
+                facing[id] = facing[id] + 1;
+            }
+        }
+        var n = 0;
+        for (var id = 1; id < parts; id = id + 1) {
+            var place = parts + _katachi_stands_for(m, id);
+            if (facing[id] > facing[place]) {
+                n = n + facing[id] - facing[place];
+                facing[place] = facing[id];
+            }
+        }
+        if (n > most) { most = n; }
+    }
+    fl_free(facing);
+    return most;
+}
+
+# ── the file ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# `s` as a part of a name: letters (large ones for upper 1, small ones for 0) and digits, _ for anything else.
+fn _katachi_put_word(g: *KatachiGlb, b: *KatachiBuf, s: cstring, upper): i64 {
+    var t: u8[8];
+    store8(&t + 1, 0);
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        if (c >= 97 && c <= 122 && upper == 1) { c = c - 32; }
+        if (c >= 65 && c <= 90 && upper == 0) { c = c + 32; }
+        var letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57);
+        if (letter == 0) { c = 95; }
+        store8(&t, c);
+        _katachi_put(g, b, &t);
+    }
+    return 0;
+}
+
+# The number a part has in the table: the first part of the same name has it too.
+fn _katachi_kind(m: *KatachiMesh, id): i64 {
+    var kinds = 0;
+    for (var i = 1; i <= id; i = i + 1) {
+        var first = 1;
+        while (streq(katachi_part_name(m, first), katachi_part_name(m, i)) == 0) { first = first + 1; }
+        if (first == i) { kinds = kinds + 1; }
+        if (i == id) {
+            if (first == i) { return kinds; }
+            return _katachi_kind(m, first);
+        }
+    }
+    return 0;
+}
+
+# A line "const TITLE_NAME = n;" with `about` behind it.
+fn _katachi_put_const(g: *KatachiGlb, b: *KatachiBuf, title: cstring, name: cstring, n, about: cstring): i64 {
+    _katachi_put(g, b, "const ");
+    _katachi_put_word(g, b, title, 1);
+    _katachi_put(g, b, name);
+    _katachi_put(g, b, " = ");
+    _katachi_put_int(g, b, n);
+    _katachi_put(g, b, ";  # ");
+    _katachi_put(g, b, about);
+    return _katachi_put(g, b, "\n");
+}
+
+# The place x in the texture, 0 to 1, as texels in 16.16, `most` being the largest of its triangle and `least` the
+# smallest. A place on the far edge of a texel belongs to that texel and not to the next one.
+fn _katachi_put_texel(g: *KatachiGlb, b: *KatachiBuf, m: *KatachiMesh, x: f64, least: f64, most: f64): i64 {
+    var one: f64 = 1.0 / (f64_from(m.view.texels) * 65536.0);
+    var n = _katachi_units(x, one);
+    if (x == most && most > least && n % 65536 == 0) { n = n - 1; }
+    if (n > 0x7FFFFFFF || n < -0x7FFFFFFF) { return KATACHI_ERR_SIZE; }
+    _katachi_put(g, b, ", ");
+    _katachi_put_int(g, b, n);
+    return KATACHI_ERR_NONE;
+}
+
+# One row: the part, and x, y, z, u, v of each corner. An error code.
+fn _katachi_put_row(g: *KatachiGlb, b: *KatachiBuf, m: *KatachiMesh, r: *KatachiRows, i): i64 {
+    var t: *f64 = _katachi_spot(r, i);
+    var uv: f64[6];
+    var low: f64[2];
+    var high: f64[2];
+    _katachi_uv_triangle(m, _katachi_i64s(r.corners + 24 * i), &uv);
+    for (var j = 0; j < 2; j = j + 1) {
+        low[j] = uv[j];
+        high[j] = uv[j];
+        for (var k = 1; k < 3; k = k + 1) {
+            if (uv[2 * k + j] < low[j]) { low[j] = uv[2 * k + j]; }
+            if (uv[2 * k + j] > high[j]) { high[j] = uv[2 * k + j]; }
+        }
+    }
+    _katachi_put(g, b, "    ");
+    _katachi_put_int(g, b, _katachi_kind(m, _katachi_row_part(m, r, i)));
+    for (var k = 0; k < 3; k = k + 1) {
+        for (var j = 0; j < 3; j = j + 1) {
+            _katachi_put(g, b, ", ");
+            _katachi_put_int(g, b, f64_to(t[3 * k + j]));
+        }
+        for (var j = 0; j < 2; j = j + 1) {
+            if (_katachi_put_texel(g, b, m, uv[2 * k + j], low[j], high[j]) != 0) { return KATACHI_ERR_SIZE; }
+        }
+    }
+    _katachi_put(g, b, ",\n");
+    return KATACHI_ERR_NONE;
+}
+
+# Everything around the rows, and the rows.
+fn _katachi_put_table(g: *KatachiGlb, b: *KatachiBuf, m: *KatachiMesh, r: *KatachiRows, title: cstring, most): i64 {
+    var t: u8[64];
+    var n = fmt_float_serde_buf(m.view.step, &t);
+    store8(&t + n, 0);
+    _katachi_put(g, b, "# The model \"");
+    _katachi_put_word(g, b, title, 0);
+    _katachi_put(g, b, "\" as triangles, written by katachi. Change the model, not this file.\n#\n");
+    _katachi_put(g, b, "# A row is one triangle: its part, then x, y, z, u, v of each corner. x goes to the right,\n");
+    _katachi_put(g, b, "# y down and z away from the viewer, in units of ");
+    _katachi_put(g, b, &t);
+    _katachi_put(g, b, " m; u and v are texels in 16.16.\n");
+    _katachi_put(g, b, "# Draw the rows in this order and leave out those that face away, whose corners go\n");
+    _katachi_put(g, b, "# clockwise on the screen. The order is right for a viewer at any place that the\n");
+    _katachi_put(g, b, "# constants below allow.\n\n");
+    _katachi_put_const(g, b, title, "_TRIANGLES", r.n, "rows");
+    _katachi_put_const(g, b, title, "_MOST", most, "how many of them face the viewer at the same time, at most");
+    _katachi_put_const(g, b, title, "_DISTANCE", _katachi_units(m.view.distance, m.view.step),
+      "from the viewer to z = 0");
+    _katachi_put_const(g, b, title, "_SIDE", _katachi_units(m.view.side, m.view.step),
+      "the viewer's x goes from minus this to this");
+    _katachi_put_const(g, b, title, "_TOP", _katachi_units(-m.view.high, m.view.step),
+      "and the viewer's y from this one");
+    _katachi_put_const(g, b, title, "_BOTTOM", _katachi_units(-m.view.low, m.view.step), "to this one");
+    var kinds = 0;
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        if (_katachi_kind(m, i) <= kinds) { continue; }
+        kinds = kinds + 1;
+        _katachi_put(g, b, "const ");
+        _katachi_put_word(g, b, title, 1);
+        _katachi_put(g, b, "_PART_");
+        _katachi_put_word(g, b, katachi_part_name(m, i), 1);
+        _katachi_put(g, b, " = ");
+        _katachi_put_int(g, b, kinds);
+        _katachi_put(g, b, ";\n");
+    }
+    _katachi_put(g, b, "\nvar ");
+    _katachi_put_word(g, b, title, 0);
+    _katachi_put(g, b, "_rows: i32[");
+    _katachi_put_int(g, b, 16 * r.n);
+    _katachi_put(g, b, "] = {\n");
+    for (var i = 0; i < r.n; i = i + 1) {
+        if (_katachi_put_row(g, b, m, r, load64(r.order + i * 8)) != KATACHI_ERR_NONE) { return KATACHI_ERR_SIZE; }
+    }
+    _katachi_put(g, b, "};\n");
+    if (g.failed == 1) { return KATACHI_ERR_MEMORY; }
+    return KATACHI_ERR_NONE;
+}
+
+# Writes `m` as a table into `out`, a buffer of bytes that the caller has initialized and will drop. `title` begins the
+# names in it. What it holds is counted in `told`, unless that is 0. An error code; on an error `out` is empty.
+fn katachi_table(m: *KatachiMesh, title: cstring, out: *KatachiBuf, told: *KatachiTable): i64 {
+    out.len = 0;
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_param_name_ok(title) == 0) { return _katachi_fail(m, KATACHI_ERR_NAME, 0, -1); }
+    if (m.view.from == 0) { return _katachi_fail(m, KATACHI_ERR_VIEW, 0, -1); }
+    if (katachi_faces(m) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, 0, -1); }
+    var normals: KatachiNormals;
+    if (katachi_normals(m, &normals) != KATACHI_ERR_NONE) { return m.error; }
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var n = corners.len - 2 * katachi_faces(m);
+    var r: KatachiRows;
+    var g: KatachiGlb;
+    memset(&g, 0, sizeof(KatachiGlb));
+    memset(&r, 0, sizeof(KatachiRows));
+    var bad = KATACHI_ERR_NONE;
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * n));
+    if (cut == 0) { bad = KATACHI_ERR_MEMORY; }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut(m, normals.faces, cut); }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_rows(m, &r, cut, n); }
+    if (bad == KATACHI_ERR_NONE && r.n == 0) { bad = KATACHI_ERR_VIEW; }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_sort(m, &r); }
+    if (bad == KATACHI_ERR_NONE) {
+        var most = _katachi_most(m, &r);
+        if (most < 0) { bad = KATACHI_ERR_MEMORY; } else { bad = _katachi_put_table(&g, out, m, &r, title, most); }
+        if (told != 0) {
+            told.triangles = r.n;
+            told.most = most;
+        }
+    }
+    _katachi_rows_drop(&r);
+    if (cut != 0) { fl_free(cut); }
+    katachi_normals_drop(&normals);
+    if (bad == KATACHI_ERR_NONE) { return KATACHI_ERR_NONE; }
+    out.len = 0;
+    return _katachi_fail(m, bad, 0, -1);
+}
+
+# Writes `m` as a table to the file `path`. The file is replaced whole or not at all.
+fn katachi_save_table(m: *KatachiMesh, title: cstring, path: cstring, told: *KatachiTable): i64 {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    if (katachi_table(m, title, &out, told) == KATACHI_ERR_NONE) {
+        if (file_write_atomic(path, out.ptr, out.len) != 0) { _katachi_fail(m, KATACHI_ERR_FILE, 0, -1); }
+    }
+    katachi_buf_drop(&out);
+    return m.error;
+}

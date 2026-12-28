@@ -13,6 +13,7 @@ fn stand(m: *KatachiMesh, part, x: f64, up: f64, name: cstring, rgb, metal: f64,
 
 fn build(m: *KatachiMesh, p: *KatachiParams) {
     stand(m, katachi_plane(m, "ground", 8.0, 2.0), 0.0, 0.0, "slate", 0x4A5058, 0.0, 0.9);
+    katachi_two_sided(m, 1);                         # a plane has no underside: that is no hole
     stand(m, katachi_box(m, "box", 0.8, 0.8, 0.8), -3.0, 0.4, "red paint", 0xB3261E, 0.0, 0.4);
     stand(m, katachi_cylinder(m, "cylinder", 0.4, 0.9, 40), -1.8, 0.45, "brass", 0xC9A227, 1.0, 0.3);
     stand(m, katachi_cone(m, "cone", 0.45, 0.0, 1.0, 40), -0.6, 0.5, "chalk", 0xF2EFE6, 0.0, 1.0);

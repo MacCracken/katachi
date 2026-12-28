@@ -3,8 +3,8 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: not released.** Basic shapes, materials, parameters and glTF export work (M1), and so do pictures (M2). Real shapes, checks and the
-> first release, 0.1.0, follow with M3. Names may still change.
+> **Status: 0.1.0 is complete and waits for its tag.** Shapes, solids from outlines, materials, parameters, checks, pictures, glTF export and integer
+> tables work. [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
 
@@ -38,10 +38,14 @@ sys_exit_group(r);
 ```sh
 cyrius build lamp.cyr build/lamp
 build/lamp params                              # the parameters, or as JSON with --json
+build/lamp check                               # holes, flipped faces and other mistakes, by name
 build/lamp build lamp.glb --set height=2       # write the model
 ```
 
-[Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, and every basic shape.
+[Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, every basic shape, what outlines become, and
+the mine cart.
+
+![A plate with holes, a vase, a pipe, a hull, steps and a disc with bolts](docs/images/solids.png)
 
 ## A picture of it
 
@@ -60,7 +64,8 @@ options, and how to build `katachi-view`.
 - **The same bytes everywhere.** A model gives the same file on x86_64 Linux, aarch64 Linux and Windows, so a checksum tests it.
 - **Made for games.** Few triangles, sharp edges, and room for the limits of the program that draws them.
 
-katachi makes shapes. Drawing them in real time is [soorat](https://github.com/MacCracken/soorat)'s work, physics is
+katachi makes shapes, and is meant to be the library under a frontend for modeling and rendering
+([plan](docs/development/plan.md#14-where-it-leads-a-frontend)). Drawing them in real time is [soorat](https://github.com/MacCracken/soorat)'s work, physics is
 [impetus](https://github.com/MacCracken/impetus)'s, and games are built with [kiran](https://github.com/MacCracken/kiran).
 
 ## Documents

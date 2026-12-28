@@ -1,7 +1,8 @@
 # Writing a model
 
 A model is a Cyrius program with two functions. `declare` names its parameters, and `build` makes its parts. `katachi_main` does the rest.
-[examples/stool.cyr](../../examples/stool.cyr) is a complete one.
+[examples/stool.cyr](../../examples/stool.cyr) is a complete one, and
+[examples/solids.cyr](../../examples/solids.cyr) shows what outlines become.
 
 ```sh
 cyrius build examples/stool.cyr build/stool
@@ -28,6 +29,49 @@ Each makes a new part and returns its number, from 1.
 
 Round shapes are made of flat faces, and `segments` counts them around the Y axis: 12 for a chair leg, 48 for something large in view.
 
+## Solids from outlines
+
+An outline is drawn in X and Y, as seen from the front, either way around. It closes by itself.
+
+```cyrius
+var o: KatachiPath;
+katachi_path_init(&o);
+katachi_rectangle(&o, 0.0, 0.0, 1.0, 0.6);
+katachi_hole(&o);                                # what follows is a hole
+katachi_circle(&o, 0.2, 0.0, 0.15, 24);
+var plate = katachi_extrude(m, "plate", &o, 0.05);
+katachi_path_drop(&o);
+```
+
+| Drawing | Does |
+|---|---|
+| `katachi_to(&o, x, y)` | a straight line to there, or the first point. The point is a corner |
+| `katachi_curve(&o, ax, ay, bx, by, x, y, steps)` | a cubic Bézier curve to (x, y), which leaves towards a and arrives from b |
+| `katachi_smooth(&o)` | the light flows over the last point, where a curve meets a line without a corner |
+| `katachi_rectangle(&o, x, y, width, height)`, `katachi_circle(&o, x, y, radius, segments)` | around (x, y) |
+| `katachi_hole(&o)` | ends the loop; the points that follow are a hole in it |
+| `katachi_to3(&w, x, y, z)`, `katachi_curve3(…)` | the same in space, for the way of a sweep |
+
+| Solid | From |
+|---|---|
+| `katachi_extrude(m, name, &o, depth)` | the outline as a plate, half its depth before and half behind the X–Y plane |
+| `katachi_loft(m, name, &outlines, &at, n)` | several outlines with the same number of points, each at its place on Z, from back to front |
+| `katachi_sweep(m, name, &o, &way, closed)` | the outline moved along a way: a pipe, a rail. With `closed` 1 the way's end joins its start: a frame |
+| `katachi_lathe(m, name, &o, segments)` | the outline turned about the Y axis. X is the distance from the axis |
+
+All of them are closed. For a cup, draw the wall with its inside, not only its outer line. A way must not bend more tightly than the outline is wide.
+
+## The same part again
+
+| Call | Makes |
+|---|---|
+| `katachi_copy(m, part)` | a copy in the same place |
+| `katachi_mirror(m, part, axis)` | a mirror image on the other side of the origin |
+| `katachi_repeat(m, part, count, x, y, z)` | `count` in a row, the first one included |
+| `katachi_around(m, part, count, axis)` | `count` evenly around an axis, the first one included |
+
+Each returns the number of the first new part; the others follow it. Paint a part before you copy it.
+
 ## Placing and painting
 
 The part is a number, or `KATACHI_ALL`.
@@ -38,7 +82,19 @@ The part is a number, or `KATACHI_ALL`.
 | `katachi_turn(m, part, axis, degrees)` | turns it about `KATACHI_X`, `KATACHI_Y` or `KATACHI_Z` through the origin |
 | `katachi_scale(m, part, x, y, z)` | scales it from the origin; a negative number mirrors it |
 | `katachi_material(m, name, 0xRRGGBB, metal, rough)` | makes a material: metal 0 or 1, rough from 0 (mirror) to 1 (chalk) |
+| `katachi_two_sided(m, material)` | lets it be seen from both sides: a flag, a ground without an underside |
 | `katachi_paint(m, part, material)` | gives the part that material |
+
+## Places in a texture
+
+Every shape comes with places for its corners: u to the right and v down, 0 to 1 across the texture. These replace them. A face is a number in its
+part, or `KATACHI_ALL`.
+
+| Call | Does |
+|---|---|
+| `katachi_uv_box(m, part, size)` | lays the texture on each face from the side it looks to, `size` metres to one width: wood, stone |
+| `katachi_uv_flat(m, part, face, axis)` | projects it along an axis, so that the part fills it |
+| `katachi_uv_fit(m, part, face, left, top, right, bottom)` | stretches what a face has to a rectangle: one tile of many in an image |
 
 ## A shape of your own
 
@@ -63,6 +119,27 @@ A face may have more than three corners and an outline that turns inward, but no
 `katachi_number` declares a number and `katachi_whole` a whole one: name, default, smallest, largest, and a line of help. Read them with
 `katachi_param` and `katachi_param_whole`. A value outside the range never reaches the model.
 
+## Checking it
+
+```sh
+build/stool check                 # or --json
+```
+
+It prints each problem with a fixed name, the part, the face and the place, and exits with 1 when there is one.
+
+| Name | Means |
+|---|---|
+| `open_edge` | a hole: no other face shares this edge |
+| `flipped_face` | a face looks inward, or its neighbour does. Without a face it means the whole part |
+| `shared_edge` | more than two faces on one edge |
+| `flat_face` | a face without area |
+| `no_uv`, `uv_overlap` | a face without a place in the texture, or on another one's |
+| `too_many_triangles` | more than the model allows |
+| `bad_number`, `refused` | what the model asked for can't be made or written, with the reason |
+
+Some of them need a word from the model: `katachi_budget(m, 500)` sets the most triangles it may have, and `katachi_textured(m, part, once)` says that a
+part has a texture. `once` is 1 when no two faces may lie on the same place. Two parts that pass through each other are not found yet.
+
 ## Looking at it
 
 `build/katachi-view stool.glb stool.png` draws it from six sides ([looking at a model](looking-at-a-model.md)).
@@ -80,6 +157,20 @@ stool: a face has no area, in part 'seat', face 3
 A model gives the same bytes on every target if its own arithmetic does. `+`, `-`, `*`, `/` and `f64_sqrt` are safe. For the rest use the
 functions that end in `_cr`, such as `ganita_f64_sin_cr` ([why](../architecture/001-plain-math-differs-between-targets.md)).
 
+## For a game without a loader
+
+`build/cart table cart.cyr` writes a Cyrius source file with the triangles as whole numbers, in an order that needs no depth buffer. The model says
+where it is seen from, and in which units:
+
+```cyrius
+katachi_seen_from(m, KATACHI_BACK, 9.92, 8.4, 2.4, 8.0);     # behind it, up to 8.4 m to a side, 2.4 to 8 m up
+katachi_table_units(m, 0.08 / 256.0, 128);                   # metres to one unit, and the texture's width
+```
+
+The file explains its rows at the top. The program that includes it draws them as they come and leaves out those that face away.
+`katachi_instead(m, part, other)` is for two poses of the same thing, of which the program draws one. When two parts pass through each other, no order
+is right, and the command says so. [examples/cart.cyr](../../examples/cart.cyr) is the cart of cyrius-mine-cart, made this way.
+
 ## From another project
 
-katachi is not released yet. A project will then list hisab 3.6.0 and katachi in its `cyrius.cyml` and include `dist/katachi.cyr`.
+A project lists hisab 3.6.0 and katachi in its `cyrius.cyml` and includes `dist/katachi.cyr`, once 0.1.0 is tagged.

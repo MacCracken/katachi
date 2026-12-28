@@ -1,0 +1,178 @@
+# table.tcyr — integer tables: their numbers, and the order of their rows (tests/paint.cyr).
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/paint.cyr"
+
+# 1 when the written file has the text `s` in it.
+fn has(text: *KatachiBuf, s: cstring): i64 {
+    var len = strlen(s);
+    for (var i = 0; i + len <= text.len; i = i + 1) { if (memeq(text.ptr + i, s, len) == 1) { return 1; } }
+    return 0;
+}
+
+# An open tub with a crate, a ball and a rod in it, and rings around it: things in things.
+fn things(m: *KatachiMesh) {
+    var from: KatachiPath;
+    katachi_path_init(&from);
+    katachi_to(&from, 0.0, 0.0);
+    katachi_to(&from, 1.0, 0.0);
+    katachi_to(&from, 1.4, 1.0);
+    katachi_to(&from, 1.25, 1.0);
+    katachi_to(&from, 0.85, 0.2);
+    katachi_to(&from, 0.0, 0.2);
+    katachi_lathe(m, "tub", &from, 7);
+    katachi_move(m, katachi_box(m, "crate", 0.5, 0.6, 0.5), -0.35, 0.55, 0.1);
+    katachi_move(m, katachi_sphere(m, "ball", 0.28, 8, 5), 0.4, 0.55, -0.1);
+    katachi_move(m, katachi_cylinder(m, "post", 0.06, 1.6, 5), 0.0, 1.05, 0.6);
+    katachi_turn(m, katachi_cylinder(m, "wheel", 0.3, 0.1, 8), KATACHI_Z, 90.0);
+    katachi_move(m, 5, 1.6, 0.1, 0.0);
+    katachi_mirror(m, 5, KATACHI_X);
+    katachi_path_drop(&from);
+    return katachi_error(m);
+}
+
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    var out: KatachiBuf;
+    var told: KatachiTable;
+    katachi_init(&m);
+    katachi_buf_init(&out);
+
+    test_group("one triangle, number by number");
+    katachi_part(&m, "Left wing");
+    katachi_vertex(&m, 0.0, 0.0, 0.0);
+    katachi_vertex(&m, 1.0, 0.0, 0.5);
+    katachi_vertex(&m, 0.0, 2.0, 0.0);
+    _katachi_small(&m, 0, 1, 2, -1);
+    katachi_uv(&m, 0, 0.0, 1.0);
+    katachi_uv(&m, 1, 0.5, 1.0);
+    katachi_uv(&m, 2, 0.0, 0.25);
+    katachi_seen_from(&m, KATACHI_FRONT, 9.0, 2.0, 1.0, 3.0);
+    katachi_table_units(&m, 0.125, 128);
+    assert_eq(katachi_table(&m, "kite-2", &out, &told), KATACHI_ERR_NONE, "it is written");
+    assert(told.triangles == 1 && told.most == 1, "one triangle");
+    assert_eq(has(&out, "\nvar kite_2_rows: i32[16] = {\n    1, 0, 0, 0, 0, 8388607, 8, 0, -4, 4194303, 8388607, 0, -16, 0, 0, 2097152,\n};\n"),
+      1, "8 units to a metre, y down, z away; texels in 16.16, the far edges one less");
+    assert_eq(has(&out, "\nconst KITE_2_TRIANGLES = 1;"), 1, "the number of rows");
+    assert_eq(has(&out, "\nconst KITE_2_PART_LEFT_WING = 1;"), 1, "the part's name");
+    assert(has(&out, "_DISTANCE = 72;") == 1 && has(&out, "_SIDE = 16;") == 1 && has(&out, "_TOP = -24;") == 1
+      && has(&out, "_BOTTOM = -8;") == 1, "where the viewer may be");
+    katachi_seen_from(&m, KATACHI_BACK, 9.0, 2.0, 1.0, 3.0);
+    assert_eq(katachi_table(&m, "kite", &out, &told), KATACHI_ERR_VIEW, "from behind there is nothing to see");
+    katachi_drop(&m);
+
+    test_group("the four sides");
+    for (var side = KATACHI_FRONT; side <= KATACHI_RIGHT; side = side + 1) {
+        katachi_box(&m, "box", 1.0, 2.0, 3.0);
+        katachi_seen_from(&m, side, 9.0, 0.0, 0.0, 0.0);
+        katachi_table_units(&m, 0.5, 64);
+        assert_eq(katachi_table(&m, "box", &out, &told), KATACHI_ERR_NONE, "a box from one side");
+        assert_eq(told.triangles, 2, "...shows that side alone");
+        var rows: i64[32];
+        assert_eq(numbers(&out, &rows, 32), 32, "...two rows");
+        var near = -3;                                                       # half of 3 m in half metres
+        var wide = 1;
+        if (side >= KATACHI_LEFT) { near = -1; wide = 3; }
+        var ok = 1;
+        for (var k = 0; k < 6; k = k + 1) {
+            var at = k / 3 * 16 + 1 + k % 3 * 5;
+            var x = rows[at];
+            if (x < 0) { x = -x; }
+            if (rows[at + 2] != near || x != wide) { ok = 0; }
+        }
+        assert_eq(ok, 1, "...as near and as wide as it is");
+        katachi_drop(&m);
+    }
+
+    test_group("the order is right from everywhere");
+    things(&m);
+    katachi_seen_from(&m, KATACHI_FRONT, 6.0, 4.5, 1.6, 5.0);
+    assert_eq(wrong_pixels(&m, 24, 0, 0), 0, "a tub full of things, from the front");
+    katachi_seen_from(&m, KATACHI_LEFT, 6.0, 4.5, 1.6, 5.0);
+    assert_eq(wrong_pixels(&m, 12, 0, 0), 0, "from the left");
+    katachi_table(&m, "tub", &out, &told);
+    assert_eq(has(&out, "_PART_WHEEL = 5;\n\nvar "), 1, "two wheels are one kind of part, the last");
+    katachi_drop(&m);
+    things(&m);
+    katachi_seen_from(&m, KATACHI_FRONT, 6.0, 4.5, 1.6, 5.0);
+    assert(wrong_pixels(&m, 4, 1, 0) > 1000, "painted the other way around, the picture is wrong");
+    katachi_drop(&m);
+
+    test_group("one part in place of another");
+    katachi_box(&m, "up", 0.5, 2.0, 0.5);
+    katachi_box(&m, "down", 1.0, 1.0, 1.0);
+    katachi_seen_from(&m, KATACHI_FRONT, 9.0, 3.0, 1.0, 3.0);
+    katachi_instead(&m, 2, 1);
+    assert_eq(katachi_table(&m, "pose", &out, &told), KATACHI_ERR_NONE, "two poses that lie in each other have an order");
+    assert_eq(told.triangles, 16, "both are in the table: the front, the top and two sides of each");
+    assert_eq(told.most, 6, "but only one is seen at a time, three sides of it");
+    katachi_instead(&m, 1, 2);
+    assert_eq(katachi_error(&m), KATACHI_ERR_PART, "the later part replaces the earlier one, not the other way around");
+    katachi_drop(&m);
+
+    test_group("what has no order");
+    katachi_box(&m, "long", 4.0, 0.5, 0.5);
+    katachi_box(&m, "tall", 0.5, 4.0, 0.5);
+    katachi_turn(&m, 2, KATACHI_X, 10.0);
+    katachi_seen_from(&m, KATACHI_FRONT, 9.0, 3.0, 1.0, 3.0);
+    assert_eq(katachi_table(&m, "x", &out, 0), KATACHI_ERR_ORDER, "two beams through each other");
+    assert_eq(katachi_error_part(&m), 2, "...it names one of them");
+    assert_eq(out.len, 0, "...and writes nothing");
+    katachi_drop(&m);
+    # Three beams, each over the next: every pair has an order, but not all three.
+    for (var k = 0; k < 3; k = k + 1) {
+        var beam = katachi_box(&m, "beam", 3.0, 0.3, 0.1);
+        katachi_turn(&m, beam, KATACHI_Y, 12.0);
+        katachi_move(&m, beam, 0.0, -0.6, 0.0);
+        katachi_turn(&m, beam, KATACHI_Z, 120.0 * f64_from(k));
+    }
+    katachi_seen_from(&m, KATACHI_FRONT, 9.0, 0.0, 0.0, 0.0);
+    assert_eq(katachi_table(&m, "x", &out, 0), KATACHI_ERR_ORDER, "three beams in a ring");
+    katachi_drop(&m);
+
+    test_group("what is refused");
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    assert_eq(katachi_table(&m, "box", &out, 0), KATACHI_ERR_VIEW, "a model that names no viewer");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    assert_eq(katachi_seen_from(&m, KATACHI_FRONT, 5.0, 1.0, 3.0, 2.0), KATACHI_ERR_VIEW, "lowest above highest");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_seen_from(&m, KATACHI_FRONT, 0.4, 1.0, 0.0, 0.0);
+    assert_eq(katachi_table(&m, "box", &out, 0), KATACHI_ERR_VIEW, "a viewer inside the box");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_seen_from(&m, KATACHI_FRONT, 5.0, 1.0, 0.0, 0.0);
+    assert_eq(katachi_table(&m, "2 boxes", &out, 0), KATACHI_ERR_NAME, "a title that can't begin a name");
+    katachi_drop(&m);
+    katachi_sphere(&m, "ball", 1.0, 64, 32);
+    katachi_seen_from(&m, KATACHI_FRONT, 9.0, 0.0, 0.0, 0.0);
+    assert_eq(katachi_table(&m, "ball", &out, 0), KATACHI_ERR_COUNT, "more triangles than a table may have");
+    katachi_drop(&m);
+    var tries = 0;
+    var clean = 1;
+    while (tries < 300) {
+        katachi_init(&m);
+        katachi_box(&m, "box", 1.0, 1.0, 1.0);
+        katachi_seen_from(&m, KATACHI_FRONT, 9.0, 1.0, 1.0, 2.0);
+        katachi_buf_drop(&out);
+        fl_fail_after(tries);
+        var bad = katachi_table(&m, "box", &out, 0);
+        fl_fail_after(-1);
+        if (bad != KATACHI_ERR_NONE && (bad != KATACHI_ERR_MEMORY || out.len != 0)) { clean = 0; }
+        katachi_drop(&m);
+        katachi_buf_drop(&out);
+        if (fl_live_count() != 0) { clean = 0; }
+        if (bad == KATACHI_ERR_NONE) { break; }
+        tries = tries + 1;
+    }
+    assert(tries > 10 && tries < 300, "memory was refused at many steps, and then it went through");
+    assert_eq(clean, 1, "each time with that error, nothing written and nothing left allocated");
+    assert_eq(fl_live_count(), 0, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

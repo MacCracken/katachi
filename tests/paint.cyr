@@ -1,0 +1,165 @@
+# paint.cyr — judges the order of a table's rows by drawing. Painting one row over the other has to give the picture that
+# a depth buffer gives for the whole model, from any place where the viewer may stand. It shares no code with the
+# sorting. Include it after src/lib.cyr.
+
+const WIDE = 160;
+const HIGH = 120;
+
+# Reads the whole numbers between { and } of the written file into `out`, at most `most`: how many there are.
+fn numbers(text: *KatachiBuf, out: *i64, most): i64 {
+    var i = 0;
+    while (i < text.len && load8(text.ptr + i) != 123) { i = i + 1; }
+    var n = 0;
+    while (i < text.len && load8(text.ptr + i) != 125) {
+        var sign = 1;
+        if (load8(text.ptr + i) == 45) { sign = -1; i = i + 1; }
+        var c = load8(text.ptr + i);
+        if (c >= 48 && c <= 57) {
+            var x = 0;
+            while (c >= 48 && c <= 57) {
+                x = 10 * x + c - 48;
+                i = i + 1;
+                c = load8(text.ptr + i);
+            }
+            if (n < most) { out[n] = sign * x; }
+            n = n + 1;
+        } else { i = i + 1; }
+    }
+    return n;
+}
+
+# The pixel of the smallest (way -1) or largest (way 1) of three numbers, from 0 to n - 1.
+fn pixel(a: f64, b: f64, c: f64, n, way): i64 {
+    var best: f64 = a;
+    if ((way < 0 && b < best) || (way > 0 && b > best)) { best = b; }
+    if ((way < 0 && c < best) || (way > 0 && c > best)) { best = c; }
+    if (!(best > 0.0)) { return 0; }
+    if (best >= f64_from(n - 1)) { return n - 1; }
+    return f64_to(best);
+}
+
+# Draws the triangle at t (3 corners of 3 f64) for an eye at e: into `depth` where nothing nearer is yet (paint 0), or
+# over whatever is there (paint 1). `zoom` pixels to a slope of 1. Triangles that face away, clockwise on the screen,
+# are left out.
+fn draw(t: *f64, e: *f64, zoom: f64, depth: *f64, paint) {
+    var x: f64[3];
+    var y: f64[3];
+    var w: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        w[k] = 1.0 / (t[3 * k + 2] - e[2]);
+        x[k] = f64_from(WIDE / 2) + zoom * (t[3 * k] - e[0]) * w[k];
+        y[k] = f64_from(HIGH / 2) + zoom * (t[3 * k + 1] - e[1]) * w[k];
+    }
+    # y goes down, so counter-clockwise on the screen is a negative area here.
+    var area: f64 = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+    if (!(area < 0.0)) { return 0; }
+    # Only the pixels of the rectangle around it.
+    var left = pixel(x[0], x[1], x[2], WIDE, -1);
+    var right = pixel(x[0], x[1], x[2], WIDE, 1);
+    var top = pixel(y[0], y[1], y[2], HIGH, -1);
+    var bottom = pixel(y[0], y[1], y[2], HIGH, 1);
+    for (var j = top; j <= bottom; j = j + 1) {
+        for (var i = left; i <= right; i = i + 1) {
+            var px: f64 = f64_from(i) + 0.5;
+            var py: f64 = f64_from(j) + 0.5;
+            var a: f64 = ((x[1] - px) * (y[2] - py) - (x[2] - px) * (y[1] - py)) / area;
+            var b: f64 = ((x[2] - px) * (y[0] - py) - (x[0] - px) * (y[2] - py)) / area;
+            var c: f64 = 1.0 - a - b;
+            if (a < 0.0 || b < 0.0 || c < 0.0) { continue; }
+            var z: f64 = 1.0 / (a * w[0] + b * w[1] + c * w[2]);
+            var at = j * WIDE + i;
+            if (paint == 1 || z < depth[at]) { depth[at] = z; }
+        }
+    }
+    return 0;
+}
+
+var seed = 88172645463325252;
+fn below(n): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return (seed >> 1) % n;
+}
+
+# Writes `m` as a table and draws it from `rounds` random places where its viewer may stand. How many pixels show a
+# surface that isn't the nearest one, by more than a thousandth of its distance. `backwards` 1 paints the rows from the
+# last to the first. `hidden` is a part that is left out, or 0; it needs a name of its own.
+fn wrong_pixels(m: *KatachiMesh, rounds, backwards, hidden): i64 {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    if (katachi_table(m, "thing", &out, 0) != KATACHI_ERR_NONE) { return -1; }
+    var rows: *i64 = _katachi_i64s(_katachi_words(16 * KATACHI_TABLE_MOST));
+    var n = numbers(&out, rows, 16 * KATACHI_TABLE_MOST) / 16;
+    # The whole model, for the depth buffer: every triangle, wherever it looks.
+    var normals: KatachiNormals;
+    katachi_normals(m, &normals);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var all = corners.len - 2 * katachi_faces(m);
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * all));
+    _katachi_cut(m, normals.faces, cut);
+    var truth: *f64 = _katachi_f64s(_katachi_words(WIDE * HIGH));
+    var painted: *f64 = _katachi_f64s(_katachi_words(WIDE * HIGH));
+    var wrong = 0;
+    var drawn = 0;
+    for (var round = 0; round < rounds; round = round + 1) {
+        var e: f64[3];
+        var side: f64 = m.view.side * f64_from(below(2001) - 1000) / 1000.0;
+        var up: f64 = m.view.low + (m.view.high - m.view.low) * f64_from(below(1001)) / 1000.0;
+        e[0] = side / m.view.step;
+        e[1] = -up / m.view.step;
+        e[2] = -m.view.distance / m.view.step;
+        for (var i = 0; i < WIDE * HIGH; i = i + 1) {
+            truth[i] = 1000000000.0;
+            painted[i] = 1000000000.0;
+        }
+        # Turned towards the model by moving the picture: the middle of the screen looks at the origin.
+        var t: f64[9];
+        var zoom: f64 = 260.0;
+        var shift_x: f64 = -e[0] / -e[2];
+        var shift_y: f64 = -e[1] / -e[2];
+        var owner = 0;
+        for (var i = 0; i < all; i = i + 1) {
+            while (owner + 1 < katachi_faces(m) && i >= _katachi_first_triangle(_katachi_face_at(m, owner + 1), owner + 1)) {
+                owner = owner + 1;
+            }
+            var f: *KatachiFace = _katachi_face_at(m, owner);
+            if (f.part == hidden) { continue; }
+            for (var k = 0; k < 3; k = k + 1) {
+                _katachi_viewed(m, _katachi_vertex_at(m, _katachi_corner_vertex(m, cut[3 * i + k])), &t + 24 * k);
+                shear(&t + 24 * k, &e, shift_x, shift_y);
+            }
+            draw(&t, &e, zoom, truth, 0);
+        }
+        for (var i = 0; i < n; i = i + 1) {
+            var row = i;
+            if (backwards == 1) { row = n - 1 - i; }
+            if (rows[16 * row] == hidden) { continue; }
+            for (var k = 0; k < 3; k = k + 1) {
+                for (var j = 0; j < 3; j = j + 1) { t[3 * k + j] = f64_from(rows[16 * row + 1 + 5 * k + j]); }
+                shear(&t + 24 * k, &e, shift_x, shift_y);
+            }
+            draw(&t, &e, zoom, painted, 1);
+        }
+        for (var i = 0; i < WIDE * HIGH; i = i + 1) {
+            if (truth[i] < 1000000000.0) { drawn = drawn + 1; }
+            var off: f64 = f64_abs(painted[i] - truth[i]);
+            if (off > truth[i] * 0.001) { wrong = wrong + 1; }
+        }
+    }
+    if (drawn < rounds * 500) { wrong = -2; }        # nothing to see proves nothing
+    fl_free(rows);
+    fl_free(cut);
+    fl_free(truth);
+    fl_free(painted);
+    katachi_normals_drop(&normals);
+    katachi_buf_drop(&out);
+    return wrong;
+}
+
+# Moves position p so that the line from e towards the origin runs along z: straight lines and depths stay.
+fn shear(p: *f64, e: *f64, x: f64, y: f64) {
+    p[0] = p[0] - x * (p[2] - e[2]);
+    p[1] = p[1] - y * (p[2] - e[2]);
+    return 0;
+}

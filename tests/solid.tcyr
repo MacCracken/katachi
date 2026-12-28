@@ -1,0 +1,546 @@
+# solid.tcyr — outlines, and the solids made from them, against the formulas for their volumes and areas.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+# The part made last is a closed solid with the given number of Euler: 2 for each separate surface, less 2 for each hole
+# through it.
+fn sound(m: *KatachiMesh, ms: *Measure, euler, what: cstring) {
+    assert_eq(katachi_error(m), KATACHI_ERR_NONE, what);
+    measure(m, 1, 1, ms);
+    assert_eq(ms.open, 0, "...every edge has its partner");
+    assert_eq(ms.twice, 0, "...and runs the other way there");
+    assert_eq(ms.euler, euler, "...Euler's number");
+    var r: KatachiReport;
+    katachi_check(m, &r);
+    assert_eq(katachi_problems(&r, KATACHI_ALL), 0, "...nothing to complain about");
+    katachi_report_drop(&r);
+    return 0;
+}
+
+fn refused(m: *KatachiMesh, part, code, what: cstring) {
+    assert_eq(part, 0, what);
+    assert_eq(katachi_error(m), code, "...the reason");
+    assert_eq(katachi_parts(m) + katachi_vertices(m) + katachi_faces(m), 0, "...and nothing was made");
+    return katachi_drop(m);
+}
+
+# The area of a regular polygon of n corners on a circle of radius r.
+fn ngon(n, r: f64): f64 { return f64_from(n) / 2.0 * r * r * ganita_f64_sin_cr(6.283185307179586 / f64_from(n)); }
+
+# How many edges of `m` are marked sharp, each once.
+fn sharp_edges(m: *KatachiMesh): i64 {
+    var cb: *KatachiBuf = _katachi_corners(m);
+    var e: KatachiEdges;
+    _katachi_edges(m, &e);
+    var keys: *i64 = _katachi_i64s(e.keys);
+    var order: *i64 = _katachi_i64s(e.order);
+    var n = 0;
+    var i = 0;
+    while (i < cb.len) {
+        var any = 0;
+        var end = i;
+        while (end < cb.len && keys[order[end]] == keys[order[i]]) {
+            var c: *KatachiCorner = _katachi_corner_at(m, order[end]);
+            any = any | c.sharp;
+            end = end + 1;
+        }
+        n = n + any;
+        i = end;
+    }
+    _katachi_edges_drop(&e);
+    return n;
+}
+
+fn extrusions(m: *KatachiMesh, ms: *Measure) {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+
+    test_group("extrude");
+    katachi_rectangle(&o, 1.0, 2.0, 3.0, 4.0);
+    assert_eq(katachi_extrude(m, "block", &o, 5.0), 1, "a block is part 1");
+    sound(m, ms, 2, "no error");
+    assert(ms.volume == 60.0 && ms.area == 94.0, "3 x 4 x 5 has 60, and an area of 94");
+    assert_eq(katachi_faces(m), 6, "six faces");
+    assert_eq(sharp_edges(m), 12, "all its edges are sharp");
+    katachi_drop(m);
+
+    # An L, drawn clockwise: the direction makes no difference.
+    katachi_path_drop(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 0.0, 3.0);
+    katachi_to(&o, 1.0, 3.0);
+    katachi_to(&o, 1.0, 1.0);
+    katachi_to(&o, 4.0, 1.0);
+    katachi_to(&o, 4.0, 0.0);
+    katachi_extrude(m, "angle", &o, 2.0);
+    sound(m, ms, 2, "an L drawn clockwise: no error");
+    assert(ms.volume == 12.0, "6 x 2");
+    katachi_drop(m);
+
+    # Curves that come back to where the loop began close it. Half an ellipse and its hole, both drawn that way.
+    katachi_path_drop(&o);
+    katachi_to(&o, 2.0, 0.0);
+    katachi_curve(&o, 2.0, 2.0, -2.0, 2.0, -2.0, 0.0, 9);
+    katachi_curve(&o, -2.0, -2.0, 2.0, -2.0, 2.0, 0.0, 9);
+    katachi_hole(&o);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_curve(&o, 1.0, 1.0, -1.0, 1.0, -1.0, 0.0, 9);
+    katachi_curve(&o, -1.0, -1.0, 1.0, -1.0, 1.0, 0.0, 9);
+    katachi_extrude(m, "ring", &o, 1.0);
+    sound(m, ms, 0, "loops that end where they began: no error");
+    var whole: f64 = ms.volume;
+    katachi_drop(m);
+    katachi_path_drop(&o);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_curve(&o, 1.0, 1.0, -1.0, 1.0, -1.0, 0.0, 9);
+    katachi_curve(&o, -1.0, -1.0, 1.0, -1.0, 1.0, 0.0, 9);
+    katachi_extrude(m, "core", &o, 1.0);
+    sound(m, ms, 2, "the hole alone: no error");
+    assert_close(whole, 3.0 * ms.volume, 5, "the outline is twice as large, so the ring holds three of its cores");
+    katachi_drop(m);
+
+    # A half-round bar: a corner, five smooth points and a corner. Both rims are sharp, and the two corners between them.
+    katachi_path_drop(&o);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_curve(&o, 1.0, 1.3, -1.0, 1.3, -1.0, 0.0, 6);
+    katachi_extrude(m, "bar", &o, 3.0);
+    sound(m, ms, 2, "a half-round bar: no error");
+    assert_eq(sharp_edges(m), 2 * 7 + 2, "sharp at its two corners, smooth over the curve");
+    var astray = 0;
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        for (var i = f.first; i < f.first + f.count; i = i + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var from: *KatachiVertex = _katachi_vertex_at(m, c.vertex);
+            var to: *KatachiVertex = _katachi_vertex_at(m, _katachi_corner_vertex(m, _katachi_next(f, i)));
+            if (c.sharp == 1 && from.z != to.z && from.y != 0.0) { astray = astray + 1; }
+        }
+    }
+    assert_eq(astray, 0, "...and those two are where the corners are");
+    katachi_drop(m);
+
+    test_group("extrude with holes");
+    katachi_path_drop(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 10.0, 8.0);
+    katachi_hole(&o);
+    katachi_circle(&o, -2.5, 1.0, 1.5, 24);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 2.0, -1.0, 2.0, 3.0);
+    katachi_hole(&o);
+    katachi_circle(&o, 2.0, 2.5, 0.5, 7);
+    katachi_extrude(m, "plate", &o, 0.5);
+    sound(m, ms, 2 - 2 * 3, "three holes: no error");
+    var area: f64 = 80.0 - ngon(24, 1.5) - 6.0 - ngon(7, 0.5);
+    assert_close(ms.volume, area * 0.5, 2, "the plate less its holes");
+    var around: f64 = 36.0 + 24.0 * 2.0 * 1.5 * ganita_f64_sin_cr(3.141592653589793 / 24.0) + 10.0
+    + 7.0 * 2.0 * 0.5 * ganita_f64_sin_cr(3.141592653589793 / 7.0);
+    assert_close(ms.area, 2.0 * area + 0.5 * around, 2, "and its area");
+    # Sharp: both rims of every loop (39 lines each), and the corners of the two rectangles between them.
+    assert_eq(sharp_edges(m), 2 * 39 + 8, "round holes are smooth inside");
+    katachi_drop(m);
+    katachi_path_drop(&o);
+
+    test_group("loft");
+    # A frustum of a square pyramid: h/3 (a² + ab + b²).
+    var from: KatachiPath;
+    var to: KatachiPath;
+    var both: i64[3];
+    var at: f64[3];
+    katachi_path_init(&from);
+    katachi_path_init(&to);
+    katachi_rectangle(&from, 0.0, 0.0, 4.0, 4.0);
+    katachi_rectangle(&to, 0.0, 0.0, 2.0, 2.0);
+    both[0] = &from;
+    both[1] = &to;
+    both[2] = &from;
+    at[0] = -1.0;
+    at[1] = 2.0;
+    at[2] = 5.0;
+    katachi_loft(m, "stump", &both, &at, 2);
+    sound(m, ms, 2, "a square stump: no error");
+    assert_close(ms.volume, 28.0, 1, "3/3 (16 + 8 + 4)");
+    katachi_drop(m);
+    katachi_loft(m, "waist", &both, &at, 3);
+    sound(m, ms, 2, "three outlines: no error");
+    assert_close(ms.volume, 56.0, 1, "twice that");
+    assert_eq(katachi_faces(m), 10, "eight sides and two lids");
+    katachi_drop(m);
+    at[2] = 2.0;
+    refused(m, katachi_loft(m, "l", &both, &at, 3), KATACHI_ERR_SIZE, "two outlines at one place");
+    katachi_to(&to, -2.0, 0.0);
+    refused(m, katachi_loft(m, "l", &both, &at, 2), KATACHI_ERR_COUNT, "outlines with different numbers of points");
+    katachi_path_drop(&from);
+    katachi_path_drop(&to);
+    return 0;
+}
+
+fn lathes(m: *KatachiMesh, ms: *Measure) {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+
+    test_group("lathe");
+    katachi_rectangle(&o, 0.35, 0.0, 0.7, 1.9);
+    katachi_lathe(m, "rod", &o, 30);
+    sound(m, ms, 2, "a rectangle on the axis: no error");
+    assert_close(ms.volume, frustum(30, 0.7, 0.7, 1.9), 1, "a cylinder");
+    assert_eq(katachi_faces(m), 32, "with two lids of one face each");
+    katachi_drop(m);
+
+    katachi_path_drop(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 1.3, 0.0);
+    katachi_to(&o, 0.0, 2.0);
+    katachi_lathe(m, "cone", &o, 24);
+    sound(m, ms, 2, "a triangle on the axis: no error");
+    assert_close(ms.volume, frustum(24, 1.3, 0.0, 2.0), 1, "a cone");
+    var tip: *KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
+    assert_eq(tip.peak, 1, "its tip is a peak");
+    katachi_drop(m);
+
+    # A cup: the outside less the inside.
+    katachi_path_drop(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 3.0, 0.0);
+    katachi_to(&o, 3.5, 8.0);
+    katachi_to(&o, 3.2, 8.0);
+    katachi_to(&o, 2.7, 0.4);
+    katachi_to(&o, 0.0, 0.4);
+    katachi_lathe(m, "cup", &o, 48);
+    sound(m, ms, 2, "a cup: no error");
+    assert_close(ms.volume, frustum(48, 3.0, 3.5, 8.0) - frustum(48, 2.7, 3.2, 7.6), 20, "outside less inside");
+    katachi_drop(m);
+
+    # Off the axis it is a ring, and a hole in the outline makes that ring hollow.
+    katachi_path_drop(&o);
+    katachi_rectangle(&o, 5.0, 0.0, 2.0, 2.0);
+    katachi_lathe(m, "tyre", &o, 20);
+    sound(m, ms, 0, "a ring: no error");
+    assert_close(ms.volume, frustum(20, 6.0, 6.0, 2.0) - frustum(20, 4.0, 4.0, 2.0), 5, "a wide cylinder less a narrow one");
+    katachi_drop(m);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 5.0, 0.0, 1.0, 1.0);
+    katachi_lathe(m, "tyre", &o, 20);
+    sound(m, ms, 0, "a hollow ring: no error");
+    var solid: f64 = frustum(20, 6.0, 6.0, 2.0) - frustum(20, 4.0, 4.0, 2.0);
+    assert_close(ms.volume, solid - frustum(20, 5.5, 5.5, 1.0) + frustum(20, 4.5, 4.5, 1.0), 5, "less the inside");
+    katachi_drop(m);
+
+    # A dome drawn as a curve has no peak at its pole.
+    katachi_path_drop(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_curve(&o, 1.0, 0.552, 0.552, 1.0, 0.0, 1.0, 12);
+    katachi_lathe(m, "dome", &o, 32);
+    sound(m, ms, 2, "a dome: no error");
+    tip = _katachi_vertex_at(m, katachi_vertices(m) - 1);
+    assert_eq(tip.peak, 0, "the light flows over its pole");
+    assert(ms.volume > 2.05 && ms.volume < 2.0944, "a little less than half a ball");
+    katachi_drop(m);
+
+    # A lathe fills nothing, so only the outline itself can say that a hole is in the wrong place.
+    katachi_path_drop(&o);
+    katachi_rectangle(&o, 5.0, 0.0, 2.0, 2.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 8.0, 0.0, 1.0, 1.0);
+    refused(m, katachi_lathe(m, "l", &o, 8), KATACHI_ERR_OUTLINE, "a hole outside the outline");
+    katachi_path_drop(&o);
+    katachi_rectangle(&o, 5.0, 0.0, 4.0, 4.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 5.0, 0.0, 3.0, 3.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 5.0, 0.0, 1.0, 1.0);
+    refused(m, katachi_lathe(m, "l", &o, 8), KATACHI_ERR_OUTLINE, "a hole in a hole");
+    katachi_path_drop(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
+    refused(m, katachi_lathe(m, "l", &o, 8), KATACHI_ERR_SIZE, "an outline across the axis");
+    refused(m, katachi_lathe(m, "l", &o, 2), KATACHI_ERR_COUNT, "two segments");
+    katachi_path_drop(&o);
+    return 0;
+}
+
+fn sweeps(m: *KatachiMesh, ms: *Measure) {
+    var o: KatachiPath;
+    var way: KatachiPath;
+    katachi_path_init(&o);
+    katachi_path_init(&way);
+
+    test_group("sweep");
+    # A mitred tube holds its outline's area times the length of its middle line, when the outline is centred on it.
+    katachi_circle(&o, 0.0, 0.0, 0.2, 16);
+    katachi_to3(&way, 0.0, 0.0, 0.0);
+    katachi_to3(&way, 0.0, 3.0, 0.0);
+    katachi_to3(&way, 2.0, 3.0, 0.0);
+    katachi_to3(&way, 2.0, 4.0, 1.0);
+    katachi_sweep(m, "pipe", &o, &way, 0);
+    sound(m, ms, 2, "a bent pipe: no error");
+    assert_close(ms.volume, ngon(16, 0.2) * (5.0 + f64_sqrt(2.0)), 5, "area times length");
+    assert_eq(sharp_edges(m), 4 * 16, "sharp at the bends and the ends only");
+    katachi_drop(m);
+
+    # The outline doesn't turn about the way: a long climb around a corner keeps its top on top.
+    katachi_path_drop(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 0.4, 0.2);
+    katachi_path_drop(&way);
+    katachi_to3(&way, 0.0, 0.0, 0.0);
+    katachi_curve3(&way, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 3.0, 0.0, 4.0, 20);
+    katachi_sweep(m, "track", &o, &way, 0);
+    sound(m, ms, 2, "along a curve: no error");
+    var level = 1;
+    for (var i = 0; i < katachi_vertices(m); i = i + 1) {
+        var v: *KatachiVertex = _katachi_vertex_at(m, i);
+        var y: f64 = f64_abs(v.y);
+        if (close(y, 0.1, 10) == 0) { level = 0; }
+    }
+    assert_eq(level, 1, "a level way keeps the outline level");
+    assert_eq(sharp_edges(m), 4 * 20 + 2 * 4, "smooth along the curve, sharp along the four corners");
+    katachi_drop(m);
+
+    # A picture frame: a closed way.
+    katachi_path_drop(&way);
+    katachi_to3(&way, -2.0, -1.0, 0.0);
+    katachi_to3(&way, 2.0, -1.0, 0.0);
+    katachi_to3(&way, 2.0, 1.0, 0.0);
+    katachi_to3(&way, -2.0, 1.0, 0.0);
+    katachi_sweep(m, "frame", &o, &way, 1);
+    sound(m, ms, 0, "a frame: no error");
+    assert_close(ms.volume, 0.08 * 12.0, 5, "area times length");
+    katachi_drop(m);
+
+    katachi_path_drop(&way);
+    katachi_to3(&way, 0.0, 0.0, 0.0);
+    refused(m, katachi_sweep(m, "s", &o, &way, 0), KATACHI_ERR_WAY, "a way of one point");
+    katachi_to3(&way, 0.0, 0.0, 1.0);
+    katachi_to3(&way, 0.0, 0.0, 0.5);
+    refused(m, katachi_sweep(m, "s", &o, &way, 0), KATACHI_ERR_WAY, "a way that turns back");
+    katachi_path_drop(&way);
+    katachi_to3(&way, 0.0, 0.0, 0.0);
+    katachi_to3(&way, 0.0, 0.0, 1.0);
+    katachi_to3(&way, 0.1, 0.0, 1.0);
+    katachi_to3(&way, 0.1, 0.0, 0.0);
+    refused(m, katachi_sweep(m, "s", &o, &way, 0), KATACHI_ERR_WAY, "a bend tighter than the outline is wide");
+    katachi_path_drop(&way);
+    katachi_to3(&way, 0.0, 0.0, 0.0);
+    katachi_to3(&way, 3.0, 0.0, 0.0);
+    katachi_to3(&way, 3.0, 3.0, 0.0);
+    katachi_to3(&way, 0.0, 3.0, 3.0);
+    katachi_sweep(m, "loop", &o, &way, 1);
+    sound(m, ms, 0, "a closed way through space that brings the outline back as it was: no error");
+    katachi_drop(m);
+    katachi_to3(&way, -1.0, 1.0, 5.0);
+    refused(m, katachi_sweep(m, "s", &o, &way, 1), KATACHI_ERR_WAY, "one that brings it back twisted");
+    katachi_path_drop(&way);
+    katachi_path_drop(&o);
+    return 0;
+}
+
+# Whether an outline is refused, as a plate. The outline is emptied.
+fn crossing(m: *KatachiMesh, o: *KatachiPath, code, what: cstring) {
+    refused(m, katachi_extrude(m, "p", o, 1.0), code, what);
+    return katachi_path_drop(o);
+}
+
+fn outlines(m: *KatachiMesh) {
+    test_group("outlines that are refused");
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "no points");
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 1.0, 0.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "two points");
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 1.0, 1.0);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_to(&o, 0.0, 1.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a bow tie");
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_to(&o, 2.0, 0.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a line");
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 2.0, 0.0);
+    katachi_to(&o, 2.0, 0.0);
+    katachi_to(&o, 0.0, 2.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "one point twice");
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 2.0, 0.0);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_to(&o, 1.0, 1.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a line that goes back over itself");
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 4.0, 0.0);
+    katachi_to(&o, 4.0, 4.0);
+    katachi_to(&o, 2.0, 0.0);
+    katachi_to(&o, 0.0, 4.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a corner that touches a line");
+    katachi_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 1.0, 0.0, 1.0, 1.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a hole across the edge");
+    katachi_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 3.0, 0.0, 1.0, 1.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a hole outside");
+    katachi_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a hole around the outline");
+    katachi_rectangle(&o, 0.0, 0.0, 9.0, 9.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 3.0, 3.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a hole in a hole");
+    katachi_hole(&o);
+    crossing(m, &o, KATACHI_ERR_OUTLINE, "a hole in nothing");
+    var zero: f64 = 0.0;
+    katachi_to(&o, zero / zero, 0.0);
+    crossing(m, &o, KATACHI_ERR_SIZE, "a point that is not a number");
+    katachi_curve(&o, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 5);
+    crossing(m, &o, KATACHI_ERR_COUNT, "a curve from nowhere");
+    katachi_circle(&o, 0.0, 0.0, 1.0, 2);
+    crossing(m, &o, KATACHI_ERR_COUNT, "a circle of two lines");
+    katachi_rectangle(&o, 0.0, 0.0, 1.0, 0.0);
+    crossing(m, &o, KATACHI_ERR_SIZE, "a rectangle without height");
+    return 0;
+}
+
+var seed = 88172645463325252;
+fn below(n): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return (seed >> 1) % n;
+}
+
+# Fills random outlines full of holes and compares the triangles' area with the outline's own. A star has its points at
+# random distances from its middle, so that it never crosses itself.
+fn star(o: *KatachiPath, x: f64, y: f64, least: f64, most: f64, n) {
+    var s: f64[1];
+    var c: f64[1];
+    for (var k = 0; k < n; k = k + 1) {
+        _katachi_circle(k, n, &s, &c);
+        var r: f64 = least + (most - least) * f64_from(below(1000)) / 1000.0;
+        katachi_to(o, x + r * c[0], y + r * s[0]);
+    }
+    return 0;
+}
+
+fn filling(m: *KatachiMesh) {
+    test_group("random outlines with holes");
+    var bad = 0;
+    var made = 0;
+    for (var round = 0; round < 300; round = round + 1) {
+        var o: KatachiPath;
+        var copy: KatachiPath;
+        var tri: KatachiBuf;
+        katachi_path_init(&o);
+        katachi_buf_init(&tri);
+        star(&o, 0.0, 0.0, 6.0, 10.0, 5 + below(40));
+        # Holes in the cells of a grid, some of them empty. The star's smallest inner width is above 4.
+        for (var cell = 0; cell < 9; cell = cell + 1) {
+            if (below(3) == 0) { continue; }
+            katachi_hole(&o);
+            star(&o, f64_from(cell % 3 - 1) * 1.2, f64_from(cell / 3 - 1) * 1.2, 0.1, 0.55, 3 + below(9));
+        }
+        # A star of five points may be cut off so far inside that a hole lies across it: those are refused.
+        if (_katachi_outline(m, &o, &copy) == 0) {
+            katachi_drop(m);
+        } else {
+            made = made + 1;
+            var want: f64 = 0.0;
+            for (var l = 0; l < _katachi_loop_count(&copy); l = l + 1) {
+                for (var i = _katachi_loop_first(&copy, l); i < _katachi_loop_first(&copy, l + 1); i = i + 1) {
+                    var a: *KatachiPoint = _katachi_point_at(&copy, i);
+                    var b: *KatachiPoint = _katachi_point_at(&copy, _katachi_after(&copy, l, i));
+                    want = want + (a.x * b.y - b.x * a.y);
+                }
+            }
+            var got: f64 = 0.0;
+            if (_katachi_fill(&copy, &tri) != KATACHI_ERR_NONE) { bad = bad + 1; }
+            var holes = _katachi_loop_count(&copy) - 1;
+            if (tri.len != 3 * (katachi_path_points(&copy) + 2 * holes - 2)) { bad = bad + 1; }
+            for (var i = 0; i < tri.len; i = i + 3) {
+                var a: *KatachiPoint = _katachi_point_at(&copy, load64(tri.ptr + i * 8));
+                var b: *KatachiPoint = _katachi_point_at(&copy, load64(tri.ptr + i * 8 + 8));
+                var c: *KatachiPoint = _katachi_point_at(&copy, load64(tri.ptr + i * 8 + 16));
+                var twice: f64 = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+                if (!(twice > 0.0)) { bad = bad + 1; }
+                got = got + twice;
+            }
+            if (close(got, want, 100) == 0) { bad = bad + 1; }
+        }
+        katachi_path_drop(&copy);
+        katachi_path_drop(&o);
+        katachi_buf_drop(&tri);
+    }
+    assert(made > 200, "most of them are outlines");
+    assert_eq(bad, 0, "all triangles look up and cover exactly the outline's area");
+
+    # Without better diagonals the smallest angle of a round lid is half that of the sharpest ear there is.
+    test_group("a round lid isn't cut into slivers");
+    katachi_cylinder(m, "disc", 1.0, 0.1, 64);
+    var normals: KatachiNormals;
+    katachi_normals(m, &normals);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * (corners.len - 2 * katachi_faces(m))));
+    _katachi_cut(m, normals.faces, cut);
+    var long: f64 = 0.0;
+    var f: *KatachiFace = _katachi_face_at(m, 64);
+    var from = 3 * _katachi_first_triangle(f, 64);
+    for (var i = from; i < from + 3 * 62; i = i + 3) {
+        for (var k = 0; k < 3; k = k + 1) { long = long + f64_sqrt(_katachi_apart(m, cut[i + k], cut[i + (k + 1) % 3])); }
+    }
+    # Its 64 sides are 2 sin(π/64) each. Diagonals from one corner would sum to 2 sin(kπ/64) for k = 2 to 62, 79.4 in all.
+    long = (long - 64.0 * 2.0 * ganita_f64_sin_cr(3.141592653589793 / 64.0)) / 2.0;
+    assert(long < 40.0, "its diagonals are less than half as long as in a fan");
+    fl_free(cut);
+    katachi_normals_drop(&normals);
+    return katachi_drop(m);
+}
+
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    var ms: Measure;
+    katachi_init(&m);
+    extrusions(&m, &ms);
+    lathes(&m, &ms);
+    sweeps(&m, &ms);
+    outlines(&m);
+    filling(&m);
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    var o: KatachiPath;
+    var way: KatachiPath;
+    while (steps < 400) {
+        katachi_init(&m);
+        katachi_path_init(&o);
+        katachi_path_init(&way);
+        fl_fail_after(steps);
+        katachi_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
+        katachi_hole(&o);
+        katachi_circle(&o, 0.0, 0.0, 0.3, 5);
+        katachi_to3(&way, 0.0, 0.0, 0.0);
+        katachi_to3(&way, 0.0, 0.0, 2.0);
+        katachi_to3(&way, 0.0, 3.0, 4.0);
+        var part = katachi_sweep(&m, "s", &o, &way, 0);
+        fl_fail_after(-1);
+        if (part == 0) { if (katachi_error(&m) != KATACHI_ERR_MEMORY || katachi_parts(&m) != 0) { clean = 0; } }
+        katachi_drop(&m);
+        katachi_path_drop(&o);
+        katachi_path_drop(&way);
+        if (fl_live_count() != 0) { clean = 0; }
+        if (part != 0) { break; }
+        steps = steps + 1;
+    }
+    assert(steps > 10 && steps < 400, "it was refused at some steps and then went through");
+    assert_eq(clean, 1, "each time with the error, nothing made and nothing left allocated");
+    assert_eq(fl_live_count(), 0, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

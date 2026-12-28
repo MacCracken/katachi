@@ -1,4 +1,4 @@
-# katachi.bcyr — how long shapes, normals and files take. `cyrius bench` runs it.
+# katachi.bcyr — how long shapes, normals, files, checks and tables take. `cyrius bench` runs it.
 
 include "src/lib.cyr"
 
@@ -30,6 +30,52 @@ fn run(name: cstring, what, segments, rings, rounds) {
     return 0;
 }
 
+# Times `rounds` runs of something with an outline: 0 a plate with 9 round holes, 1 a lathe of 65 rings, 2 a check of a
+# ball, 3 a table of four rings seen from many places.
+fn shape(name: cstring, what, rounds) {
+    var m: KatachiMesh;
+    var o: KatachiPath;
+    var r: KatachiReport;
+    var out: KatachiBuf;
+    katachi_init(&m);
+    katachi_path_init(&o);
+    katachi_buf_init(&out);
+    if (what == 0) {
+        katachi_rectangle(&o, 0.0, 0.0, 4.0, 4.0);
+        for (var i = 0; i < 9; i = i + 1) {
+            katachi_hole(&o);
+            katachi_circle(&o, f64_from(i % 3) - 1.0, f64_from(i / 3) - 1.0, 0.4, 32);
+        }
+    }
+    if (what == 1) {
+        katachi_to(&o, 0.0, 0.0);
+        katachi_curve(&o, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 65);
+    }
+    if (what == 2) { ball(&m, 32, 32); }
+    if (what == 3) {
+        for (var i = 0; i < 4; i = i + 1) {
+            katachi_move(&m, katachi_torus(&m, "ring", 1.0, 0.3, 8, 6), 0.0, 0.7 * f64_from(i), 0.0);
+        }
+        katachi_seen_from(&m, KATACHI_FRONT, 20.0, 5.0, 1.0, 6.0);
+    }
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        bench_start(b);
+        if (what == 0) { katachi_extrude(&m, "plate", &o, 0.1); }
+        if (what == 1) { katachi_lathe(&m, "egg", &o, 64); }
+        if (what == 2) { katachi_check(&m, &r); }
+        if (what == 3) { katachi_table(&m, "rings", &out, 0); }
+        bench_stop(b);
+        if (what < 2) { katachi_drop(&m); }
+        if (what == 2) { katachi_report_drop(&r); }
+    }
+    bench_report(b);
+    katachi_path_drop(&o);
+    katachi_buf_drop(&out);
+    katachi_drop(&m);
+    return 0;
+}
+
 fn main(): i64 {
     alloc_init();
     run("ball_1k_faces", 0, 32, 32, 200);
@@ -39,6 +85,10 @@ fn main(): i64 {
     run("ball_65k_normals", 1, 256, 256, 5);
     run("ball_65k_glb", 2, 256, 256, 5);
     run("disc_1k_corners_glb", 3, 1024, 0, 10);
+    shape("plate_9_holes", 0, 20);
+    shape("lathe_64_by_65", 1, 20);
+    shape("ball_1k_check", 2, 20);
+    shape("table_246_triangles", 3, 5);
     return 0;
 }
 
