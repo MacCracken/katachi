@@ -1,0 +1,45 @@
+# sincos.cyr — probe P1's control: sin and cos at 1,000,000 angles, from the standard library's plain functions and
+# from ganita's correctly rounded ones, as f64 and rounded to f32. Prints a checksum of each, to compare between
+# targets, and how many of the plain results differ from the correctly rounded ones.
+
+var sum: i64[4];
+
+fn add(k, v) {
+    sum[k] = (sum[k] ^ v) * 1099511628211;
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    for (var k = 0; k < 4; k = k + 1) { sum[k] = 1469598103934665603; }
+    var d64 = 0;
+    var d32 = 0;
+    for (var i = 1; i <= 1000000; i = i + 1) {
+        var t: f64 = f64_from(i) * 6.283185307179586 / 1000003.0;
+        var s: f64 = 0.0;
+        var c: f64 = 1.0;
+        s, c = ganita_f64_sincos_cr(t);
+        var ps: f64 = f64_sin(t);
+        var pc: f64 = f64_cos(t);
+        var a = load64(&s);
+        var b = load64(&c);
+        var pa = load64(&ps);
+        var pb = load64(&pc);
+        add(0, a); add(0, b);
+        add(1, pa); add(1, pb);
+        add(2, f32_from(s)); add(2, f32_from(c));
+        add(3, f32_from(ps)); add(3, f32_from(pc));
+        d64 = d64 + (a != pa) + (b != pb);
+        d32 = d32 + (f32_from(s) != f32_from(ps)) + (f32_from(c) != f32_from(pc));
+    }
+    print("exact f64 ", 10); fmt_hex(sum[0]); println("");
+    print("plain f64 ", 10); fmt_hex(sum[1]); println("");
+    print("exact f32 ", 10); fmt_hex(sum[2]); println("");
+    print("plain f32 ", 10); fmt_hex(sum[3]); println("");
+    print("plain differs from exact, f64: ", 31); fmt_int(d64); println("");
+    print("plain differs from exact, f32: ", 31); fmt_int(d32); println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

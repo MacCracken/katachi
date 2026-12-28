@@ -1,0 +1,46 @@
+# transcendental.cyr — probe P1's second control: checksums of 200,000 results each of the standard library's plain
+# exp, ln, atan and tan, and of ganita's correctly rounded ones, to compare between targets.
+
+fn mix(h, v) { return (h ^ v) * 1099511628211; }
+
+fn line(name: cstring, h, e) {
+    print(name, strlen(name));
+    print(" plain ", 7); fmt_hex(h);
+    print(" exact ", 7); fmt_hex(e);
+    println("");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    var h: i64[4];
+    var e: i64[4];
+    for (var k = 0; k < 4; k = k + 1) { h[k] = 1469598103934665603; e[k] = 1469598103934665603; }
+    for (var i = 1; i <= 200000; i = i + 1) {
+        var x: f64 = f64_from(i) / 20011.0;
+        var a: f64 = f64_exp(x);
+        var b: f64 = f64_ln(x);
+        var c: f64 = f64_atan(x);
+        var d: f64 = f64_tan(x);
+        h[0] = mix(h[0], load64(&a));
+        h[1] = mix(h[1], load64(&b));
+        h[2] = mix(h[2], load64(&c));
+        h[3] = mix(h[3], load64(&d));
+        a = ganita_f64_exp_cr(x);
+        b = ganita_f64_ln_cr(x);
+        c = ganita_f64_atan_cr(x);
+        d = ganita_f64_tan_cr(x);
+        e[0] = mix(e[0], load64(&a));
+        e[1] = mix(e[1], load64(&b));
+        e[2] = mix(e[2], load64(&c));
+        e[3] = mix(e[3], load64(&d));
+    }
+    line("exp ", h[0], e[0]);
+    line("ln  ", h[1], e[1]);
+    line("atan", h[2], e[2]);
+    line("tan ", h[3], e[3]);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

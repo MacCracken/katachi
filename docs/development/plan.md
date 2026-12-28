@@ -1,0 +1,251 @@
+# katachi: 3D modeler plan
+
+> **ACCEPTED, 2026-12-27**: the maintainer chose the name (D1) and took D2 to D11 as proposed. **M0 is done**: the repository exists, the
+> decisions are [ADRs](../adr/README.md), and the four [probes](#probes) are answered. No library code yet; M1 is next.
+
+**In one sentence:** a Cyrius library for writing 3D models as programs, with tools that check them, show them and export them as glTF.
+
+It fills the "3D Modeler / CAD" entry of the AGNOS application roadmap (priority 4). The idea of models as code, with named
+parameters and automatic checks, comes from [bloodshot](https://github.com/anomalyco/bloodshot). None of its code is used.
+
+---
+
+## 1. What it is
+
+### 1.1 How a model is made
+
+A model is a small Cyrius program. The finished program is the model's own command-line tool:
+
+```sh
+./cup params --json                  # the parameters, with ranges and defaults
+./cup check --set wall=0.4           # holes, flipped faces, thin parts, triangle count
+./cup build cup.glb --set wall=0.4   # write the model
+katachi-view cup.glb cup.png         # a picture of it
+```
+
+A sketch of the source. The names are not final:
+
+```cyrius
+fn cup(m, p) {
+    var profile = katachi_path_new();
+    katachi_path_line_to(profile, 0.0, 0.0);
+    katachi_path_line_to(profile, 3.0, 0.0);
+    katachi_path_line_to(profile, 3.4, katachi_param(p, "height"));
+    return katachi_lathe(m, profile, 48, KATACHI_MAT_CLAY);
+}
+```
+
+This suits people who like code, and coding agents: text can be compared, reviewed, repeated and changed by one number.
+
+### 1.2 The loop is fast enough
+
+Measured on 2026-12-27 with a throwaway program on hisab 3.6.0 and cyrius 6.7.24 (Ryzen 7 5800H, one core). The model was a box
+with a round hole, blended with a sphere:
+
+| Step | Time |
+|---|---|
+| Compile after an edit, hisab's whole 4.4 MB bundle included | 0.9 s |
+| Evaluate the shape at 64³ points | 0.09 s |
+| Evaluate the shape at 128³ points | 0.65 s |
+
+Only 2.4 % of the 128³ points were near the surface, so a mesher that skips empty space has far less to do. Changing a parameter
+with `--set` needs no compile at all.
+
+### 1.3 Who owns what
+
+Bloodshot does everything in one repository. AGNOS already has owners for most of it, so the modeler takes only the first row:
+
+| Area | Owner |
+|---|---|
+| **Shapes, mesh editing, UVs, model checks, glTF export** | **the modeler** |
+| Vectors, curves, distance functions, triangulation | hisab |
+| Real-time rendering, materials, glTF loading. Path tracing, if it is ever wanted | soorat |
+| Physics, cloth, fluids | impetus, pravash |
+| Images and textures | ranga, rasa |
+| Video editing | tazama |
+| Sound | dhvani, naad |
+| Placing models in a game | salai, kiran |
+
+---
+
+## 2. Decisions
+
+| # | Question | Proposed | Not chosen |
+|---|---|---|---|
+| **D1** | Name | **katachi** (形, Japanese: shape, form). No repository of ours has it. Small projects elsewhere do: a font browser in the AUR, a Python package, an npm package | akriti (Sanskrit: shape), also an active Python library on the shape of data; zokei (造形, Japanese: shaped form); shilpa (शिल्प, Sanskrit: craft). murti is reserved for the ML idea |
+| **D2** | **First consumer** | **cyrius-mine-cart**: a real game, whose cart and props are drawn by hand-written code today (§3) | kiran: its scenes can't name a model yet (§5, K1). cyrius-block-game: not started |
+| **D3** | Form of a model | A Cyrius program that includes the library and gets its commands from it | A model language of our own: a second language to learn, document and debug |
+| **D4** | Main representation | **Polygons with exact vertices.** Solids from distance functions come later, as a second way in (M6) | Solids first: easier to combine, but their meshes are dense and have no UVs, which is wrong for games |
+| **D5** | Interchange format | **glTF 2.0 binary (`.glb`)** only | OBJ, STL, FBX: no AGNOS program needs them. They can be added when one does |
+| **D6** | Pictures | A separate program, `katachi-view`, on soorat | In every model: a GPU program needs gcc, mabda's launcher and wgpu-native to build, and a model should need none of them |
+| **D7** | Window | None until M7. `katachi-view` writes a PNG | A window first: soorat draws to a Wayland surface, dhancha refuses Wayland (§7, M7) |
+| **D8** | Accuracy | f64 inside, rounded once to f32 on export. The same program and parameters give **the same bytes on every target** | Best effort: then no test could compare whole files |
+| **D9** | Where new geometry code lives | In the modeler. It moves to hisab when a second project needs it | hisab from the start: its bundle is 4.4 MB, and every program that uses it compiles all of it |
+| **D10** | License | GPL-3.0-only for the library and the tools. A windowed editor would be AGPL-3.0-only, as the first-party standards say | — |
+| **D11** | Toolchain | cyrius 6.7.24, as hisab, soorat and muharrir | 6.8.0, which so far only mabda needs |
+
+---
+
+## 3. Start gate
+
+The planning ledger does not allow a repository for an idea without a consumer. So this must hold first:
+
+| # | Condition | Today |
+|---|---|---|
+| G1 | The maintainer accepts §2 | done, 2026-12-27 |
+| G2 | **One consumer agrees to use one real model** (D2) | done, 2026-12-27: cyrius-mine-cart |
+| G3 | hisab and soorat are released in Cyrius | done: 3.6.0 and 2.1.0 |
+
+**Why mine-cart needs something extra.** It draws through the AGNOS kernel's triangle operation, with integer vertices, one
+texture and no lighting. It can't read a `.glb`. So M3 adds a second output: a Cyrius source file with the vertices as integer
+tables. Any game without a glTF loader could use that.
+
+The gate is open. The kiran port keeps priority.
+
+---
+
+## 4. What exists and what is missing
+
+Checked in the sources on 2026-12-27.
+
+| Need | There | Missing |
+|---|---|---|
+| Curves | hisab: Bezier, Catmull-Rom, B-spline, NURBS | — |
+| Filling a flat outline | hisab `triangulate_polygon`: exact decisions, one simple outline | outlines with holes |
+| Mesh structure | hisab `halfedge_from_triangles`, neighbours, boundary test | triangles only, and it can't be edited |
+| Basic shapes | soorat: cube, sphere, plane, cylinder | cone, torus, rounded box |
+| Solids | hisab: sphere, box and capsule distances; union, intersection, subtraction, smooth union | more shapes; turning a solid into a mesh |
+| Repeatable math | the standard library's `ganita_f64_sin_cr` and the rest of that tier: correctly rounded, so equal on every target | — |
+| Undo, redo, save points | muharrir 0.24.1 | — |
+| glTF reading | soorat 2.1.0, strict | writing |
+| Pictures | soorat: PBR, shadows, environment light, PNG from a render target | a program that sets up a scene around one model |
+
+---
+
+## 5. Requests to other projects
+
+| # | Where | Request | Needed by |
+|---|---|---|---|
+| L1 | soorat | **Material values of a glTF.** `SrModel` gives each mesh its material's index, not its color, metalness and roughness. Until then `katachi-view` reads them from the file itself | M2 |
+| L2 | soorat | **Node transforms.** The mesh loader ignores them; only skeletons use them. Until then the exporter applies every transform to the vertices | M1, worked around |
+| L3 | soorat, mabda | **The GPU route on AMD.** mabda reports that its wgpu route on AMD cards is deprecated, and soorat 2.1.0 uses it. Software Vulkan needs wgpu too. Ask what replaces it before `katachi-view` is built on it | M2 |
+| K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. After kiran 2.0.0 | kiran as a consumer |
+
+Nothing has been filed. Each row is checked against the target's issues and CHANGELOG first.
+
+---
+
+## 6. Design
+
+### 6.1 Parts
+
+| Part | Contents | Needs |
+|---|---|---|
+| `dist/katachi.cyr` | meshes, shapes, editing, UVs, checks, parameters, glTF writer, the commands of a model | hisab, standard library |
+| `dist/katachi-solid.cyr` | solids and their mesher (M6) | the above |
+| `katachi` | the tool: `new` (a starter model), `check` for any `.glb` | the above, soorat's glTF bundle |
+| `katachi-view` | `.glb` to PNG | soorat's GPU bundles, mabda |
+
+### 6.2 The mesh
+
+- Faces with any number of corners, because bevels and subdivision work badly on triangles. Triangles are made on export.
+- Vertices and faces live in arrays and are named by index. The order depends only on the calls made, never on a hash.
+- Each corner has its own normal, UV and color, so a hard edge or a UV seam needs no doubled vertices while editing.
+- Edges can be marked sharp. Normals are computed at the end, weighted by angle.
+- An operation that would leave a broken mesh returns an error and changes nothing.
+
+### 6.3 Checks
+
+`check` prints text, or JSON with `--json`, and exits with an error if there are problems. Each has a fixed name, the part, and a position:
+
+| Name | Meaning |
+|---|---|
+| `open_edge` | a hole, in a part declared closed |
+| `flipped_face` | neighbours that disagree about which side is out |
+| `shared_edge` | more than two faces on one edge |
+| `flat_face` | a face without area |
+| `self_overlap` | parts of the surface pass through each other |
+| `thin_part` | thinner than the limit the model sets |
+| `no_uv` / `uv_overlap` | texture coordinates missing, or used twice |
+| `too_many_triangles` | over the budget the model sets |
+| `bad_number` | infinite or not a number |
+
+---
+
+## 7. Milestones
+
+Each ends with the tests of §8, `cyrius audit`, benchmarks and the CHANGELOG. **M1 to M3 are the first useful release (0.1.0).**
+
+| | Work | Done when |
+|---|---|---|
+| **M0** ✅ | Repository from `cyrius init`, the decisions as ADRs, the probes below | done, 2026-12-27 |
+| **M1 First model** | the mesh, basic shapes, transforms, materials (color, metalness, roughness), normals, parameters, glTF writer, `build` and `params` | soorat loads the file, and it passes Khronos's glTF validator |
+| **M2 Seeing it** | `katachi-view`: automatic framing, floor, three lights, several angles on one sheet, wireframe, normals | one command turns a `.glb` into a picture that shows a mistake |
+| **M3 Real shapes** | outlines with holes; extrude, lathe, sweep and loft; mirror and repeat; simple UVs; all checks except `self_overlap` and `thin_part`; integer tables, sorted for one view | mine-cart runs with its cart from a model of at most 45 triangles, and `mine-cart --check` passes |
+| **M4 Editing** | inset, bevel, extrude a face, cut, bridge, Catmull-Clark subdivision with sharp edges | a hard-surface prop with rounded edges and clean checks |
+| **M5 For games** | UV unwrapping and packing, baked vertex shading, levels of detail, the last two checks | one model with three levels of detail, its UVs without overlap |
+| **M6 Solids** | more distance shapes, a mesher that skips empty space and keeps sharp edges, reduction to a triangle budget | the bracket of §1.2 as a closed mesh within its budget |
+| **M7 Window** | turn the model with the mouse, sliders for its parameters, reload on save | decided then, see below |
+
+**The window (M7).** soorat needs a Wayland surface and dhancha speaks AGNOS's own protocol. The likely way out is to render without a
+window, read the pixels back and draw them into a dhancha `CANVAS`. Whether that is fast enough is a probe for then. It should be
+solved once, together with salai's viewport.
+
+**Text to 3D** needs no milestone. A language model writes the program, `check` finds the mistakes, and `katachi-view` shows the
+result. A tool for agents (through bote) can wrap these commands after M3.
+
+### Probes
+
+Run on 2026-12-27 with cyrius 6.7.24. The programs are in `scripts/probes/`. The sample is a cup turned from a profile in 48 segments: 672
+triangles, closed, no face the wrong way, its volume right to 4 parts in 100 million.
+
+| # | Question | Answer |
+|---|---|---|
+| P1 | Does a lathe with 48 segments give the same bytes on x86_64, aarch64 (qemu) and Windows (wine)? | **Yes.** One SHA-256 for all three files. It holds only with the correctly rounded functions: plain `exp`, `ln` and `atan` differ on aarch64 ([note 001](../architecture/001-plain-math-differs-between-targets.md)) |
+| P2 | How long is the loop from saving a file to seeing the picture? Target: under 3 s | **1.3 to 1.5 s** with hisab's whole bundle compiled in, 1.1 to 1.3 s of it compiling. 0.4 to 0.5 s without hisab |
+| P3 | Which vertex limits and number formats do mine-cart's integer tables need? | **43 to 47 triangles**, positions in 1/256 of a render unit, UVs in 16.16, sorted from back to front ([note 002](../architecture/002-what-mine-cart-can-draw.md)) |
+| P4 | Can `katachi-view` run without a GPU, on a software Vulkan driver, so that CI can use it? | **Yes**, on Mesa's llvmpipe 26.3.3, 0.4 s for a 960 × 720 picture. It differs from the GPU's in 5.5 % of the pixels, by one level of 255 at most. Each device gives the same file every time. Tried here with the Arch package, not yet in CI |
+
+---|---|
+| P1 | Does a lathe with 48 segments give the same bytes on x86_64, aarch64 (qemu) and Windows (wine)? |
+| P2 | How long is the loop from saving a file to seeing the picture, `katachi-view`'s start included? Target: under 3 s |
+| P3 | Which vertex limits and number formats do mine-cart's integer tables need? |
+| P4 | Can `katachi-view` run without a GPU, on a software Vulkan driver, so that CI can use it? |
+
+---
+
+## 8. Testing
+
+- **Exact answers.** The volume, area, and vertex and face counts of shapes with known formulas. For a closed mesh without holes through it, vertices − edges + faces = 2.
+- **Independent reader.** Every exported file is loaded by soorat's strict loader and compared with the mesh it came from.
+- **Same bytes.** One digest per sample model, equal on three targets.
+- **Checks that fail.** For each name in §6.3 a model with that mistake, and one just inside the limit.
+- **Hostile input.** `katachi check` reads files from strangers: a memory cap, a size limit and a fuzz target.
+- **Pictures.** Drawn on Mesa's software driver and compared with approved ones. A driver update may change them, so the version is pinned.
+
+---
+
+## 9. Not planned
+
+- Animation, simulation, sculpting with a brush, painting textures, rendering films.
+- CAD exchange (STEP) and exact curved surfaces. That is a different kind of program.
+- Topology optimization, which the roadmap entry mentions. It needs a stress solver on top of the modeler.
+- Reading other formats for editing. A `.glb` can be checked and viewed, not turned back into a program.
+
+---
+
+## 10. Risks
+
+| Risk | Handling |
+|---|---|
+| No consumer, and the project becomes a hobby of its own | the gate in §3; M3 ends in a running game, not in a demo |
+| It takes time from the kiran port | the port has priority; nothing here blocks it |
+| Bevel and `self_overlap` are known to be hard, with many special cases | M4 starts with edges where two or three faces meet and refuses the rest with an error |
+| Writing coordinates blind is tedious for people | M2 comes second, before the shapes grow; M7 adds sliders |
+| The preview needs more tooling than the models | D6 keeps it apart: a model can be built and checked without it |
+
+---
+
+## 11. Methods
+
+The sources to cite in the code are in [sources](../sources.md).

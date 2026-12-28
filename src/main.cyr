@@ -1,0 +1,3 @@
+# katachi — library module. Re-exported via dist/katachi.cyr (cyrius distlib).
+# Add domain modules below or in sibling files; programs/smoke.cyr proves
+# the include chain compiles end-to-end.

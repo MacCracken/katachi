@@ -1,0 +1,31 @@
+# Architecture Decision Records
+
+Decisions about katachi — what we chose, the context, and the consequences we accept. Use these when a future reader would reasonably ask *"why did we do it this way?"*
+
+## Conventions
+
+- **Filename**: `NNNN-kebab-case-title.md`, zero-padded to four digits. Never renumber.
+- **One decision per ADR.** If a decision supersedes a prior one, add a new ADR and set the old one's status to `Superseded by NNNN`.
+- **Status lifecycle**: `Proposed` → `Accepted` → (optionally) `Superseded` or `Deprecated`.
+- Use [`template.md`](template.md) as the starting point.
+
+## ADR vs. architecture note vs. guide
+
+| Kind | Lives in | Answers |
+|---|---|---|
+| ADR | `docs/adr/` | *Why did we choose X over Y?* |
+| Architecture note | `docs/architecture/` | *What non-obvious constraint is true about the code?* |
+| Guide | `docs/guides/` | *How do I do X?* |
+
+## Index
+
+| # | Decision | Plan |
+|---|---|---|
+| [0001](0001-models-are-programs.md) | A model is a Cyrius program, with named parameters | D3 |
+| [0002](0002-polygons-first.md) | Polygons with exact corners first, solids second | D4 |
+| [0003](0003-glb-and-integer-tables.md) | glTF binary is the format, with integer tables for games without a loader | D5 |
+| [0004](0004-pictures-in-their-own-program.md) | Pictures come from `katachi-view`, and there is no window yet | D6, D7 |
+| [0005](0005-same-bytes-on-every-target.md) | The same model gives the same bytes on every target | D8 |
+| [0006](0006-new-geometry-starts-here.md) | New geometry code starts here, and moves to hisab when a second project needs it | D9 |
+| [0007](0007-mine-cart-first.md) | cyrius-mine-cart is the first user | D2 |
+| [0008](0008-name-license-toolchain.md) | Name, license and toolchain | D1, D10, D11 |

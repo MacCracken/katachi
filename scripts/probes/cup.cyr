@@ -1,0 +1,206 @@
+# cup.cyr — M0's sample model: a cup turned from a profile in 48 segments, written as a glTF 2.0 binary file.
+# Probe P1 compares its bytes across targets, P2 times it, P4 draws it. It is no part of the library.
+#
+# Positions and normals are computed in f64 and rounded once to f32. sin and cos come from ganita's correctly rounded
+# tier, which gives the same bits on every target.
+#
+# Usage: cup OUT.glb
+
+const SEG = 48;
+const NP = 9;
+
+var pr: f64[9];            # the profile's radii, metres
+var py: f64[9];            # its heights
+var buf_pos = 0;
+var buf_nrm = 0;
+var buf_uv = 0;
+var buf_idx = 0;
+var nv = 0;
+var ni = 0;
+
+fn point(k, r: f64, y: f64) {
+    pr[k] = r;
+    py[k] = y;
+    return 0;
+}
+
+# The cup, from the middle of the foot, out, up, over the rim and down the inside.
+fn profile() {
+    point(0, 0.0, 0.0);
+    point(1, 0.030, 0.0);
+    point(2, 0.034, 0.004);
+    point(3, 0.038, 0.050);
+    point(4, 0.040, 0.090);
+    point(5, 0.037, 0.090);
+    point(6, 0.035, 0.050);
+    point(7, 0.031, 0.008);
+    point(8, 0.0, 0.006);
+    return 0;
+}
+
+fn put(b, i, x: f64) {
+    store32(b + i * 4, f32_from(x));
+    return 0;
+}
+
+# One vertex: the profile point k turned to column c, with the normal (nr, ny) of its strip.
+fn vertex(k, c, nr: f64, ny: f64, v: f64) {
+    var t: f64 = 2.0 * 3.141592653589793 * f64_from(c % SEG) / f64_from(SEG);
+    var s: f64 = 0.0;
+    var o: f64 = 1.0;
+    s, o = ganita_f64_sincos_cr(t);
+    var r: f64 = pr[k];
+    put(buf_pos, nv * 3, r * o);
+    put(buf_pos, nv * 3 + 1, py[k]);
+    put(buf_pos, nv * 3 + 2, r * s);
+    put(buf_nrm, nv * 3, nr * o);
+    put(buf_nrm, nv * 3 + 1, ny);
+    put(buf_nrm, nv * 3 + 2, nr * s);
+    put(buf_uv, nv * 2, f64_from(c) / f64_from(SEG));
+    put(buf_uv, nv * 2 + 1, v);
+    nv = nv + 1;
+    return 0;
+}
+
+fn tri(a, b, c) {
+    store32(buf_idx + ni * 4, a);
+    store32(buf_idx + ni * 4 + 4, b);
+    store32(buf_idx + ni * 4 + 8, c);
+    ni = ni + 3;
+    return 0;
+}
+
+# The strip between profile points k and k + 1: two rings of SEG + 1 vertices, the seam doubled for the UVs. A side on
+# the axis gives one triangle per segment, not two.
+fn strip(k) {
+    var dr: f64 = pr[k + 1] - pr[k];
+    var dy: f64 = py[k + 1] - py[k];
+    var len: f64 = f64_sqrt(dr * dr + dy * dy);
+    var nr: f64 = dy / len;
+    var ny: f64 = -dr / len;
+    var base = nv;
+    for (var c = 0; c <= SEG; c = c + 1) {
+        vertex(k, c, nr, ny, f64_from(k) / f64_from(NP - 1));
+        vertex(k + 1, c, nr, ny, f64_from(k + 1) / f64_from(NP - 1));
+    }
+    for (var c = 0; c < SEG; c = c + 1) {
+        var a = base + c * 2;
+        if (pr[k + 1] != 0.0) { tri(a, a + 1, a + 3); }
+        if (pr[k] != 0.0) {
+            if (pr[k + 1] != 0.0) { tri(a, a + 3, a + 2); } else { tri(a, a + 1, a + 2); }
+        }
+    }
+    return 0;
+}
+
+var js = 0;
+var jn = 0;
+
+fn j(s: cstring) {
+    var n = strlen(s);
+    memcpy(js + jn, s, n);
+    jn = jn + n;
+    return 0;
+}
+
+fn ji(n) {
+    var t: u8[32];
+    fmt_int_buf(n, &t);
+    return j(&t);
+}
+
+fn jf(bits) {
+    var t: u8[64];
+    var n = fmt_f32_serde_buf(bits, &t);
+    memcpy(js + jn, &t, n);
+    jn = jn + n;
+    return 0;
+}
+
+# The smallest (sign 0) or largest (sign 1) x, y and z of the positions, as a JSON array.
+fn bound(hi) {
+    j("[");
+    for (var a = 0; a < 3; a = a + 1) {
+        var best: f64 = f32_to(load32(buf_pos + a * 4));
+        for (var i = 1; i < nv; i = i + 1) {
+            var x: f64 = f32_to(load32(buf_pos + (i * 3 + a) * 4));
+            if (hi == 1) { if (x > best) { best = x; } } else { if (x < best) { best = x; } }
+        }
+        if (a > 0) { j(","); }
+        jf(f32_from(best));
+    }
+    return j("]");
+}
+
+fn view(off, len, target) {
+    j("{\"buffer\":0,\"byteOffset\":"); ji(off);
+    j(",\"byteLength\":"); ji(len);
+    j(",\"target\":"); ji(target);
+    return j("}");
+}
+
+fn write_glb(path) {
+    var np = nv * 12;
+    var nu = nv * 8;
+    var nx = ni * 4;
+    var total = np + np + nu + nx;
+    js = alloc(8192);
+    j("{\"asset\":{\"version\":\"2.0\",\"generator\":\"katachi probe\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],");
+    j("\"nodes\":[{\"mesh\":0,\"name\":\"cup\"}],\"meshes\":[{\"primitives\":[{");
+    j("\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,\"material\":0}]}],");
+    j("\"materials\":[{\"name\":\"clay\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.6,0.27,0.16,1],");
+    j("\"metallicFactor\":0,\"roughnessFactor\":0.55}}],\"buffers\":[{\"byteLength\":");
+    ji(total);
+    j("}],\"bufferViews\":[");
+    view(0, np, 34962); j(",");
+    view(np, np, 34962); j(",");
+    view(np + np, nu, 34962); j(",");
+    view(np + np + nu, nx, 34963);
+    j("],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"type\":\"VEC3\",\"count\":"); ji(nv);
+    j(",\"min\":"); bound(0); j(",\"max\":"); bound(1);
+    j("},{\"bufferView\":1,\"componentType\":5126,\"type\":\"VEC3\",\"count\":"); ji(nv);
+    j("},{\"bufferView\":2,\"componentType\":5126,\"type\":\"VEC2\",\"count\":"); ji(nv);
+    j("},{\"bufferView\":3,\"componentType\":5125,\"type\":\"SCALAR\",\"count\":"); ji(ni);
+    j("}]}");
+    while (jn % 4 != 0) { j(" "); }
+    var size = 12 + 8 + jn + 8 + total;
+    var out = alloc(size);
+    store32(out, 0x46546C67);
+    store32(out + 4, 2);
+    store32(out + 8, size);
+    store32(out + 12, jn);
+    store32(out + 16, 0x4E4F534A);
+    memcpy(out + 20, js, jn);
+    var b = out + 20 + jn;
+    store32(b, total);
+    store32(b + 4, 0x004E4942);
+    memcpy(b + 8, buf_pos, np);
+    memcpy(b + 8 + np, buf_nrm, np);
+    memcpy(b + 8 + np + np, buf_uv, nu);
+    memcpy(b + 8 + np + np + nu, buf_idx, nx);
+    return file_write_all(path, out, size) == size;
+}
+
+fn main() {
+    alloc_init();
+    args_init();
+    if (argc() != 2) {
+        println("usage: cup OUT.glb");
+        return 2;
+    }
+    var room = (NP - 1) * 2 * (SEG + 1);
+    buf_pos = alloc(room * 12);
+    buf_nrm = alloc(room * 12);
+    buf_uv = alloc(room * 8);
+    buf_idx = alloc((NP - 1) * SEG * 2 * 12);
+    profile();
+    for (var k = 0; k < NP - 1; k = k + 1) { strip(k); }
+    if (write_glb(argv(1)) == 0) {
+        println("cup: can't write the file");
+        return 1;
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
