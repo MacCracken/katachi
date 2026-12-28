@@ -7,13 +7,13 @@
 
 ## Version
 
-`VERSION` says **0.1.0**. It is complete and not tagged yet.
+**0.1.0**, released on 2026-12-27.
 
 ## Where it stands
 
 - **M0 to M3 are done**: basic shapes and solids from outlines, with materials, parameters and places in a texture, become a glTF file or a table of
   integers. `check` names mistakes, and `katachi-view` shows them in a picture of any `.glb`.
-- **Next: tag 0.1.0**, then M4, editing.
+- **Next: 0.2.0, editing** ([roadmap](roadmap.md)).
 - Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
 ## Toolchain
@@ -32,7 +32,8 @@
 - 2 fuzzers under poisoned memory: 1,500 random models a run, every file read back by soorat and compared with what `check` says, and 6,000 damaged
   files for `katachi-view`'s reader
 - 3 broken models that `check` must name and pictures must show, and 7 approved pictures, on a GPU or on Mesa's software driver
-- `bash scripts/gates.sh` runs all of it in about a minute and a half
+- `bash scripts/gates.sh` runs all of it in about a minute and a half. It passes on GitHub too, where a part that
+  was skipped would only show in the log
 
 ## Speed
 

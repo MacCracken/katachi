@@ -4,7 +4,8 @@
 > decisions are [ADRs](../adr/README.md), and the four [probes](#probes) are answered. **M1 is
 > done** too: a model of basic shapes is written as a glTF file that soorat loads and Khronos's validator accepts. **M2 is done**
 > as well: `katachi-view` turns any `.glb` into a sheet of pictures that shows its mistakes. **M3 is done**: outlines become solids, `check` names what is wrong, and cyrius-mine-cart
-> runs with its cart from [examples/cart.cyr](../../examples/cart.cyr). Release 0.1.0 is next, then M4.
+> runs with its cart from [examples/cart.cyr](../../examples/cart.cyr). It is released as
+> 0.1.0. The [roadmap](roadmap.md) has the order of work from here to 1.0.0.
 
 **In one sentence:** a Cyrius library for writing 3D models as programs, with tools that check them, show them and export them as glTF.
 
@@ -69,7 +70,7 @@ Bloodshot does everything in one repository. AGNOS already has owners for most o
 | Vectors, curves, distance functions, triangulation | hisab |
 | Real-time rendering, materials, glTF loading. Path tracing, if it is ever wanted | soorat |
 | Physics, cloth, fluids | impetus, pravash |
-| Images and textures | ranga, rasa. Getting textures ready for a game: nobody yet (§1.5) |
+| Images and textures | ranga, rasa. Getting textures ready for a game: a library of its own (§1.5) |
 | Video editing | tazama |
 | Sound | dhvani, naad |
 | Placing models in a game | salai, kiran |
@@ -100,36 +101,13 @@ Open, and decided before the frontend begins:
 | How does soorat's picture reach a window? | §7, M7 |
 | Its name, and when it starts | The kiran port keeps priority |
 
-### 1.5 Textures: most parts exist, the pipeline doesn't
+### 1.5 Textures: a library of their own
 
-Noted on 2026-12-27, after a look through the sources of all repositories. A texture pipeline takes a painted or computed image to what a game loads:
-the right size, smaller copies for the distance (mipmaps), compressed for the GPU, in one file.
+AGNOS has most parts of a texture pipeline and nothing that joins them. On 2026-12-27 the maintainer decided that it gets a repository of its own; the
+[plan for it](texture-library-plan.md) is written and waits for a name.
 
-| Step | There today |
-|---|---|
-| Read PNG, JPEG, BMP, GIF | chitra |
-| Colors, resizing, filters | ranga 2.5.0 |
-| Noise, for computed textures | hisab |
-| Compress to BC1, BC3, BC4, BC5 and BC7 on the CPU, without a graphics card | mabda, since 4.5.0. Only in its whole bundle of 2.7 MB |
-| Load KTX2 and DDS files | mabda |
-| Write PNG and JPEG | selah |
-| Mipmaps on the CPU | soorat, for the faces of an environment cube only |
-| **Write KTX2 or DDS** | nothing; mabda's tests build some by hand |
-| **Normal maps from heights, several maps packed into one, atlases** | nothing found |
-| **One tool that runs the steps, by kind of texture** | nothing. kiran's `PreprocessPipeline` has steps to compress and to make mipmaps, but they only write a log line, and the port keeps it that way |
-| **Drawing with the maps** | soorat takes a color map, and a normal map for skinned meshes only. No maps for roughness, occlusion or glow |
-
-**Proposed home: a small library and tool of its own**, used by kiran, salai and the frontend of §1.4, and by any game's build. It joins what is there and adds
-what is missing.
-
-- Not kiran: a game should load finished files, and the frontend and games without kiran need the same tool.
-- Not katachi: it makes shapes. Its part is small: a material that names its images, and the images in the `.glb`. Today it writes neither. That fits
-  M5, beside UV unwrapping and baked shading.
-- Not ranga: it works on pixels and knows nothing of GPU formats or files. The missing pixel steps, such as normal maps from heights, do belong there.
-
-glTF itself takes only PNG and JPEG, so a compressed texture either stands beside the `.glb` or needs an extension that soorat doesn't read.
-
-To decide: whether it gets a repository, its name, and its first user. AGNOS starts none without one ([§3](#3-start-gate)).
+katachi's part is small: a material that names its images, and the images in the `.glb`. Today it writes neither. That is phase 5.3 of the
+[roadmap](roadmap.md), and the library's first use.
 
 ---
 
@@ -195,7 +173,7 @@ Checked in the sources on 2026-12-27.
 | L2 | soorat | **Node transforms.** The mesh loader ignores them; only skeletons use them. Until then the exporter applies every transform to the vertices | M1, worked around |
 | L3 | soorat, mabda | **The GPU route on AMD.** mabda reports that its wgpu route on AMD cards is deprecated, and soorat 2.1.0 uses it. Software Vulkan needs wgpu too. **Answered in M2** from their roadmaps: nothing yet. soorat moves when mabda compiles shaders for its own backends, planned for mabda 5; the old route works until then ([ADR 0010](../adr/0010-a-picture-shows-mistakes-first.md)) | M2, when soorat moves |
 | L4 | soorat | **The mirror table together with glTF.** `sr_create_brdf_lut_texture` is only in the `gpu-optics` bundle, which can't be combined with `gpu-gltf`. Until then `katachi-view` makes its own by an approximation | M2, worked around |
-| L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing (§1.5) | textured models in the frontend |
+| L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing | images on models, 0.3.0 |
 | K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. After kiran 2.0.0 | kiran as a consumer |
 
 Nothing has been filed. Each row is checked against the target's issues and CHANGELOG first.
@@ -210,7 +188,7 @@ Nothing has been filed. Each row is checked against the target's issues and CHAN
 |---|---|---|
 | `dist/katachi.cyr` | meshes, shapes, editing, UVs, checks, parameters, glTF writer, the commands of a model | hisab, standard library |
 | `dist/katachi-solid.cyr` | solids and their mesher (M6) | the above |
-| `katachi` | the tool: `new` (a starter model), `check` for any `.glb`. In no milestone yet; a model checks itself since M3 | the above, soorat's glTF bundle |
+| `katachi` | the tool: `new` (a starter model), `check` for any `.glb`. With 0.5.0; a model checks itself since M3 | the above, soorat's glTF bundle |
 | `katachi-view` | `.glb` to PNG | soorat's GPU bundles, mabda |
 
 ### 6.2 The mesh

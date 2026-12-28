@@ -2,7 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.0] - Unreleased
+## [Unreleased]
+
+### Changed
+- The [roadmap](docs/development/roadmap.md) has work phases for every release up to 1.0.0.
+
+## [0.1.0] - 2026-12-27
 
 ### Added
 - **mesh** — named parts of vertices and faces with any number of corners, made by hand or from shapes. The first error stays in the mesh, and

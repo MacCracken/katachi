@@ -173,4 +173,5 @@ is right, and the command says so. [examples/cart.cyr](../../examples/cart.cyr) 
 
 ## From another project
 
-A project lists hisab 3.6.0 and katachi in its `cyrius.cyml` and includes `dist/katachi.cyr`, once 0.1.0 is tagged.
+A project lists hisab 3.6.0 and katachi 0.1.0 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
+the written file, as cyrius-mine-cart does.

@@ -1,38 +1,99 @@
 # katachi — Roadmap
 
-> The order of work. The [plan](plan.md) has the reasons, the design and the measurements; [`state.md`](state.md) says where it stands.
+> The order of work up to 1.0.0. Each phase is one step: it ends with its tests, documents and a CHANGELOG entry, and the gate passes. The
+> [plan](plan.md) has the reasons and the design; [`state.md`](state.md) says where it stands.
 
-## Milestones
+**The goal**: the library under an eventual frontend for 3D modeling and rendering, in the manner of Blender or bloodshot
+([plan](plan.md#14-where-it-leads-a-frontend)). The kiran port keeps priority over all of this.
 
-- [x] **M0 Preparation** — repository, decisions, probes (2026-12-27)
-- [x] **M1 First model** — the mesh, basic shapes, transforms, materials, normals, parameters, glTF writer, `build` and `params`
-      (2026-12-27). soorat loads the files, and Khronos's glTF validator accepts them.
-- [x] **M2 Seeing it** — `katachi-view`: framing, floor, three lights, six angles on one sheet, wireframe, normals (2026-12-27).
-      One command turns any `.glb` into a picture, and mistakes in it are magenta and red.
-- [x] **M3 Real shapes** — outlines with holes; extrude, lathe, sweep, loft; mirror and repeat; simple UVs; checks; integer tables (2026-12-27).
-      mine-cart runs with its cart from a model that shows at most 38 triangles at once.
-- [ ] **Release 0.1.0** — tag it.
-- [ ] **M4 Editing** — inset, bevel, extrude a face, cut, bridge, subdivision with sharp edges.
-- [ ] **M5 For games** — UV unwrapping and packing, baked vertex shading, levels of detail, the last two checks. Proposed besides: images in
-      materials and in the `.glb` ([plan](plan.md#15-textures-most-parts-exist-the-pipeline-doesnt)).
-- [ ] **M6 Solids** — more distance shapes, a mesher that keeps sharp edges, reduction to a triangle budget.
-- [ ] **M7 Window** — turn the model, sliders for its parameters, reload on save. The first step of the frontend, in a repository of its own.
+| Release | Theme | Milestone | State |
+|---|---|---|---|
+| **0.1.0** | First models | M0 to M3 | released 2026-12-27 |
+| **0.2.0** | Editing | M4 | next |
+| **0.3.0** | For games | M5 | |
+| **0.4.0** | Solids | M6 | |
+| **0.5.0** | Ready for the frontend | M7, katachi's half | |
+| **0.9.0** | Hardening | | |
+| **1.0.0** | Stable | | |
 
-**The goal beyond these**: a frontend for 3D modeling and rendering in the manner of Blender or bloodshot, with katachi as its library
-([plan](plan.md#14-where-it-leads-a-frontend)).
+## 0.1.0 — First models ✅
 
-## v1.0 criteria
+- [x] **M0 Preparation** — repository, decisions, probes
+- [x] **M1 First model** — the mesh, basic shapes, transforms, materials, normals, parameters, glTF writer
+- [x] **M2 Seeing it** — `katachi-view`: a sheet of six views in which mistakes are magenta and red
+- [x] **M3 Real shapes** — solids from outlines, copies, places in a texture, `check`, integer tables. mine-cart runs with its cart from a model
+
+## 0.2.0 — Editing (M4)
+
+*Done when* a prop with hard surfaces and rounded edges is made only with these calls, and `check` finds nothing.
+
+- [ ] **4.1 Reading and choosing.** A public way to read a mesh: vertices, faces, corners, neighbours. Choosing faces and edges by direction, angle or
+      place, so that a model doesn't depend on face numbers. Also: the gate fails in CI when it had to skip a part.
+- [ ] **4.2 Extrude a face, and inset.** Each says which faces it made.
+- [ ] **4.3 Cut and bridge.** A cut along a plane; a bridge between two openings.
+- [ ] **4.4 Bevel.** Edges where two or three faces meet. Others are refused with an error.
+- [ ] **4.5 Subdivision** after Catmull and Clark, with sharp edges.
+- [ ] **Release 0.2.0**
+
+Every edit is one call with numbers and changes nothing when it fails, so that the frontend can record it, repeat it and take it back.
+
+## 0.3.0 — For games (M5)
+
+*Done when* one model has three levels of detail, places in the texture that don't overlap, and a picture on its surface that `katachi-view` shows.
+
+- [ ] **5.1 Unwrapping.** Seams by hand or by angle, and flat pieces with little distortion.
+- [ ] **5.2 Packing** the pieces into one texture.
+- [ ] **5.3 Images.** A material names its color, normal and roughness maps, and the `.glb` holds them. The images come from the
+      [texture library](texture-library-plan.md), whose first user this is.
+- [ ] **5.4 Reduction** to a number of triangles, and levels of detail made with it.
+- [ ] **5.5 Baked shading** at the corners, for games without light.
+- [ ] **5.6 The last two checks**: `self_overlap` and `thin_part`.
+- [ ] **Release 0.3.0**
+
+## 0.4.0 — Solids (M6)
+
+*Done when* the bracket of the plan's §1.2 comes out closed, with sharp edges and within its number of triangles.
+
+- [ ] **6.1 Shapes as distances**, and joining, cutting and blending them. A bundle of its own, `dist/katachi-solid.cyr`.
+- [ ] **6.2 The mesher**, which skips empty space.
+- [ ] **6.3 Sharp edges** in what it makes, and reduction with 5.4.
+- [ ] **Release 0.4.0**
+
+## 0.5.0 — Ready for the frontend (M7, katachi's half)
+
+The window itself is the first step of the frontend, in a repository of its own. This is what it needs from the library.
+
+*Done when* the frontend's first window turns a model, changes it with a slider and marks the face under the mouse.
+
+- [ ] **7.1 Picking**: which face, edge or vertex a line of sight meets first.
+- [ ] **7.2 Edits as a list** that can be saved, run again, and taken back with muharrir. Before it, a decision: is a model from the window a program, a
+      list of edits, or both ([ADR 0001](../adr/0001-models-are-programs.md))?
+- [ ] **7.3 Small changes stay fast**: a slider on a model of 10,000 faces answers within a frame or two. Measured first.
+- [ ] **7.4 The tool `katachi`**: `new` makes a starter model, `check` takes any `.glb`. It reads files from strangers, so it is fuzzed.
+- [ ] **Release 0.5.0**
+
+## 0.9.0 — Hardening
+
+- [ ] **9.1 Names and shapes of the calls are settled.** Whatever is to change changes here, with a guide for models written before.
+- [ ] **9.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
+- [ ] **9.3 Security audit** in `docs/audit/`, with everything that reads a file or a command line.
+- [ ] **9.4 Documents**: every public function, and the guides read against the code.
+- [ ] **Release 0.9.0**, then only repairs
+
+## 1.0.0 — Stable
 
 - [ ] Every public function documented and tested, 80 % coverage or more
 - [ ] The same bytes for every sample model on three targets, in CI
 - [ ] Every check of the plan's §6.3 has a model that fails it and one that just passes
 - [ ] `katachi check` fuzzed with hostile files
 - [ ] Benchmarks recorded
-- [ ] Two consumers in use
-- [ ] A security audit in `docs/audit/`
+- [ ] Two consumers in use. The first is cyrius-mine-cart; the second is the frontend, or kiran after its port
+- [ ] The security audit has no open finding
+- [ ] From here on a call doesn't change its meaning without 2.0.0
 
-## Out of scope for v1.0
+## Out of scope for 1.0
 
 - Animation, simulation, sculpting with a brush, painting textures, rendering films. The frontend may get some of them; the library doesn't
+- Making and compressing textures: the [texture library](texture-library-plan.md)
 - CAD exchange and exact curved surfaces
 - Reading other formats for editing
