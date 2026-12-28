@@ -5,6 +5,7 @@
 include "src/lib.cyr"
 include "tests/measure.cyr"
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;

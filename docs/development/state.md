@@ -3,7 +3,7 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-27
+**Last updated**: 2026-12-28
 
 ## Version
 
@@ -13,6 +13,8 @@
 
 - **M0 to M3 are done**: basic shapes and solids from outlines, with materials, parameters and places in a texture, become a glTF file or a table of
   integers. `check` names mistakes, and `katachi-view` shows them in a picture of any `.glb`.
+- **Phase 5.3 is done ahead of its release**: materials have pictures of their color, bumps and roughness. The stool is made of
+  [hada](https://github.com/MacCracken/hada)'s oak, and `katachi-view` shows it.
 - **Next: 0.2.0, editing** ([roadmap](roadmap.md)).
 - Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
@@ -22,16 +24,16 @@
 
 ## Source
 
-19 modules, 4,700 lines in `dist/katachi.cyr`. Four examples. `katachi-view` has 6 modules, about 1,600 lines.
+21 modules, 5,100 lines in `dist/katachi.cyr`. Four examples. `katachi-view` has 6 modules, about 1,600 lines.
 
 ## Tests
 
-- 12 suites with 815 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 13 suites with 866 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
 - 5 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
 - 2 fuzzers under poisoned memory: 1,500 random models a run, every file read back by soorat and compared with what `check` says, and 6,000 damaged
   files for `katachi-view`'s reader
-- 3 broken models that `check` must name and pictures must show, and 7 approved pictures, on a GPU or on Mesa's software driver
+- 3 broken models that `check` must name and pictures must show, and 8 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in about a minute and a half. It passes on GitHub too, where a part that
   was skipped would only show in the log
 

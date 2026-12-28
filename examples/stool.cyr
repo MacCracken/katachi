@@ -1,4 +1,4 @@
-# stool.cyr — a round stool: a seat, splayed legs and a ring that holds them. The first katachi model.
+# stool.cyr — a round stool of oak: a seat, splayed legs and a ring that holds them. The first katachi model.
 #
 # Build it:   cyrius build examples/stool.cyr build/stool
 # Use it:     build/stool params
@@ -6,6 +6,9 @@
 
 include "src/lib.cyr"
 
+const BOARD = 0.4;                                   # how wide the board in the picture is, in metres
+
+# Its parameters.
 fn declare(p: *KatachiParams) {
     katachi_number(p, "height", 0.45, 0.2, 0.9, "from the floor to the top of the seat, in metres");
     katachi_number(p, "seat", 0.17, 0.1, 0.3, "radius of the seat, in metres");
@@ -14,16 +17,22 @@ fn declare(p: *KatachiParams) {
     return 0;
 }
 
+# The seat, the legs and the ring.
 fn build(m: *KatachiMesh, p: *KatachiParams) {
     var height: f64 = katachi_param(p, "height");
     var seat: f64 = katachi_param(p, "seat");
     var splay: f64 = katachi_param(p, "splay");
     var legs = katachi_param_whole(p, "legs");
-    var oak = katachi_material(m, "oak", 0xB98A55, 0.0, 0.55);
+    # The oak is computed by hada. Its maps say everything, so the material's own numbers only let them through.
+    var oak = katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+    katachi_map_file(m, oak, KATACHI_COLOR_MAP, "examples/textures/oak-color.png");
+    katachi_map_file(m, oak, KATACHI_NORMAL_MAP, "examples/textures/oak-normal.png");
+    katachi_map_file(m, oak, KATACHI_ORM_MAP, "examples/textures/oak-orm.png");
     var steel = katachi_material(m, "steel", 0xC4C8CC, 1.0, 0.35);
 
     var thick: f64 = 0.035;
     var top = katachi_cylinder(m, "seat", seat, thick, 48);
+    katachi_uv_box(m, top, BOARD);
     katachi_move(m, top, 0.0, height - thick / 2.0, 0.0);
     katachi_paint(m, top, oak);
 
@@ -34,6 +43,9 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     var root: f64 = seat * 0.55;
     for (var i = 0; i < legs; i = i + 1) {
         var leg = katachi_cone(m, "leg", 0.011, 0.016, long, 16);
+        katachi_move(m, leg, 0.07 * f64_from(i), 0.0, 0.0);      # each is cut from another place in the board
+        katachi_uv_box(m, leg, BOARD);
+        katachi_move(m, leg, -0.07 * f64_from(i), 0.0, 0.0);
         katachi_move(m, leg, 0.0, -long / 2.0, 0.0);
         katachi_turn(m, leg, KATACHI_Z, splay);
         katachi_move(m, leg, root, drop, 0.0);

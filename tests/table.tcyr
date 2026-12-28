@@ -32,6 +32,7 @@ fn things(m: *KatachiMesh) {
     return katachi_error(m);
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;
@@ -53,8 +54,9 @@ fn main() {
     katachi_table_units(&m, 0.125, 128);
     assert_eq(katachi_table(&m, "kite-2", &out, &told), KATACHI_ERR_NONE, "it is written");
     assert(told.triangles == 1 && told.most == 1, "one triangle");
-    assert_eq(has(&out, "\nvar kite_2_rows: i32[16] = {\n    1, 0, 0, 0, 0, 8388607, 8, 0, -4, 4194303, 8388607, 0, -16, 0, 0, 2097152,\n};\n"),
-      1, "8 units to a metre, y down, z away; texels in 16.16, the far edges one less");
+    var rows = "\nvar kite_2_rows: i32[16] = {\n    1, 0, 0, 0, 0, 8388607, 8, 0, -4, 4194303, 8388607, "
+        + "0, -16, 0, 0, 2097152,\n};\n";
+    assert_eq(has(&out, rows), 1, "8 units to a metre, y down, z away; texels in 16.16, the far edges one less");
     assert_eq(has(&out, "\nconst KITE_2_TRIANGLES = 1;"), 1, "the number of rows");
     assert_eq(has(&out, "\nconst KITE_2_PART_LEFT_WING = 1;"), 1, "the part's name");
     assert(has(&out, "_DISTANCE = 72;") == 1 && has(&out, "_SIDE = 16;") == 1 && has(&out, "_TOP = -24;") == 1
@@ -105,7 +107,8 @@ fn main() {
     katachi_box(&m, "down", 1.0, 1.0, 1.0);
     katachi_seen_from(&m, KATACHI_FRONT, 9.0, 3.0, 1.0, 3.0);
     katachi_instead(&m, 2, 1);
-    assert_eq(katachi_table(&m, "pose", &out, &told), KATACHI_ERR_NONE, "two poses that lie in each other have an order");
+    var code = katachi_table(&m, "pose", &out, &told);
+    assert_eq(code, KATACHI_ERR_NONE, "two poses that lie in each other have an order");
     assert_eq(told.triangles, 16, "both are in the table: the front, the top and two sides of each");
     assert_eq(told.most, 6, "but only one is seen at a time, three sides of it");
     katachi_instead(&m, 1, 2);

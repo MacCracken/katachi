@@ -184,6 +184,30 @@ fn _kv_alpha(m: *KvMaterial, x: f64): f64 {
 
 var _kv_drawn: u8[256];                              # for each byte of a picture's alpha, the one that is drawn
 
+# Multiplies the roughness and metalness of `m` with the averages of the picture that has them: 1, or 0 when it can't be
+# read. soorat takes no such picture for meshes that don't move, so what changes from place to place is not drawn.
+fn _kv_surface(s: *KvScene, m: *KvMaterial): i64 {
+    var err: i64[1];
+    var bytes = load64(s.images + m.surface * 16);
+    var size = load64(s.images + m.surface * 16 + 8);
+    if (size <= 0) { return 0; }
+    var image = chitra_image_decode_budget_via(fl_allocator(), bytes, size, 268435456, &err);
+    if (image == 0) { return 0; }
+    var n = chitra_image_width(image) * chitra_image_height(image);
+    var px = chitra_image_pixels(image);
+    var rough = 0;
+    var metal = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        rough = rough + load8(px + 4 * i + 1);
+        metal = metal + load8(px + 4 * i + 2);
+    }
+    chitra_image_free(image);
+    m.rough = m.rough * f64_from(rough) / (255.0 * f64_from(n));
+    m.metal = m.metal * f64_from(metal) / (255.0 * f64_from(n));
+    m.surface = -1;                                  # done
+    return 1;
+}
+
 # The bind group of the picture of `m`, its alpha changed to what is drawn, or 0 when it can't be read.
 fn _kv_skin(ctx, s: *KvScene, m: *KvMaterial, layout): i64 {
     var bytes = load64(s.images + m.image * 16);
@@ -204,7 +228,13 @@ fn _kv_skin(ctx, s: *KvScene, m: *KvMaterial, layout): i64 {
             store8(px + i * 4 + 3, load8(&_kv_drawn + load8(px + i * 4 + 3)));
         }
     }
-    var t, texture = SrTexture_from_rgba(ctx, px, width * height * 4, width, height);
+    # Texels are shown as they are, not blurred into each other: a hole keeps its edge, and mistakes stay visible.
+    var sampler = gpu_sampler_object_create(ctx, GPU_FILTER_NEAREST, m.wrap, GPU_COMPARE_NONE);
+    if (sampler == 0) {
+        chitra_image_free(image);
+        return 0;
+    }
+    var t, texture = SrTexture_from_rgba_with_sampler(ctx, px, width * height * 4, width, height, sampler);
     chitra_image_free(image);
     if (is_ok(t) != 1) { return 0; }
     return SrTexture_bind_group(texture, ctx, layout);
@@ -333,6 +363,9 @@ fn kv_studio(k: *KvStudio, ctx, s: *KvScene, mode, plain): cstring {
         if (ok == 1) { k.meshes[i] = SrMesh_new(ctx, vb.ptr, vb.len, ib.ptr, ib.len); }
         if (k.meshes[i] == 0) { ok = 0; }
         k.skins[i] = load64(plain_skin + 24);
+        if (ok == 1 && mode == KV_SHADED && m.surface >= 0) {
+            if (_kv_surface(s, m) == 0) { kv_warn("katachi-view: a picture of the roughness can't be read"); }
+        }
         if (ok == 1 && mode == KV_SHADED && m.image >= 0) {
             var skin = _kv_skin(ctx, s, m, skin_layout);
             if (skin != 0) { k.skins[i] = skin; }

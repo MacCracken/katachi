@@ -4,7 +4,7 @@
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
 > **Status: 0.1.0.** Shapes, solids from outlines, materials, parameters, checks, pictures, glTF export and integer
-> tables work. [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
+> tables work, and since then textures. [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
 
@@ -53,7 +53,10 @@ the mine cart.
 build/katachi-view stool.glb stool.png
 ```
 
-![A stool from six sides](docs/images/stool.png)
+![A stool of oak from six sides](docs/images/stool.png)
+
+The oak is computed too, by [hada](https://github.com/MacCracken/hada). [Pictures on a material](docs/guides/writing-a-model.md#pictures-on-a-material) says how
+it gets onto the stool.
 
 Mistakes stand out: the inside of a surface is magenta, and open edges are red. [Looking at a model](docs/guides/looking-at-a-model.md) has the
 options, and how to build `katachi-view`.

@@ -7,7 +7,8 @@ build/katachi-view stool.glb stool.png        # a sheet with six views
 
 ![A stool from six sides](../images/stool.png)
 
-It takes any `.glb`, and a `.gltf` whose data is inside it. Pictures for the colors are drawn; other glTF textures, animation and skins are not.
+It takes any `.glb`, and a `.gltf` whose data is inside it. Pictures for the colors are drawn, texel by texel, and repeat as the
+file says. Of a picture for roughness and metalness the average counts. Bumps, other glTF textures, animation and skins are not drawn.
 
 ## What to look for
 

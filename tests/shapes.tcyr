@@ -31,6 +31,7 @@ fn mirrored(m: *KatachiMesh, what: cstring) {
     return assert_eq(missing, 0, what);
 }
 
+# Checks that a shape was refused for this reason, and left nothing behind.
 fn refused(m: *KatachiMesh, part, code, what: cstring) {
     assert_eq(part, 0, what);
     assert_eq(katachi_error(m), code, "...the reason");
@@ -38,6 +39,7 @@ fn refused(m: *KatachiMesh, part, code, what: cstring) {
     return katachi_drop(m);
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;
@@ -168,7 +170,8 @@ fn main() {
         var part = katachi_sphere(&m, "s", 1.0, 40, 12);
         fl_fail_after(-1);
         if (part != 0) { break; }
-        if (katachi_error(&m) != KATACHI_ERR_MEMORY || katachi_parts(&m) != 0 || katachi_vertices(&m) != 0) { clean = 0; }
+        if (katachi_error(&m) != KATACHI_ERR_MEMORY) { clean = 0; }
+        if (katachi_parts(&m) != 0 || katachi_vertices(&m) != 0) { clean = 0; }
         katachi_drop(&m);
         if (fl_live_count() != 0) { clean = 0; }
         steps = steps + 1;

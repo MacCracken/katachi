@@ -10,6 +10,9 @@
 #     cup build OUT.glb [--set NAME=VALUE]...      write the model
 #     cup table OUT.cyr [--set NAME=VALUE]...      write it as integer tables, for a viewer that it names
 #
+# A model with pictures looks for them from the folder where it is started. The last three take --images FOLDER to look
+# from another one.
+#
 # The exit code is 0, 1 when the model or the file failed or something is wrong with it, and 2 when the command line is
 # wrong.
 
@@ -93,6 +96,11 @@ fn _katachi_say_error(title: cstring, m: *KatachiMesh): i64 {
             _katachi_warn(&t);
         }
     }
+    if (katachi_error_image(m) != 0) {
+        _katachi_warn(": ");
+        _katachi_warn(katachi_error_image(m));
+        _katachi_warn("\n--images FOLDER says from where the model's pictures are looked for");
+    }
     _katachi_warn("\n");
     return 1;
 }
@@ -107,6 +115,7 @@ fn _katachi_usage(title: cstring): i64 {
     _katachi_warn(" build OUT.glb [--set NAME=VALUE]...\n       ");
     _katachi_warn(title);
     _katachi_warn(" table OUT.cyr [--set NAME=VALUE]...\n");
+    _katachi_warn("check, build and table take --images FOLDER: from where the model's pictures are looked for\n");
     return 2;
 }
 
@@ -128,6 +137,7 @@ fn _katachi_build(title: cstring, m: *KatachiMesh, path: cstring): i64 {
     _katachi_say_count(told.parts, "part", "parts", 1);
     _katachi_say_count(told.vertices, "vertex", "vertices", 0);
     _katachi_say_count(told.triangles, "triangle", "triangles", 0);
+    if (told.images > 0) { _katachi_say_count(told.images, "picture", "pictures", 0); }
     _katachi_say_count(told.bytes, "byte", "bytes", 0);
     println("");
     return 0;
@@ -188,13 +198,22 @@ fn _katachi_say_problem(m: *KatachiMesh, p: *KatachiProblem, json): i64 {
         _katachi_say_value(p.z, 0);
         if (json == 1) { _katachi_say("]"); } else { _katachi_say(")"); }
     }
+    var lost = 0;
+    if (p.error == KATACHI_ERR_IMAGE) { lost = katachi_error_image(m); }
     if (json == 1) {
+        if (lost != 0) {
+            _katachi_say(",\"picture\":");
+            _katachi_say_quoted(lost);
+        }
         _katachi_say(",\"text\":");
         _katachi_say_quoted(text);
         return _katachi_say("}");
     }
     _katachi_say(": ");
-    return println(text);
+    if (lost == 0) { return println(text); }
+    _katachi_say(text);
+    _katachi_say(": ");
+    return println(lost);
 }
 
 const _KATACHI_LINES = 10;                           # how many problems of a kind the text shows
@@ -254,9 +273,10 @@ enum KatachiCommand {
 }
 
 # Makes the model with the parameters in `p` and does what `command` says with it: the exit code.
-fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstring, json): i64 {
+fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstring, json, folder: cstring): i64 {
     var m: KatachiMesh;
     katachi_init(&m);
+    katachi_images_in(&m, folder);
     fncall2(build, &m, p);
     var r = 0;
     if (katachi_params_error(p) != KATACHI_ERR_NONE) {
@@ -286,6 +306,7 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
     var writes = command == _KATACHI_BUILD || command == _KATACHI_TABLE;
     var json = 0;
     var path = 0;
+    var folder = 0;
     var i = 2;
     while (i < argc()) {
         var word = argv(i);
@@ -301,6 +322,9 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
                 _katachi_warn("\n");
                 return 2;
             }
+        } elif (streq(word, "--images") == 1 && command != _KATACHI_PARAMS && i + 1 < argc()) {
+            i = i + 1;
+            folder = argv(i);
         } elif (streq(word, "--json") == 1 && writes == 0) { json = 1; }
         elif (writes == 1 && path == 0 && load8(word) != 45) { path = word; }
         else { return _katachi_usage(title); }
@@ -308,7 +332,7 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
     }
     if (command == _KATACHI_PARAMS) { return _katachi_say_params(p, json); }
     if (writes == 1 && path == 0) { return _katachi_usage(title); }
-    return _katachi_make(title, p, build, command, path, json);
+    return _katachi_make(title, p, build, command, path, json, folder);
 }
 
 # Runs the model called `title`: the exit code. `declare` and `build` are the addresses of its two functions; the first

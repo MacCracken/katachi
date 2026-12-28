@@ -3,6 +3,7 @@
 include "src/lib.cyr"
 include "tests/measure.cyr"
 
+# 1 when vertex `i` is exactly at (x, y, z).
 fn at(m: *KatachiMesh, i, x: f64, y: f64, z: f64): i64 {
     var v: *KatachiVertex = _katachi_vertex_at(m, i);
     return v.x == x && v.y == y && v.z == z;
@@ -15,6 +16,7 @@ fn box(m: *KatachiMesh) {
     return 0;
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;

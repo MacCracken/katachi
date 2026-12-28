@@ -1,7 +1,8 @@
 # check.cyr — finds what is wrong with a finished model, by name and place.
 #
 # Some things are only wrong when the model says so: how many triangles are too many (katachi_budget), and which parts
-# need places in a texture (katachi_textured). A surface that is open on purpose has a two-sided material.
+# need places in a texture (katachi_textured); faces whose material has a map need them anyway. A surface that is open
+# on purpose has a two-sided material.
 
 # The names are for programs and never change; codes are append-only.
 enum KatachiProblemKind {
@@ -46,19 +47,21 @@ fn katachi_problems(r: *KatachiReport, kind): i64 {
     return sum;
 }
 
-# How many problems are in the list, and number `i` of them, from 0.
+# How many problems are in the list.
 #must_use
 fn katachi_problems_kept(r: *KatachiReport): i64 {
     var b: *KatachiBuf = _katachi_report_list(r);
     return b.len;
 }
+
+# Number `i` of the problems in the list, from 0.
 #must_use
 fn katachi_problem(r: *KatachiReport, i): *KatachiProblem {
     var b: *KatachiBuf = _katachi_report_list(r);
     return b.ptr + i * sizeof(KatachiProblem);
 }
 
-# The fixed name of a kind of problem, and what it means.
+# The fixed name of a kind of problem.
 #must_use
 fn katachi_problem_name(kind): cstring {
     if (kind == KATACHI_OPEN_EDGE) { return "open_edge"; }
@@ -71,6 +74,8 @@ fn katachi_problem_name(kind): cstring {
     if (kind == KATACHI_BAD_NUMBER) { return "bad_number"; }
     return "refused";
 }
+
+# What a kind of problem means, in lower case and without a full stop.
 #must_use
 fn katachi_problem_text(kind): cstring {
     if (kind == KATACHI_OPEN_EDGE) { return "a hole: no other face shares this edge"; }
@@ -333,7 +338,7 @@ fn _katachi_check_all(m: *KatachiMesh, r: *KatachiReport): i64 {
             ok = _katachi_found_face(m, r, KATACHI_FLAT_FACE, k);
             sound[f.part] = 0;
         }
-        if (p.textured > 0 && _katachi_uv_area(m, k) == 0.0 && ok == 1) {
+        if ((p.textured > 0 || _katachi_mapped(m, f.material) == 1) && _katachi_uv_area(m, k) == 0.0 && ok == 1) {
             ok = _katachi_found_face(m, r, KATACHI_NO_UV, k);
         }
     }

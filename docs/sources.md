@@ -7,6 +7,8 @@ The methods that katachi's code will follow. A function names its source in its 
 | File format | Khronos Group, *glTF 2.0 Specification* | M1 |
 | Normals weighted by angle | Thürmer, Wüthrich (1998), *Computing vertex normals from polygonal facets*, Journal of Graphics Tools 3(1) | M1 |
 | How much a surface mirrors, for `katachi-view` | Karis (2014), *Physically Based Shading on Mobile*, Unreal Engine blog | M2 |
+| Which way a normal map lies | Mikkelsen (2008), *Simulation of Wrinkled Surfaces Revisited*, master's thesis, Copenhagen | M5 |
+| Telling a PNG from a JPEG | W3C, *Portable Network Graphics Specification*, 5.2; ITU-T T.81, B.1.1.3 | M5 |
 | Outlines with holes | Eberly (2002), *Triangulation by Ear Clipping*, Geometric Tools | M3 |
 | The common area of two triangles | Sutherland, Hodgman (1974), *Reentrant polygon clipping*, Communications of the ACM 17(1) | M3 |
 | The order of a table's rows | Newell, Newell, Sancha (1972), *A solution to the hidden surface problem*, Proceedings of the ACM Annual Conference | M3 |

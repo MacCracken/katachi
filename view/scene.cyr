@@ -21,9 +21,18 @@ enum KvAlpha {
     KV_BLEND = 2;                                    # how much of what is behind it shows
 }
 
-# Colors are linear. `image` is the number of the picture for the color, or -1.
+# How a picture goes on beyond its edge, by mabda's numbers.
+enum KvWrap {
+    KV_CLAMP = 1;                                    # its last texel goes on
+    KV_REPEAT = 2;                                   # it begins again: what glTF means when it says nothing
+    KV_MIRROR = 3;                                   # it begins again, mirrored
+}
+
+# Colors are linear. `image` is the number of the picture for the color, or -1, and `wrap` how it goes on. `surface` is
+# the number of the picture for roughness and metalness, or -1.
 struct KvMaterial {
-    red: f64; green: f64; blue: f64; alpha: f64; metal: f64; rough: f64; cutoff: f64; kind; two_sided; image;
+    red: f64; green: f64; blue: f64; alpha: f64; metal: f64; rough: f64; cutoff: f64; kind; two_sided; image; wrap;
+    surface;
 }
 
 # The triangles of one material: SrVertex3D records and u32 indices.
@@ -41,14 +50,19 @@ fn _kv_buf(s: *KvScene, offset): *KatachiBuf { var p = s; return p + offset; }
 fn _kv_low(s: *KvScene): *f64 { var p = s; return p + offsetof(KvScene, low); }
 fn _kv_high(s: *KvScene): *f64 { var p = s; return p + offsetof(KvScene, high); }
 
+# How many materials the scene has, the one for meshes without any included.
 fn kv_materials(s: *KvScene): i64 {
     var b: *KatachiBuf = _kv_buf(s, offsetof(KvScene, materials));
     return b.len;
 }
+
+# Material `i`, from 0.
 fn kv_material(s: *KvScene, i): *KvMaterial {
     var b: *KatachiBuf = _kv_buf(s, offsetof(KvScene, materials));
     return b.ptr + i * sizeof(KvMaterial);
 }
+
+# The triangles of material `i`.
 fn kv_group(s: *KvScene, i): *KvGroup {
     var b: *KatachiBuf = _kv_buf(s, offsetof(KvScene, groups));
     return b.ptr + i * sizeof(KvGroup);
@@ -310,6 +324,28 @@ fn _kv_place_all(s: *KvScene, root, meshes, first: *i64): i64 {
 
 # ── materials ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
+# The number of the picture that `mention`, a material's mention of a texture, stands for, or -1.
+fn _kv_picture(s: *KvScene, textures, mention): i64 {
+    var texture = _kv_index(mention, "index");
+    if (texture < 0 || texture >= _kv_count(textures)) { return -1; }
+    var image = _kv_index(bayan_json_v_arr_get(textures, texture), "source");
+    if (image >= s.image_count) { return -1; }
+    return image;
+}
+
+# How that texture goes on beyond its edge: a KvWrap. When its two directions differ, as the first one does: mabda has
+# one setting for both.
+fn _kv_wrap(textures, samplers, mention): i64 {
+    var texture = _kv_index(mention, "index");
+    if (texture < 0 || texture >= _kv_count(textures)) { return KV_REPEAT; }
+    var sampler = _kv_index(bayan_json_v_arr_get(textures, texture), "sampler");
+    if (sampler < 0 || sampler >= _kv_count(samplers)) { return KV_REPEAT; }
+    var mode = _kv_index(bayan_json_v_arr_get(samplers, sampler), "wrapS");
+    if (mode == 33071) { return KV_CLAMP; }          # glTF has OpenGL's numbers
+    if (mode == 33648) { return KV_MIRROR; }
+    return KV_REPEAT;
+}
+
 # Reads the materials, and adds glTF's default one for meshes without: white, and metal.
 fn _kv_read_materials(s: *KvScene, root): i64 {
     var list = _kv_get(root, "materials");
@@ -346,12 +382,9 @@ fn _kv_read_materials(s: *KvScene, root): i64 {
         var both = _kv_get(v, "doubleSided");
         m.two_sided = 0;
         if (both != 0) { if (bayan_json_v_is_bool(both) == 1) { m.two_sided = bayan_json_v_bool(both); } }
-        m.image = -1;
-        var texture = _kv_index(_kv_get(pbr, "baseColorTexture"), "index");
-        if (texture >= 0 && texture < _kv_count(textures)) {
-            var image = _kv_index(bayan_json_v_arr_get(textures, texture), "source");
-            if (image >= 0 && image < s.image_count) { m.image = image; }
-        }
+        m.image = _kv_picture(s, textures, _kv_get(pbr, "baseColorTexture"));
+        m.surface = _kv_picture(s, textures, _kv_get(pbr, "metallicRoughnessTexture"));
+        m.wrap = _kv_wrap(textures, _kv_get(root, "samplers"), _kv_get(pbr, "baseColorTexture"));
     }
     return 1;
 }
@@ -364,6 +397,7 @@ fn kv_init(s: *KvScene): i64 {
     return 0;
 }
 
+# Frees what `s` holds and leaves it empty, but for its arena, which the next file uses again.
 fn kv_drop(s: *KvScene): i64 {
     for (var i = 0; i < kv_materials(s); i = i + 1) {
         katachi_buf_drop(_kv_vertices(kv_group(s, i)));

@@ -33,6 +33,8 @@ fn katachi_params_count(p: *KatachiParams): i64 {
     var b: *KatachiBuf = _katachi_params_list(p);
     return b.len;
 }
+
+# The first thing that went wrong with the list, or KATACHI_ERR_NONE.
 #must_use
 fn katachi_params_error(p: *KatachiParams): i64 { return p.error; }
 

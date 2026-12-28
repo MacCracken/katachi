@@ -43,8 +43,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
 
 - [ ] **5.1 Unwrapping.** Seams by hand or by angle, and flat pieces with little distortion.
 - [ ] **5.2 Packing** the pieces into one texture.
-- [ ] **5.3 Images.** A material names its color, normal and roughness maps, and the `.glb` holds them. The images come from the
-      [texture library](texture-library-plan.md), whose first user this is.
+- [x] **5.3 Images** (2026-12-28, ahead of the others, as hada needed a first user). A material names its color, normal and roughness maps, and the
+      `.glb` holds them. The stool is made of oak that [hada](https://github.com/MacCracken/hada) computed.
 - [ ] **5.4 Reduction** to a number of triangles, and levels of detail made with it.
 - [ ] **5.5 Baked shading** at the corners, for games without light.
 - [ ] **5.6 The last two checks**: `self_overlap` and `thin_part`.
@@ -94,6 +94,6 @@ The window itself is the first step of the frontend, in a repository of its own.
 ## Out of scope for 1.0
 
 - Animation, simulation, sculpting with a brush, painting textures, rendering films. The frontend may get some of them; the library doesn't
-- Making and compressing textures: the [texture library](texture-library-plan.md)
+- Making and compressing textures: [hada](https://github.com/MacCracken/hada)
 - CAD exchange and exact curved surfaces
 - Reading other formats for editing

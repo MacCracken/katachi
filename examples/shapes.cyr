@@ -11,6 +11,7 @@ fn stand(m: *KatachiMesh, part, x: f64, up: f64, name: cstring, rgb, metal: f64,
     return 0;
 }
 
+# Every shape in a row, on a ground.
 fn build(m: *KatachiMesh, p: *KatachiParams) {
     stand(m, katachi_plane(m, "ground", 8.0, 2.0), 0.0, 0.0, "slate", 0x4A5058, 0.0, 0.9);
     katachi_two_sided(m, 1);                         # a plane has no underside: that is no hole

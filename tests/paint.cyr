@@ -1,5 +1,5 @@
-# paint.cyr — judges the order of a table's rows by drawing. Painting one row over the other has to give the picture that
-# a depth buffer gives for the whole model, from any place where the viewer may stand. It shares no code with the
+# paint.cyr — judges the order of a table's rows by drawing. Painting one row over the other has to give the picture
+# that a depth buffer gives for the whole model, from any place where the viewer may stand. It shares no code with the
 # sorting. Include it after src/lib.cyr.
 
 const WIDE = 160;
@@ -75,6 +75,8 @@ fn draw(t: *f64, e: *f64, zoom: f64, depth: *f64, paint) {
 }
 
 var seed = 88172645463325252;
+
+# A random number from 0 to n - 1.
 fn below(n): i64 {
     seed = seed ^ (seed << 13);
     seed = seed ^ (seed >> 7);
@@ -120,7 +122,8 @@ fn wrong_pixels(m: *KatachiMesh, rounds, backwards, hidden): i64 {
         var shift_y: f64 = -e[1] / -e[2];
         var owner = 0;
         for (var i = 0; i < all; i = i + 1) {
-            while (owner + 1 < katachi_faces(m) && i >= _katachi_first_triangle(_katachi_face_at(m, owner + 1), owner + 1)) {
+            while (owner + 1 < katachi_faces(m)) {
+                if (i < _katachi_first_triangle(_katachi_face_at(m, owner + 1), owner + 1)) { break; }
                 owner = owner + 1;
             }
             var f: *KatachiFace = _katachi_face_at(m, owner);

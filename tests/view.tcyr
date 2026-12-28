@@ -37,11 +37,14 @@ fn through_file(m: *KatachiMesh, s: *KvScene) {
     return 0;
 }
 
+# How many ends of open edges the scene has.
 fn open_edges(s: *KvScene): i64 {
     assert_eq(kv_edges(s, 1), 1, "edges");
     var b: *KatachiBuf = _kv_buf(s, offsetof(KvScene, open));
     return b.len;
 }
+
+# How many ends of edges it has in all.
 fn all_edges(s: *KvScene): i64 {
     var b: *KatachiBuf = _kv_buf(s, offsetof(KvScene, wire));
     return b.len;
@@ -93,6 +96,7 @@ fn wrong_normals(s: *KvScene): i64 {
     return wrong;
 }
 
+# 1 when the scene fills exactly this box.
 fn box_is(s: *KvScene, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64): i64 {
     var l: *f64 = _kv_low(s);
     var h: *f64 = _kv_high(s);
@@ -123,6 +127,42 @@ fn triangle_file(nodes: cstring) {
     return glb(&json, &data, 72);
 }
 
+# Reads a file whose only material is the one in the text, with three pictures, four textures and three samplers.
+fn material_file(s: *KvScene, text: cstring): *KvMaterial {
+    var json: u8[2048];
+    var n = 0;
+    var parts: i64[3];
+    parts[0] = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+        + "\"meshes\":[{\"primitives\":[{\"material\":0,"
+        + "\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2}}]}],"
+        + "\"materials\":[";
+    parts[1] = text;
+    parts[2] = "],\"textures\":[{\"source\":2},{\"source\":0,\"sampler\":0},{\"source\":1,\"sampler\":1},{\"source\":1,"
+        + "\"sampler\":2}],\"samplers\":[{\"wrapS\":33071},{\"wrapS\":33648},{\"magFilter\":9728}],"
+        + "\"images\":[{\"bufferView\":2,\"mimeType\":\"image/png\"},{\"bufferView\":2,\"mimeType\":\"image/png\"},"
+        + "{\"bufferView\":2,\"mimeType\":\"image/png\"}],"
+        + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],"
+        + "\"max\":[2,1,0]},{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+        + "{\"bufferView\":3,\"componentType\":5126,\"count\":3,\"type\":\"VEC2\"}],"
+        + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":36},"
+        + "{\"buffer\":0,\"byteOffset\":72,\"byteLength\":12},{\"buffer\":0,\"byteOffset\":84,\"byteLength\":24}],"
+        + "\"buffers\":[{\"byteLength\":108}]}";
+    for (var i = 0; i < 3; i = i + 1) {
+        memcpy(&json + n, parts[i], strlen(parts[i]));
+        n = n + strlen(parts[i]);
+    }
+    store8(&json + n, 0);
+    var with: u8[108];                               # the triangle, the first bytes of a PNG, and places
+    memcpy(&with, &data, 72);
+    memcpy(&with + 72, "\x89PNG\r\n\x1A\n\x00\x00\x00\x0D", 12);
+    memset(&with + 84, 0, 24);
+    glb(&json, &with, 108);
+    var why = kv_read(s, out.ptr, out.len);
+    if (why != 0) { println(why); }
+    return kv_material(s, 0);
+}
+
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;
@@ -220,7 +260,9 @@ fn main() {
                 var clip: f64[4];
                 for (var r = 0; r < 4; r = r + 1) {
                     clip[r] = 0.0;
-                    for (var k = 0; k < 4; k = k + 1) { clip[r] = clip[r] + f32_to(load32(&mat + k * 16 + r * 4)) * v[k]; }
+                    for (var k = 0; k < 4; k = k + 1) {
+                        clip[r] = clip[r] + f32_to(load32(&mat + k * 16 + r * 4)) * v[k];
+                    }
                 }
                 var px: f64 = (clip[0] / clip[3] + 1.0) * 320.0;
                 var py: f64 = (1.0 - clip[1] / clip[3]) * 240.0;
@@ -256,8 +298,8 @@ fn main() {
     assert(box_is(&s, 0.0, 0.0, -7.0, 0.0, 1.0, -5.0), "its place follows its parent");
     assert_eq(wrong_normals(&s), 0, "and so do its normals");
     kv_drop(&s);
-    triangle_file("{\"children\":[1],\"translation\":[1,2,3],\"scale\":[2,2,2]},{\"children\":[2],\"translation\":[10,0,0]},"
-      + "{\"mesh\":0,\"translation\":[0,100,0]}");
+    triangle_file("{\"children\":[1],\"translation\":[1,2,3],\"scale\":[2,2,2]},"
+      + "{\"children\":[2],\"translation\":[10,0,0]},{\"mesh\":0,\"translation\":[0,100,0]}");
     assert_eq(kv_read(&s, out.ptr, out.len), 0, "a grandchild: read");
     assert(box_is(&s, 21.0, 202.0, 3.0, 25.0, 204.0, 3.0), "1 + 2 (10 + x), 2 + 2 (100 + y), 3");
     kv_drop(&s);
@@ -282,6 +324,25 @@ fn main() {
     assert_close(volume(&s), 6.0, 1, "its volume is 6, not -6");
     kv_drop(&s);
     katachi_drop(&m);
+
+    test_group("the pictures of a material");
+    var skin: *KvMaterial = material_file(&s, "{}");
+    assert(skin.image == -1 && skin.surface == -1, "none");
+    kv_drop(&s);
+    skin = material_file(&s, "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},"
+      + "\"metallicRoughnessTexture\":{\"index\":2}}}");
+    assert(skin.image == 2 && skin.surface == 1, "a color and a roughness, by way of their textures");
+    assert_eq(skin.wrap, KV_REPEAT, "without a sampler it repeats");
+    kv_drop(&s);
+    skin = material_file(&s, "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":1}}}");
+    assert(skin.image == 0 && skin.wrap == KV_CLAMP, "one that ends at its edge");
+    kv_drop(&s);
+    skin = material_file(&s, "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":2}}}");
+    assert_eq(skin.wrap, KV_MIRROR, "one that is mirrored");
+    kv_drop(&s);
+    skin = material_file(&s, "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":3}}}");
+    assert_eq(skin.wrap, KV_REPEAT, "a sampler that doesn't say");
+    kv_drop(&s);
 
     test_group("what is refused");
     assert_neq(kv_read(&s, "not a file at all...", 20), 0, "something else");

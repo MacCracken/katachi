@@ -11,6 +11,7 @@ fn middle(m: *KatachiMesh, id, out: *f64) {
     return hvec3d_div(out, out, f64_from(p.vertices));
 }
 
+# Checks where the middle of part `id` lies.
 fn middle_is(m: *KatachiMesh, id, x: f64, y: f64, z: f64, what: cstring) {
     var at: f64[3];
     middle(m, id, &at);
@@ -18,6 +19,7 @@ fn middle_is(m: *KatachiMesh, id, x: f64, y: f64, z: f64, what: cstring) {
     return assert(off < 0.000000000001, what);
 }
 
+# Checks the place in the texture of corner `k` of a face, and prints it when it is another.
 fn uv_is(m: *KatachiMesh, face, k, u: f64, v: f64, what: cstring) {
     var f: *KatachiFace = _katachi_face_at(m, face);
     var c: *KatachiCorner = _katachi_corner_at(m, f.first + k);
@@ -33,6 +35,7 @@ fn uv_is(m: *KatachiMesh, face, k, u: f64, v: f64, what: cstring) {
     return assert(ok, what);
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;

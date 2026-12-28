@@ -1,0 +1,289 @@
+# image.tcyr — the maps of a material: that their bytes arrive in the file, and that a normal map lies the right way on
+# every surface. soorat's loader reads the file back; tangents are judged by what they are for.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+# A PNG of 2 by 2 texels, made with Python's zlib, and the first bytes of a JPEG.
+const PNG_LENGTH = 75;
+var png = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x02\x08\x02\x00"
+    + "\x00\x00\xfd\xd4\x9a\x73\x00\x00\x00\x12\x49\x44\x41\x54\x78\xda\x63\x38\x91\x62\xa4\x11\xb0\x80\x01\x42\x01\x00"
+    + "\x23\x90\x04\xed\x09\xeb\x48\x1f\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+var jpeg = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00";
+
+var out: KatachiBuf = KatachiBuf { 0, 0, 0 };
+var told: KatachiSummary = KatachiSummary { 0, 0, 0, 0, 0 };
+
+# 1 when the text `s` is in the file.
+fn has(s: cstring): i64 {
+    var len = strlen(s);
+    for (var i = 0; i + len <= out.len; i = i + 1) { if (memeq(out.ptr + i, s, len) == 1) { return 1; } }
+    return 0;
+}
+
+# The f32 at `p`.
+fn number(p): f64 {
+    var x: f64 = f32_to(load32(p));
+    return x;
+}
+
+# Three of them, at `to`.
+fn three(p, to: *f64) {
+    for (var k = 0; k < 3; k = k + 1) { to[k] = number(p + 4 * k); }
+    return 0;
+}
+
+# How u and v change along direction `d` on the triangle with sides a and b, over which they change by (au, av) and
+# (bu, bv): at `change`. What of d sticks out of the triangle doesn't count.
+fn along(d: *f64, a: *f64, b: *f64, au: f64, av: f64, bu: f64, bv: f64, change: *f64) {
+    var aa: f64 = hvec3d_dot(a, a);
+    var ab: f64 = hvec3d_dot(a, b);
+    var bb: f64 = hvec3d_dot(b, b);
+    var da: f64 = hvec3d_dot(d, a);
+    var db: f64 = hvec3d_dot(d, b);
+    var whole: f64 = aa * bb - ab * ab;
+    var s: f64 = (da * bb - db * ab) / whole;
+    var t: f64 = (db * aa - da * ab) / whole;
+    change[0] = s * au + t * bu;
+    change[1] = s * av + t * bv;
+    return 0;
+}
+
+# Writes `m`, of one part and one material with a normal map, and judges its tangents: how many corners have one that is
+# wrong. Each has to be of length 1 and to lie on the surface. Along it u has to grow. Up from it, which is where the
+# green of a normal map points, v has to fall. With `flat` 1 the other one must not change at all. `side` is what the
+# fourth number has to be, or 0 for either.
+fn wrong(m: *KatachiMesh, flat, side: f64): i64 {
+    if (katachi_glb(m, &out, &told) != KATACHI_ERR_NONE) { return -1; }
+    var bin = out.ptr + 28 + load32(out.ptr + 12);
+    var n = told.vertices;
+    var bad = 0;
+    for (var i = 0; i < told.triangles; i = i + 1) {
+        var id: i64[3];
+        for (var k = 0; k < 3; k = k + 1) { id[k] = load16(bin + 48 * n + 2 * (3 * i + k)); }
+        var o: f64[3];
+        var a: f64[3];
+        var b: f64[3];
+        three(bin + 12 * id[0], &o);
+        three(bin + 12 * id[1], &a);
+        three(bin + 12 * id[2], &b);
+        for (var k = 0; k < 3; k = k + 1) { a[k] = a[k] - o[k]; b[k] = b[k] - o[k]; }
+        var uv = bin + 24 * n;
+        var au: f64 = number(uv + 8 * id[1]) - number(uv + 8 * id[0]);
+        var av: f64 = number(uv + 8 * id[1] + 4) - number(uv + 8 * id[0] + 4);
+        var bu: f64 = number(uv + 8 * id[2]) - number(uv + 8 * id[0]);
+        var bv: f64 = number(uv + 8 * id[2] + 4) - number(uv + 8 * id[0] + 4);
+        var none = f64_abs(au * bv - av * bu) < 0.000000001;     # no place in the texture: any direction will do
+        for (var k = 0; k < 3; k = k + 1) {
+            var normal: f64[3];
+            var t: f64[3];
+            var up: f64[3];
+            three(bin + 12 * n + 12 * id[k], &normal);
+            three(bin + 32 * n + 16 * id[k], &t);
+            var w: f64 = number(bin + 32 * n + 16 * id[k] + 12);
+            hvec3d_cross(&up, &normal, &t);
+            for (var j = 0; j < 3; j = j + 1) { up[j] = w * up[j]; }
+            var ok = f64_abs(hvec3d_length(&t) - 1.0) < 0.000001 && f64_abs(hvec3d_dot(&t, &normal)) < 0.000001;
+            if (w != 1.0 && w != -1.0) { ok = 0; }
+            if (side != 0.0 && w != side) { ok = 0; }
+            if (none == 0) {
+                var change: f64[2];
+                along(&t, &a, &b, au, av, bu, bv, &change);
+                if (!(change[0] > 0.0)) { ok = 0; }
+                if (flat == 1 && f64_abs(change[1]) > 0.00001 * change[0]) { ok = 0; }
+                along(&up, &a, &b, au, av, bu, bv, &change);
+                if (!(change[1] < 0.0)) { ok = 0; }
+                if (flat == 1 && f64_abs(change[0]) > 0.00001 * f64_abs(change[1])) { ok = 0; }
+            }
+            if (ok == 0) { bad = bad + 1; }
+        }
+    }
+    return bad;
+}
+
+# Makes `m` empty, with a material that has a normal map. The part that is made next is to be painted with it.
+fn fresh(m: *KatachiMesh) {
+    katachi_drop(m);
+    katachi_material(m, "bumpy", 0xFFFFFF, 0.0, 1.0);
+    return katachi_map(m, 1, KATACHI_NORMAL_MAP, png, PNG_LENGTH);
+}
+
+# The pictures in the file.
+fn pictures(m: *KatachiMesh, a) {
+    test_group("pictures");
+    var wood = katachi_material(m, "wood", 0xFFFFFF, 0.0, 1.0);
+    var gold = katachi_material(m, "gold", 0xFFD700, 1.0, 0.3);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_paint(m, 1, wood);
+    katachi_glb(m, &out, &told);
+    assert(has("textures") == 0 && has("images") == 0, "none, and the file doesn't mention them");
+    assert_eq(told.images, 0, "...nor the summary");
+    katachi_map(m, wood, KATACHI_COLOR_MAP, png, PNG_LENGTH);
+    katachi_map(m, wood, KATACHI_ORM_MAP, jpeg, 14);
+    katachi_map(m, gold, KATACHI_COLOR_MAP, png, PNG_LENGTH);
+    assert_eq(katachi_error(m), KATACHI_ERR_NONE, "a PNG, a JPEG, and the PNG again");
+    assert_eq(katachi_images(m), 2, "...which are two pictures");
+    katachi_glb(m, &out, &told);
+    assert_eq(told.images, 2, "...in the file too");
+    var both = "\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":1}},";
+    assert_eq(has(both), 1, "wood has both");
+    assert_eq(has(",\"occlusionTexture\":{\"index\":1}}"), 1, "...and its occlusion from the second");
+    assert_eq(has("\"roughnessFactor\":0.3,\"baseColorTexture\":{\"index\":0}}}"), 1, "gold has the first alone");
+    assert_eq(has("\"textures\":[{\"source\":0},{\"source\":1}],"), 1, "two textures, without a sampler: they repeat");
+    assert(has("\"mimeType\":\"image/png\"}") == 1 && has("\"mimeType\":\"image/jpeg\"}") == 1, "and what they are");
+    assert_eq(has("TANGENT"), 0, "without a normal map there are no tangents");
+    var gm: u8[32];
+    assert_eq(sr_load_gltf_meshes(out.ptr, out.len, a, &gm), 0, "soorat reads it");
+    assert_eq(load64(&gm + 24), 2, "...with two pictures");
+    var first = load64(&gm + 16);
+    assert(load64(first + 8) == PNG_LENGTH && memeq(load64(first), png, PNG_LENGTH) == 1, "the first, byte for byte");
+    assert(load64(first + 24) == 14 && memeq(load64(first + 16), jpeg, 14) == 1, "and the second");
+    reset_via(a);
+    return katachi_drop(m);
+}
+
+# Which way a normal map lies.
+fn tangents(m: *KatachiMesh) {
+    test_group("tangents on flat faces");
+    fresh(m);
+    katachi_paint(m, katachi_box(m, "box", 1.0, 2.0, 3.0), 1);
+    katachi_uv_box(m, 1, 0.5);
+    assert_eq(wrong(m, 1, 1.0), 0, "a box: right is where u grows, up is where v falls, on every side");
+    assert_eq(has("\"TEXCOORD_0\":2,\"TANGENT\":3},\"indices\":4,"), 1, "...and the file says where they are");
+    katachi_turn(m, 1, KATACHI_X, 33.0);
+    katachi_turn(m, 1, KATACHI_Y, 71.0);
+    assert_eq(wrong(m, 1, 1.0), 0, "turned with the box");
+    katachi_uv_fit(m, 1, KATACHI_ALL, 1.0, 0.0, 0.0, 1.0);
+    assert_eq(wrong(m, 1, -1.0), 0, "with the texture mirrored, up is still up");
+    katachi_uv_fit(m, 1, KATACHI_ALL, 0.0, 1.0, 1.0, 0.0);
+    assert_eq(wrong(m, 1, 1.0), 0, "...and turned around by a second mirror");
+
+    test_group("tangents on round shapes");
+    fresh(m);
+    katachi_paint(m, katachi_torus(m, "ring", 1.0, 0.3, 32, 16), 1);
+    assert_eq(wrong(m, 0, 0.0), 0, "a ring");
+    fresh(m);
+    katachi_paint(m, katachi_sphere(m, "ball", 1.0, 24, 12), 1);
+    assert_eq(wrong(m, 0, 0.0), 0, "a ball, its poles included");
+    fresh(m);
+    katachi_paint(m, katachi_cylinder(m, "rod", 0.5, 2.0, 24), 1);
+    katachi_uv_box(m, 1, 0.5);
+    assert_eq(wrong(m, 0, 0.0), 0, "a rod with the texture laid on from four sides");
+
+    test_group("where they part");
+    fresh(m);
+    katachi_part(m, "strip");
+    for (var i = 0; i < 3; i = i + 1) {              # u goes from 0 to 1 and back: the second half is mirrored
+        katachi_vertex(m, f64_from(i), 0.0, 0.0);
+        katachi_vertex(m, f64_from(i), 1.0, 0.0);
+    }
+    for (var i = 0; i < 2; i = i + 1) {
+        var ids: i64[4];
+        ids[0] = 2 * i;
+        ids[1] = 2 * i + 2;
+        ids[2] = 2 * i + 3;
+        ids[3] = 2 * i + 1;
+        katachi_face(m, &ids, 4);
+        var near: f64 = f64_from(i);
+        katachi_uv(m, 0, near, 1.0);
+        katachi_uv(m, 1, 1.0 - near, 1.0);
+        katachi_uv(m, 2, 1.0 - near, 0.0);
+        katachi_uv(m, 3, near, 0.0);
+    }
+    katachi_paint(m, 1, 1);
+    assert_eq(wrong(m, 1, 0.0), 0, "a strip whose texture is folded in the middle");
+    assert_eq(told.vertices, 8, "...has its middle vertices twice, as they can't share a direction");
+    fresh(m);
+    katachi_part(m, "bare");
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 0.0, 0.0);
+    katachi_vertex(m, 0.0, 0.0, -1.0);
+    var ids: i64[3];
+    for (var i = 0; i < 3; i = i + 1) { ids[i] = i; }
+    katachi_face(m, &ids, 3);
+    katachi_paint(m, 1, 1);
+    assert_eq(wrong(m, 1, 0.0), 0, "a face without a place in the texture gets some direction on it");
+    var r: KatachiReport;
+    katachi_two_sided(m, 1);
+    katachi_check(m, &r);
+    assert_eq(katachi_problems(&r, KATACHI_NO_UV), 1, "...and check says so, as its material has a map");
+    katachi_report_drop(&r);
+    return katachi_drop(m);
+}
+
+# Files, and what is refused.
+fn files(m: *KatachiMesh) {
+    test_group("files");
+    katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+    assert_eq(katachi_map_file(m, 1, KATACHI_COLOR_MAP, "examples/textures/oak-color.png"), 0, "from where we are");
+    katachi_images_in(m, "examples/textures");
+    assert_eq(katachi_map_file(m, 1, KATACHI_ORM_MAP, "oak-orm.png"), 0, "from another folder");
+    assert_eq(katachi_images(m), 2, "two pictures");
+    assert_eq(katachi_error_image(m), 0, "none is lost");
+    katachi_map_file(m, 1, KATACHI_NORMAL_MAP, "no-such.png");
+    assert_eq(katachi_error(m), KATACHI_ERR_IMAGE, "one that isn't there");
+    assert_eq(streq(katachi_error_image(m), "no-such.png"), 1, "...is named");
+    katachi_drop(m);
+    katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+    katachi_map_file(m, 1, KATACHI_COLOR_MAP, "VERSION");
+    assert_eq(katachi_error(m), KATACHI_ERR_IMAGE, "a file that is no picture");
+    assert_eq(streq(katachi_error_image(m), "VERSION"), 1, "...is named as well");
+    katachi_drop(m);
+
+    test_group("what is refused");
+    katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+    assert_eq(katachi_map(m, 2, KATACHI_COLOR_MAP, png, PNG_LENGTH), KATACHI_ERR_MATERIAL, "no such material");
+    katachi_drop(m);
+    katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+    assert_eq(katachi_map(m, 1, 0, png, PNG_LENGTH), KATACHI_ERR_MATERIAL, "no such map");
+    katachi_drop(m);
+    katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+    assert_eq(katachi_map(m, 1, 4, png, PNG_LENGTH), KATACHI_ERR_MATERIAL, "one too many");
+    katachi_drop(m);
+    katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+    assert_eq(katachi_map(m, 1, KATACHI_COLOR_MAP, png, 8), KATACHI_ERR_IMAGE, "a PNG that ends at once");
+    assert_eq(katachi_map(m, 1, KATACHI_COLOR_MAP, png, PNG_LENGTH), KATACHI_ERR_IMAGE, "...and the error stays");
+    katachi_drop(m);
+    katachi_buf_drop(&out);
+    var steps = 0;
+    var clean = 1;
+    while (steps < 200) {
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+        katachi_map_file(m, 1, KATACHI_COLOR_MAP, "examples/textures/oak-color.png");
+        katachi_map(m, 1, KATACHI_NORMAL_MAP, png, PNG_LENGTH);
+        katachi_paint(m, katachi_box(m, "box", 1.0, 1.0, 1.0), 1);
+        var bad = katachi_glb(m, &out, 0);
+        fl_fail_after(-1);
+        katachi_buf_drop(&out);
+        katachi_drop(m);
+        if (fl_live_count() != live) { clean = 0; }
+        if (bad == KATACHI_ERR_NONE) { break; }
+        if (bad != KATACHI_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 20 && steps < 200, "memory was refused at every step, and then it went through");
+    assert_eq(clean, 1, "each time with that error, and nothing left allocated");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    katachi_buf_init(&out);
+    var a = arena_allocator_growable(1 << 20);       # for soorat; it stays
+    pictures(&m, a);
+    katachi_buf_drop(&out);
+    var before = fl_live_count();                    # what the arena took for soorat
+    tangents(&m);
+    files(&m);
+    katachi_buf_drop(&out);
+    assert_eq(fl_live_count(), before, "nothing else is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

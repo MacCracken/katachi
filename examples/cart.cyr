@@ -10,6 +10,7 @@
 
 include "src/lib.cyr"
 
+# Its parameters.
 fn declare(p: *KatachiParams) {
     katachi_number(p, "half", 1.44, 0.8, 1.9, "half the cart's width at the rim, in metres");
     katachi_number(p, "rim", 1.76, 1.2, 2.4, "height of the rim above the rails, in metres");
@@ -97,6 +98,7 @@ fn rider(m: *KatachiMesh, name: cstring, low: f64, chest: f64, top: f64) {
     return part;
 }
 
+# The cart, its load, and the rider in the pose that is asked for.
 fn build(m: *KatachiMesh, p: *KatachiParams) {
     var half: f64 = katachi_param(p, "half");
     var rim: f64 = katachi_param(p, "rim");

@@ -27,6 +27,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_WAY = 18;            # a sweep that can't follow its way
     KATACHI_ERR_ORDER = 19;          # triangles that no order of drawing gets right
     KATACHI_ERR_VIEW = 20;           # a table without a viewer, or with one inside the model
+    KATACHI_ERR_IMAGE = 21;          # a picture that can't be read, or is no PNG or JPEG
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -61,5 +62,6 @@ fn katachi_error_text(code): cstring {
     }
     if (code == KATACHI_ERR_ORDER) { return "no order of drawing is right: two parts pass through each other"; }
     if (code == KATACHI_ERR_VIEW) { return "the model doesn't say where it is seen from, or that is inside it"; }
+    if (code == KATACHI_ERR_IMAGE) { return "a picture can't be read, or is no PNG or JPEG"; }
     return "unknown error";
 }

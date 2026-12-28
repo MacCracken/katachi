@@ -3,6 +3,7 @@
 include "src/lib.cyr"
 include "tests/measure.cyr"
 
+# 1 when the f32 at `p` is x, rounded once.
 fn f32_near(p, x: f64): i64 {
     var got: f64 = f32_to(load32(p));
     var want: f64 = f32_to(f32_from(x));
@@ -70,6 +71,7 @@ fn everything(m: *KatachiMesh) {
     return 0;
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;
@@ -166,7 +168,8 @@ fn main() {
     test_group("names in JSON");
     katachi_box(&m, "a \"b\" \\ \x01 \xe5\xbd\xa2", 1.0, 1.0, 1.0);
     katachi_glb(&m, &out, 0);
-    assert_eq(has(out.ptr, out.len, "\"a \\\"b\\\" \\\\ \\u0001 \xe5\xbd\xa2\""), 1, "quotes, backslash, control, UTF-8");
+    var name = "\"a \\\"b\\\" \\\\ \\u0001 \xe5\xbd\xa2\"";
+    assert_eq(has(out.ptr, out.len, name), 1, "quotes, backslash, control, UTF-8");
     reset_via(a);
     assert_eq(read(&out, a, &gm), 1, "soorat takes it");
     katachi_drop(&m);

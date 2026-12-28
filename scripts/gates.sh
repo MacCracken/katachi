@@ -18,7 +18,9 @@ OUT=build/gates
 mkdir -p "$OUT"
 export WINEDEBUG=-all
 VALIDATOR=${GLTF_VALIDATOR:-$(command -v gltf_validator || true)}
-MODELS=("stool:build" "stool:build --set legs=5 --set splay=15 --set height=0.8" "shapes:build" "solids:build"
+# The models are made in build/gates/<what>/<target>, so the stool's pictures are four folders up.
+MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --set legs=5 --set splay=15 --set height=0.8"
+    "shapes:build" "solids:build"
     "cart:build --set pose=1" "cart:table")
 
 have() { command -v "$1" > /dev/null; }
@@ -30,8 +32,11 @@ part_hygiene() {
     for f in src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
     done
-    cyrius lint src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/models/*.cyr > "$OUT/lint.log" 2>&1 || bad "lint"
-    grep -q '^0 warnings total' "$OUT/lint.log" || { grep warn "$OUT/lint.log"; bad "lint"; }
+    # The same as `cyrius audit` asks for: no line is too long, and every function has a comment.
+    for f in src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr; do
+        ! cyrius lint "$f" 2>&1 | grep 'warn line' || bad "lint of $f"
+        ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
+    done
     # src/lib.cyr and [lib] name the same modules in the same order.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
         || bad "src/lib.cyr and [lib] differ"
@@ -84,7 +89,13 @@ models() {
             && $how ./"$exe" check $rest > "$i.check") || { cat "$dir/$i.check"; return 1; }
     done
 }
-sums() { (cd "$1" && for i in "${!MODELS[@]}"; do sha256sum "$i.$(kind "${MODELS[$i]}")" | sed "s/ .*/  ${MODELS[$i]}/"; done); }
+sums() { # sums <dir> : a line for each of MODELS
+    local i sum
+    for i in "${!MODELS[@]}"; do
+        sum=$(sha256sum "$1/$i.$(kind "${MODELS[$i]}")") || return 1
+        echo "${sum%% *}  ${MODELS[$i]}"
+    done
+}
 
 # `check` names each mistake of the broken models and exits with 1, and a command that can't be done leaves no file.
 mistakes() {
@@ -105,6 +116,23 @@ mistakes() {
     done
 }
 
+# A model whose picture isn't there says which one, and where to look; and it leaves no file.
+pictures_missing() {
+    local exe="$OUT/order/stool" none="$OUT/order/none.glb" i
+    cyrius build examples/stool.cyr "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log"; return 1; }
+    "$exe" build "$none" --images "$OUT" 2> "$exe.told"
+    [ $? -eq 1 ] && [ ! -e "$none" ] && grep -q ': examples/textures/oak-color.png$' "$exe.told" \
+        && grep -q '^--images FOLDER' "$exe.told" || { cat "$exe.told"; echo "a picture that isn't there"; return 1; }
+    "$exe" check --images "$OUT" > "$exe.told"
+    [ $? -eq 1 ] && grep -q '^refused: .*: examples/textures/oak-color.png$' "$exe.told" || { cat "$exe.told"; return 1; }
+    "$exe" check --json --images "$OUT" | grep -q '"picture":"examples/textures/oak-color.png"' || { echo "as JSON"; return 1; }
+    for i in "params --images $OUT" "check --images"; do
+        # shellcheck disable=SC2086 # the options are words
+        "$exe" $i > /dev/null 2>&1
+        [ $? -eq 2 ] || { echo "a wrong command line: $i"; return 1; }
+    done
+}
+
 part_models() {
     local jobs=() t
     rm -rf "$OUT/models"
@@ -116,12 +144,16 @@ part_models() {
     head -n -2 examples/cart.cyr | cat - tests/models/order.cyr > "$OUT/order/cart.cyr"
     { cyrius build "$OUT/order/cart.cyr" "$OUT/order/cart" > "$OUT/order/cart.log" 2>&1 && "$OUT/order/cart"; } & jobs+=($!)
     mistakes & jobs+=($!)
+    pictures_missing & jobs+=($!)
     for t in "${jobs[@]}"; do wait "$t" || bad "the sample models: building, checking, or the order of the cart's table"; done
-    for t in "$OUT"/models/*; do
-        diff <(sums "$t") tests/golden/models.sha256 || bad "the bytes of the sample models on $(basename "$t")"
+    for t in "$OUT"/models/*/; do
+        t=${t%/}
+        sums "$t" > "$t.sums" || bad "a sample model is missing on $(basename "$t")"
+        [ "$(wc -l < "$t.sums")" -eq "${#MODELS[@]}" ] || bad "not all sample models have a digest on $(basename "$t")"
+        diff "$t.sums" tests/golden/models.sha256 || bad "the bytes of the sample models on $(basename "$t")"
     done
     echo "3 mistakes named, and the cart's table drawn in the right order"
-    echo "${#MODELS[@]} files, nothing wrong with their models, the same bytes on: $(ls "$OUT/models" | tr '\n' ' ')"
+    echo "${#MODELS[@]} files, nothing wrong with their models, the same bytes on: $(cd "$OUT/models" && echo */ | tr -d /)"
     if [ -z "$VALIDATOR" ]; then echo "SKIPPED: no gltf_validator"; return; fi
     for t in "$OUT"/models/elf/*.glb; do
         "$VALIDATOR" -o "$t" > "$t.json" 2> /dev/null || bad "Khronos's validator on $t"
@@ -138,15 +170,15 @@ part_fuzz() {
 # The approved pictures: a name, a model of build_view_models and how to look at it.
 PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --normals" "tubes:b3:--view above"
     "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain"
-    "solids:solids:--view corner" "panes:panes:--view front --plain")
+    "solids:solids:--view corner" "panes:panes:--view front --plain" "tiles:tiles:--view corner")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()
-    for t in examples/stool examples/shapes examples/solids tests/models/broken tests/models/look; do
+    for t in examples/stool examples/shapes examples/solids tests/models/tiles tests/models/broken tests/models/look; do
         cyrius build "$t.cyr" "$OUT/view/$(basename "$t")" > "$OUT/view/$(basename "$t").log" 2>&1 & jobs+=($!)
     done
     for t in "${jobs[@]}"; do wait "$t" || return 1; done
-    for t in stool shapes solids; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
+    for t in stool shapes solids tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
     for i in 0 1 2 3; do "$OUT/view/broken" build "$OUT/view/b$i.glb" --set mistake=$i > /dev/null || return 1; done
 }
 view_ready() { # 0 when katachi-view is built and can draw; else says why not
@@ -216,8 +248,8 @@ part_view() {
 
 if [ "${1:-}" = golden ]; then
     rm -rf "$OUT/golden"
-    models "$OUT/golden" "" || exit 1
-    sums "$OUT/golden" > tests/golden/models.sha256
+    models "$OUT/golden/elf" "" || exit 1
+    sums "$OUT/golden/elf" > tests/golden/models.sha256
     cat tests/golden/models.sha256
     exit 0
 fi

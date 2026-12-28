@@ -3,6 +3,7 @@
 include "src/lib.cyr"
 include "tests/measure.cyr"
 
+# Makes `p` a list of two parameters.
 fn start(p: *KatachiParams) {
     katachi_params_drop(p);
     katachi_number(p, "height", 0.5, 0.25, 2.0, "how high");
@@ -10,6 +11,7 @@ fn start(p: *KatachiParams) {
     return 0;
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var p: KatachiParams;

@@ -70,7 +70,7 @@ Bloodshot does everything in one repository. AGNOS already has owners for most o
 | Vectors, curves, distance functions, triangulation | hisab |
 | Real-time rendering, materials, glTF loading. Path tracing, if it is ever wanted | soorat |
 | Physics, cloth, fluids | impetus, pravash |
-| Images and textures | ranga, rasa. Getting textures ready for a game: a library of its own (§1.5) |
+| Images and textures | ranga, rasa. Getting textures ready for a game: hada (§1.5) |
 | Video editing | tazama |
 | Sound | dhvani, naad |
 | Placing models in a game | salai, kiran |
@@ -103,8 +103,8 @@ Open, and decided before the frontend begins:
 
 ### 1.5 Textures: a library of their own
 
-AGNOS has most parts of a texture pipeline and nothing that joins them. On 2026-12-27 the maintainer decided that it gets a repository of its own; the
-[plan for it](texture-library-plan.md) is written and waits for a name.
+AGNOS has most parts of a texture pipeline and nothing that joins them. Since 2026-12-27 it has a repository of its own:
+[hada](https://github.com/MacCracken/hada) (肌, skin), whose first user katachi is.
 
 katachi's part is small: a material that names its images, and the images in the `.glb`. Today it writes neither. That is phase 5.3 of the
 [roadmap](roadmap.md), and the library's first use.
@@ -173,7 +173,7 @@ Checked in the sources on 2026-12-27.
 | L2 | soorat | **Node transforms.** The mesh loader ignores them; only skeletons use them. Until then the exporter applies every transform to the vertices | M1, worked around |
 | L3 | soorat, mabda | **The GPU route on AMD.** mabda reports that its wgpu route on AMD cards is deprecated, and soorat 2.1.0 uses it. Software Vulkan needs wgpu too. **Answered in M2** from their roadmaps: nothing yet. soorat moves when mabda compiles shaders for its own backends, planned for mabda 5; the old route works until then ([ADR 0010](../adr/0010-a-picture-shows-mistakes-first.md)) | M2, when soorat moves |
 | L4 | soorat | **The mirror table together with glTF.** `sr_create_brdf_lut_texture` is only in the `gpu-optics` bundle, which can't be combined with `gpu-gltf`. Until then `katachi-view` makes its own by an approximation | M2, worked around |
-| L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing | images on models, 0.3.0 |
+| L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing | bumps and changing roughness in `katachi-view`. Worked around since phase 5.3: it draws the average roughness, and no bumps |
 | K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. After kiran 2.0.0 | kiran as a consumer |
 
 Nothing has been filed. Each row is checked against the target's issues and CHANGELOG first.

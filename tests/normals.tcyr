@@ -79,6 +79,7 @@ fn first_cut(m: *KatachiMesh): i64 {
     return cut[0];
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;
@@ -157,7 +158,8 @@ fn main() {
     katachi_normals_drop(&n);
 
     test_group("a corner that points inward has the larger angle");
-    # An L lies flat at the origin's inner corner, 270 degrees of it. One wall of 90 degrees stands on each of two edges.
+    # An L lies flat at the origin's inner corner, 270 degrees of it. One wall of 90 degrees stands on each of two
+    # edges.
     katachi_drop(&m);
     katachi_part(&m, "step");
     katachi_vertex(&m, 0.0, 0.0, 0.0);

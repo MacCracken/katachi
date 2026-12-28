@@ -9,6 +9,7 @@ fn size(m: *KatachiMesh): i64 {
     return katachi_parts(m) * 1000000000 + katachi_vertices(m) * 1000000 + katachi_faces(m) * 1000 + c.len;
 }
 
+# Adds a triangle to the part that is being made.
 fn triangle(m: *KatachiMesh, a, b, c): i64 {
     var ids: i64[3];
     ids[0] = a;
@@ -37,6 +38,7 @@ fn refused(m: *KatachiMesh, code, before, what: cstring) {
     return 0;
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;

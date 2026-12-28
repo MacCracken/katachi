@@ -8,6 +8,7 @@
 include "lib/sankoch-zlib.cyr"
 include "lib/chitra.cyr"
 
+# The picture in the file `path`, or 0.
 fn load(path) {
     var len = 0;
     var bytes = file_read_whole_max(path, 268435456, &len);
@@ -16,12 +17,14 @@ fn load(path) {
     return chitra_image_decode_budget_via(fl_allocator(), bytes, len, 268435456, &err);
 }
 
+# Prints a number and a space.
 fn number(n) {
     fmt_int(n);
     print(" ", 1);
     return 0;
 }
 
+# Runs the command: the exit code.
 fn main() {
     alloc_init();
     args_init();

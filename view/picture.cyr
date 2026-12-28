@@ -57,6 +57,7 @@ fn kv_picture(p: *KvPicture, width, height, rgb): i64 {
     return 1;
 }
 
+# Frees the pixels of `p`.
 fn kv_picture_drop(p: *KvPicture): i64 {
     if (p.px != 0) { fl_free(p.px); }
     p.px = 0;

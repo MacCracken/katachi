@@ -3,6 +3,7 @@
 
 include "tests/paint.cyr"
 
+# Judges the table of the cart, with either rider hidden: the exit code.
 fn judge(): i64 {
     alloc_init();
     var p: KatachiParams;

@@ -3,7 +3,9 @@
 # These are the numbers of glTF 2.0's metallic-roughness material. Colors are given as they appear on a screen,
 # 0xRRGGBB in sRGB, and stored as the linear values that glTF takes.
 
-struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; }
+# color_map, normal_map, orm_map: numbers of pictures, or 0 (src/image.cyr).
+struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; color_map;
+    normal_map; orm_map; }
 
 # Material `id`, from 1.
 fn _katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial {

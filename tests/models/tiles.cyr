@@ -1,0 +1,42 @@
+# tiles.cyr — two boxes with a loud picture of 4 by 4 texels that has to repeat, four times to a side: for the approved
+# pictures of katachi-view. The left one is matt. The right one has the same material, but a second picture makes it a
+# polished metal.
+
+include "src/lib.cyr"
+
+# Orange with a white corner, black, teal and white, and one that says "smooth metal" everywhere. Made with Python's
+# zlib.
+const LOUD_LENGTH = 91;
+const SMOOTH_LENGTH = 73;
+var loud = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x04\x00\x00\x00\x04\x08"
+    + "\x02\x00"
+    + "\x00\x00\x26\x93\x09\x29\x00\x00\x00\x22\x49\x44\x41\x54\x78\xda\x63\xf8\xd0\x23\x02\x44\x72\x72\x1a\x40\xc4"
+    + "\x00\xe2\x7c\x78\x06\xe5\x88\x54\x34\x01\x11\x90\x0f\x44\x28\x1c\x00\x1b\x94\x18\x57\x66\x9a\xea\x3c\x00\x00"
+    + "\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+var smooth = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x02\x08"
+    + "\x02\x00"
+    + "\x00\x00\xfd\xd4\x9a\x73\x00\x00\x00\x10\x49\x44\x41\x54\x78\xda\x63\xf8\x2f\xf2\x1f\x88\x18\x20\x14\x00\x3a"
+    + "\x06\x08\x49\xa5\x30\xe9\x75\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+# A box of 1 metre at x, painted with material `id`.
+fn tile(m: *KatachiMesh, id, x: f64) {
+    var part = katachi_box(m, "tile", 1.0, 1.0, 1.0);
+    katachi_uv_box(m, part, 0.25);
+    katachi_paint(m, part, id);
+    return katachi_move(m, part, x, 0.5, 0.0);
+}
+
+# Both boxes.
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var matt = katachi_material(m, "matt", 0xFFFFFF, 0.0, 0.9);
+    katachi_map(m, matt, KATACHI_COLOR_MAP, loud, LOUD_LENGTH);
+    var metal = katachi_material(m, "metal", 0xFFFFFF, 1.0, 1.0);
+    katachi_map(m, metal, KATACHI_COLOR_MAP, loud, LOUD_LENGTH);
+    katachi_map(m, metal, KATACHI_ORM_MAP, smooth, SMOOTH_LENGTH);
+    tile(m, matt, -0.6);
+    tile(m, metal, 0.6);
+    return 0;
+}
+
+var r = katachi_main("tiles", 0, &build);
+sys_exit_group(r);

@@ -93,6 +93,7 @@ fn hull(m: *KatachiMesh) {
     return part;
 }
 
+# One solid of each sort, on a ground.
 fn build(m: *KatachiMesh, p: *KatachiParams) {
     var brass = katachi_material(m, "brass", 0xC9A227, 1.0, 0.35);
     var glaze = katachi_material(m, "blue glaze", 0x1F5FA8, 0.0, 0.2);

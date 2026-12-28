@@ -38,6 +38,8 @@ fn katachi_path_points(p: *KatachiPath): i64 {
     var b: *KatachiBuf = _katachi_points(p);
     return b.len;
 }
+
+# The first thing that went wrong with the outline, or KATACHI_ERR_NONE.
 #must_use
 fn katachi_path_error(p: *KatachiPath): i64 { return p.error; }
 

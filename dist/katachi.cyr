@@ -5,9 +5,9 @@
 
 # Requires (compile-verified; the leaves of dist/katachi.deps):
 include "lib/freelist.cyr"
+include "lib/io.cyr"
 include "lib/sort.cyr"
 include "lib/float_text.cyr"
-include "lib/io.cyr"
 include "lib/args.cyr"
 
 # --- error.cyr ---
@@ -41,6 +41,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_WAY = 18;            # a sweep that can't follow its way
     KATACHI_ERR_ORDER = 19;          # triangles that no order of drawing gets right
     KATACHI_ERR_VIEW = 20;           # a table without a viewer, or with one inside the model
+    KATACHI_ERR_IMAGE = 21;          # a picture that can't be read, or is no PNG or JPEG
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -75,6 +76,7 @@ fn katachi_error_text(code): cstring {
     }
     if (code == KATACHI_ERR_ORDER) { return "no order of drawing is right: two parts pass through each other"; }
     if (code == KATACHI_ERR_VIEW) { return "the model doesn't say where it is seen from, or that is inside it"; }
+    if (code == KATACHI_ERR_IMAGE) { return "a picture can't be read, or is no PNG or JPEG"; }
     return "unknown error";
 }
 
@@ -238,6 +240,8 @@ fn katachi_path_points(p: *KatachiPath): i64 {
     var b: *KatachiBuf = _katachi_points(p);
     return b.len;
 }
+
+# The first thing that went wrong with the outline, or KATACHI_ERR_NONE.
 #must_use
 fn katachi_path_error(p: *KatachiPath): i64 { return p.error; }
 
@@ -562,6 +566,7 @@ struct KatachiMesh {
     error; error_part; error_face;
     budget;                                          # the most triangles it may have, or 0
     view: KatachiView;
+    images: KatachiBuf; folder; lost;                # see src/image.cyr
 }
 
 # Stands for every part where a function takes one.
@@ -614,6 +619,7 @@ fn katachi_drop(m: *KatachiMesh): i64 {
         fl_free(p.name);
     }
     _katachi_materials_drop(m);
+    _katachi_images_drop(m);
     katachi_buf_drop(_katachi_vertices(m));
     katachi_buf_drop(_katachi_corners(m));
     katachi_buf_drop(_katachi_faces(m));
@@ -628,6 +634,8 @@ fn katachi_error(m: *KatachiMesh): i64 { return m.error; }
 # The part where it went wrong, or 0, and the number of the face in that part, or -1.
 #must_use
 fn katachi_error_part(m: *KatachiMesh): i64 { return m.error_part; }
+
+# The number of the face where it went wrong, in its part, or -1.
 #must_use
 fn katachi_error_face(m: *KatachiMesh): i64 { return m.error_face; }
 
@@ -647,11 +655,15 @@ fn katachi_parts(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_parts(m);
     return b.len;
 }
+
+# How many vertices the mesh has.
 #must_use
 fn katachi_vertices(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_vertices(m);
     return b.len;
 }
+
+# How many faces it has.
 #must_use
 fn katachi_faces(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_faces(m);
@@ -856,7 +868,9 @@ fn katachi_sharp(m: *KatachiMesh, k): i64 {
 # These are the numbers of glTF 2.0's metallic-roughness material. Colors are given as they appear on a screen,
 # 0xRRGGBB in sRGB, and stored as the linear values that glTF takes.
 
-struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; }
+# color_map, normal_map, orm_map: numbers of pictures, or 0 (src/image.cyr).
+struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; color_map;
+    normal_map; orm_map; }
 
 # Material `id`, from 1.
 fn _katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial {
@@ -939,6 +953,148 @@ fn katachi_paint(m: *KatachiMesh, part, id): i64 {
         if (part == KATACHI_ALL || f.part == part) { f.material = id; }
     }
     return KATACHI_ERR_NONE;
+}
+
+# --- image.cyr ---
+
+# image.cyr — the maps of a material: pictures of its color, its bumps, and its occlusion, roughness and metalness.
+#
+# katachi neither makes nor unpacks a picture. It takes the bytes of a PNG or JPEG, the two that glTF 2.0 knows, and
+# puts them into the .glb as they are. hada makes them (ADR 0012).
+
+# Which map a picture is, with the channels that glTF gives them. KATACHI_COLOR_MAP: colors in sRGB.
+# KATACHI_NORMAL_MAP: directions, y pointing up. KATACHI_ORM_MAP: occlusion in red, roughness in green, metalness in
+# blue.
+enum KatachiMap {
+    KATACHI_COLOR_MAP = 1;
+    KATACHI_NORMAL_MAP = 2;
+    KATACHI_ORM_MAP = 3;
+}
+
+# The bytes of a picture, and what they are.
+struct KatachiImage { bytes; len; sort; }
+enum KatachiImageSort {
+    _KATACHI_PNG = 1;
+    _KATACHI_JPEG = 2;
+}
+
+const _KATACHI_IMAGE_MAX = 268435456;                # the largest file that is read, in bytes
+
+# The mesh's list of pictures, and number `id` of it, from 1.
+fn _katachi_images(m: *KatachiMesh): *KatachiBuf { var p = m; return p + offsetof(KatachiMesh, images); }
+fn _katachi_image_at(m: *KatachiMesh, id): *KatachiImage {
+    var b: *KatachiBuf = _katachi_images(m);
+    return b.ptr + (id - 1) * sizeof(KatachiImage);
+}
+
+# How many different pictures the mesh has.
+#must_use
+fn katachi_images(m: *KatachiMesh): i64 {
+    var b: *KatachiBuf = _katachi_images(m);
+    return b.len;
+}
+
+# Frees all pictures.
+fn _katachi_images_drop(m: *KatachiMesh): i64 {
+    for (var i = 1; i <= katachi_images(m); i = i + 1) {
+        var a: *KatachiImage = _katachi_image_at(m, i);
+        fl_free(a.bytes);
+    }
+    return katachi_buf_drop(_katachi_images(m));
+}
+
+# What the `len` bytes at `bytes` are, by their first ones: a PNG (its specification, 5.2), a JPEG (ITU T.81, B.1.1.3),
+# or 0.
+fn _katachi_image_sort(bytes, len): i64 {
+    if (bytes == 0 || len < 12) { return 0; }
+    if (memeq(bytes, "\x89PNG\r\n\x1A\n", 8) == 1) { return _KATACHI_PNG; }
+    if (memeq(bytes, "\xFF\xD8\xFF", 3) == 1) { return _KATACHI_JPEG; }
+    return 0;
+}
+
+# The number of the picture in these bytes, which are copied; the same one again when the mesh has it already. 0 when
+# memory is refused.
+fn _katachi_image_add(m: *KatachiMesh, bytes, len, sort): i64 {
+    for (var i = 1; i <= katachi_images(m); i = i + 1) {
+        var a: *KatachiImage = _katachi_image_at(m, i);
+        if (a.len == len) { if (memeq(a.bytes, bytes, len) == 1) { return i; } }
+    }
+    var copy = fl_alloc(len);
+    if (copy == 0) { return 0; }
+    if (_katachi_buf_add(_katachi_images(m), 1, sizeof(KatachiImage)) == 0) {
+        fl_free(copy);
+        return 0;
+    }
+    memcpy(copy, bytes, len);
+    var a: *KatachiImage = _katachi_image_at(m, katachi_images(m));
+    a.bytes = copy;
+    a.len = len;
+    a.sort = sort;
+    return katachi_images(m);
+}
+
+# Gives material `id` the PNG or JPEG in the `len` bytes at `bytes` as its map `map`, a KatachiMap; they are copied. The
+# material's own color, metal and roughness multiply what the maps say, so 0xFFFFFF, 1.0 and 1.0 show them as they are.
+fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (id < 1 || id > katachi_materials(m) || map < KATACHI_COLOR_MAP || map > KATACHI_ORM_MAP) {
+        return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
+    }
+    var sort = _katachi_image_sort(bytes, len);
+    if (sort == 0) { return _katachi_fail(m, KATACHI_ERR_IMAGE, 0, -1); }
+    var image = _katachi_image_add(m, bytes, len, sort);
+    if (image == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    var a: *KatachiMaterial = _katachi_material_at(m, id);
+    if (map == KATACHI_COLOR_MAP) { a.color_map = image; }
+    if (map == KATACHI_NORMAL_MAP) { a.normal_map = image; }
+    if (map == KATACHI_ORM_MAP) { a.orm_map = image; }
+    return KATACHI_ERR_NONE;
+}
+
+# The same with the file `path`. It is looked for from the folder that katachi_images_in named, or else from the one
+# where the program was started. When it can't be used, katachi_error_image names it; so `path` has to stay.
+fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    var folder = m.folder;
+    if (folder == 0 || load8(path) == 47) { folder = ""; }
+    var n = strlen(folder);
+    var whole = fl_alloc(n + strlen(path) + 2);
+    if (whole == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    memcpy(whole, folder, n);
+    if (n > 0) {
+        store8(whole + n, 47);
+        n = n + 1;
+    }
+    memcpy(whole + n, path, strlen(path) + 1);
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), whole, _KATACHI_IMAGE_MAX, &len);
+    fl_free(whole);
+    if (bytes == 0) {
+        if (len == -12) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }      # ENOMEM
+        len = 0;
+    }
+    var bad = katachi_map(m, id, map, bytes, len);
+    if (bad == KATACHI_ERR_IMAGE) { m.lost = path; }
+    if (bytes != 0) { fl_free(bytes); }
+    return bad;
+}
+
+# Says from which folder katachi_map_file looks for its files. The text has to stay. The commands of a model take it
+# from --images.
+fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64 {
+    m.folder = folder;
+    return 0;
+}
+
+# The path of the picture that couldn't be used, or 0.
+#must_use
+fn katachi_error_image(m: *KatachiMesh): cstring { return m.lost; }
+
+# 1 when material `id` has a map, so that its faces need places in a texture.
+fn _katachi_mapped(m: *KatachiMesh, id): i64 {
+    if (id == 0) { return 0; }
+    var a: *KatachiMaterial = _katachi_material_at(m, id);
+    return a.color_map + a.normal_map + a.orm_map > 0;
 }
 
 # --- move.cyr ---
@@ -2825,23 +2981,98 @@ fn _katachi_cut(m: *KatachiMesh, normals, out: *i64): i64 {
     return KATACHI_ERR_NONE;
 }
 
+# --- tangent.cyr ---
+
+# tangent.cyr — which way a normal map lies on the surface: at each vertex, where its u goes.
+#
+# glTF 2.0 (3.7.2.1) lets a file leave this to whoever draws it, but not every program can work it out. The direction is
+# made as MikkTSpace does (Mikkelsen 2008, "Simulation of Wrinkled Surfaces Revisited"): that of each triangle, laid
+# into the surface at the vertex and weighted by the triangle's angle there. Triangles whose texture is mirrored share
+# no vertex with others; the fourth number says which they are, so that y points up on both.
+
+# Twice the area of the triangle of corners c[0], c[1] and c[2] in the texture: below 0 when it lies there the right way
+# around, since v runs down, and above 0 when it is mirrored.
+fn _katachi_uv_turn(m: *KatachiMesh, c: *i64): f64 {
+    var o: *KatachiCorner = _katachi_corner_at(m, c[0]);
+    var a: *KatachiCorner = _katachi_corner_at(m, c[1]);
+    var b: *KatachiCorner = _katachi_corner_at(m, c[2]);
+    return (a.u - o.u) * (b.v - o.v) - (b.u - o.u) * (a.v - o.v);
+}
+
+# The fourth number of the tangents of that triangle: 1, or -1 when it is mirrored.
+fn _katachi_uv_side(m: *KatachiMesh, c: *i64): f64 {
+    if (_katachi_uv_turn(m, c) > 0.0) { return -1.0; }
+    return 1.0;
+}
+
+# Adds the direction of the triangle of corners c[0] to c[2] to the sums, 3 f64 for each vertex of the file, of its own
+# three, whose numbers are the words at `points`. `normals` has 3 f64 for each corner. A triangle without area in the
+# texture has none.
+fn _katachi_tangent_add(m: *KatachiMesh, c: *i64, points: *i64, normals, sums): i64 {
+    var turn: f64 = _katachi_uv_turn(m, c);
+    if (turn == 0.0) { return 0; }
+    var o: *KatachiCorner = _katachi_corner_at(m, c[0]);
+    var a: *KatachiCorner = _katachi_corner_at(m, c[1]);
+    var b: *KatachiCorner = _katachi_corner_at(m, c[2]);
+    var p: f64[3];
+    var q: f64[3];
+    var along: f64[3];
+    _katachi_between(m, o.vertex, a.vertex, &p);
+    _katachi_between(m, o.vertex, b.vertex, &q);
+    for (var k = 0; k < 3; k = k + 1) { along[k] = (p[k] * (b.v - o.v) - q[k] * (a.v - o.v)) / turn; }
+    for (var i = 0; i < 3; i = i + 1) {
+        var n: *f64 = _katachi_f64s(normals + c[i] * 24);
+        var part: f64 = hvec3d_dot(&along, n);
+        var t: f64[3];
+        for (var k = 0; k < 3; k = k + 1) { t[k] = along[k] - part * n[k]; }
+        var long: f64 = hvec3d_length(&t);
+        if (!(long > 0.0)) { continue; }
+        var x: f64[3];
+        var at = _katachi_corner_vertex(m, c[i]);
+        _katachi_between(m, at, _katachi_corner_vertex(m, c[(i + 1) % 3]), &p);
+        _katachi_between(m, at, _katachi_corner_vertex(m, c[(i + 2) % 3]), &q);
+        hvec3d_cross(&x, &p, &q);
+        var angle: f64 = ganita_f64_atan2_cr(hvec3d_length(&x), hvec3d_dot(&p, &q));
+        var sum: *f64 = _katachi_f64s(sums + points[i] * 24);
+        for (var k = 0; k < 3; k = k + 1) { sum[k] = sum[k] + angle * t[k] / long; }
+    }
+    return 0;
+}
+
+# Makes the sum at `sum` a direction of length 1 on the surface whose normal is the 3 f32 at `normal`. Without a sum it
+# is any such direction.
+fn _katachi_tangent_done(sum: *f64, normal): i64 {
+    var n: f64[3];
+    for (var k = 0; k < 3; k = k + 1) { n[k] = f32_to(load32(normal + 4 * k)); }
+    if (!(hvec3d_length(sum) > 0.000000001)) {
+        var axis: f64[3];
+        memset(&axis, 0, 24);
+        if (f64_abs(n[0]) < 0.6) { axis[0] = 1.0; } else { axis[1] = 1.0; }
+        var part: f64 = hvec3d_dot(&axis, &n);
+        for (var k = 0; k < 3; k = k + 1) { sum[k] = axis[k] - part * n[k]; }
+    }
+    hvec3d_normalize_or_zero(sum, sum);
+    return 0;
+}
+
 # --- glb.cyr ---
 
 # glb.cyr — writes a mesh as a glTF 2.0 binary file (Khronos Group, "glTF 2.0 Specification").
 #
 # Each part becomes a node with a mesh of its own name, and in it one primitive for each material its faces have, in
-# the order they first appear. Corners that agree in position, normal and texture place share a vertex. Numbers are
-# rounded once, from f64 to f32. The same mesh always gives the same bytes: the file has no date and no version of
-# katachi in it.
+# the order they first appear. Corners that agree in position, normal and texture place share a vertex; a material with
+# a normal map also gets tangents (src/tangent.cyr). Numbers are rounded once, from f64 to f32. The same mesh always
+# gives the same bytes: the file has no date and no version of katachi in it.
 
 # What a file is put together from. `failed` is 1 once memory was refused.
 struct KatachiGlb {
     views: KatachiBuf; accessors: KatachiBuf; meshes: KatachiBuf; nodes: KatachiBuf; materials: KatachiBuf;
-    bin: KatachiBuf; points: KatachiBuf; chain: KatachiBuf; indices: KatachiBuf;
+    bin: KatachiBuf; points: KatachiBuf; chain: KatachiBuf; indices: KatachiBuf; images: KatachiBuf;
     failed; views_made; vertices; triangles;
 }
 
-const _KATACHI_POINT = 32;                           # a vertex: position, normal and texture place, 8 f32
+# A vertex: position, normal and texture place, 8 f32, and one more: the side of its tangent, or 0 without a normal map.
+const _KATACHI_POINT = 36;
 
 fn _katachi_glb_buf(g: *KatachiGlb, offset): *KatachiBuf { var p = g; return p + offset; }
 
@@ -2957,13 +3188,14 @@ fn _katachi_put_bound(g: *KatachiGlb, b: *KatachiBuf, p, n, sign): i64 {
 
 # The number in this primitive of the vertex that corner `i` needs: one made before for the same mesh vertex when all
 # its numbers agree, else a new one. `heads` has the newest one of each mesh vertex, plus 1, and `chain` the one before.
-fn _katachi_point(g: *KatachiGlb, m: *KatachiMesh, i, normals, heads: *i64): i64 {
+fn _katachi_point(g: *KatachiGlb, m: *KatachiMesh, i, side: f64, normals, heads: *i64): i64 {
     var points: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, points));
     var chain: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, chain));
     var c: *KatachiCorner = _katachi_corner_at(m, i);
     var v: *KatachiVertex = _katachi_vertex_at(m, c.vertex);
     var n: *f64 = _katachi_f64s(normals + i * 24);
-    var t: u8[32];
+    var t: u8[_KATACHI_POINT];
+    store32(&t + 32, f32_from(side));
     store32(&t, f32_from(v.x));
     store32(&t + 4, f32_from(v.y));
     store32(&t + 8, f32_from(v.z));
@@ -2989,6 +3221,40 @@ fn _katachi_point(g: *KatachiGlb, m: *KatachiMesh, i, normals, heads: *i64): i64
     return points.len - 1;
 }
 
+# The tangents of the points of this primitive, 4 f32 each, at the end of the data: 1, or 0 when memory is refused.
+fn _katachi_put_tangents(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *i64): i64 {
+    var points: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, points));
+    var indices: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, indices));
+    var list: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, accessors));
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var sums = _katachi_words(3 * points.len);
+    if (sums == 0) {
+        g.failed = 1;
+        return 0;
+    }
+    var at = 0;
+    for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        if (f.material != id) { continue; }
+        var from = 3 * _katachi_first_triangle(f, k);
+        for (var i = 0; i < 3 * (f.count - 2); i = i + 3) {
+            _katachi_tangent_add(m, cut + from + i, _katachi_i64s(indices.ptr + at * 8), normals, sums);
+            at = at + 3;
+        }
+    }
+    var tan = _katachi_accessor(g, points.len, 16, "VEC4", 5126, 34962);
+    for (var i = 0; i < points.len && tan != 0; i = i + 1) {
+        var sum: *f64 = _katachi_f64s(sums + i * 24);
+        var point = points.ptr + i * _KATACHI_POINT;
+        _katachi_tangent_done(sum, point + 12);
+        for (var k = 0; k < 3; k = k + 1) { store32(tan + i * 16 + k * 4, f32_from(sum[k] + 0.0)); }
+        store32(tan + i * 16 + 12, load32(point + 32));
+    }
+    _katachi_put(g, list, "}");
+    fl_free(sums);
+    return tan != 0;
+}
+
 # Writes the faces of part `part` that have material `id` as one primitive into the list `out`.
 fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *i64, heads: *i64,
   out: *KatachiBuf): i64 {
@@ -2997,6 +3263,11 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
     var indices: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, indices));
     var list: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, accessors));
     var p: *KatachiPart = _katachi_part_at(m, part);
+    var bumps = 0;
+    if (id != 0) {
+        var a: *KatachiMaterial = _katachi_material_at(m, id);
+        bumps = a.normal_map != 0;
+    }
     points.len = 0;
     chain.len = 0;
     indices.len = 0;
@@ -3010,8 +3281,10 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
             g.failed = 1;
             return 0;
         }
+        var side: f64 = 0.0;
         for (var i = 0; i < 3 * (f.count - 2); i = i + 1) {
-            var number = _katachi_point(g, m, cut[from + i], normals, heads);
+            if (bumps == 1 && i % 3 == 0) { side = _katachi_uv_side(m, cut + from + i); }
+            var number = _katachi_point(g, m, cut[from + i], side, normals, heads);
             store64(to + i * 8, number);
         }
     }
@@ -3034,6 +3307,7 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
     if (tex == 0) { return 0; }
     for (var i = 0; i < n; i = i + 1) { memcpy(tex + i * 8, points.ptr + i * _KATACHI_POINT + 24, 8); }
     _katachi_put(g, list, "}");
+    if (bumps == 1) { if (_katachi_put_tangents(g, m, part, id, normals, cut) == 0) { return 0; } }
     var wide = n > 65535;                            # 65535 itself is not an index: it means "start again"
     var ix = 0;
     if (wide == 1) { ix = _katachi_accessor(g, indices.len, 4, "SCALAR", 5125, 34963); }
@@ -3053,8 +3327,12 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
     _katachi_put_int(g, out, first + 1);
     _katachi_put(g, out, ",\"TEXCOORD_0\":");
     _katachi_put_int(g, out, first + 2);
+    if (bumps == 1) {
+        _katachi_put(g, out, ",\"TANGENT\":");
+        _katachi_put_int(g, out, first + 3);
+    }
     _katachi_put(g, out, "},\"indices\":");
-    _katachi_put_int(g, out, first + 3);
+    _katachi_put_int(g, out, first + 3 + bumps);
     _katachi_put(g, out, ",\"material\":");
     var written = id - 1;
     if (id == 0) { written = katachi_materials(m); }            # the plain grey comes after the others
@@ -3064,6 +3342,47 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
 
 # ── the file ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+# `name` as a texture of a material: picture number `image`, from 1. Nothing for 0. A texture has the number of its
+# picture, and no sampler: glTF then repeats it both ways.
+fn _katachi_put_texture(g: *KatachiGlb, b: *KatachiBuf, name: cstring, image): i64 {
+    if (image == 0) { return 0; }
+    _katachi_put(g, b, ",\"");
+    _katachi_put(g, b, name);
+    _katachi_put(g, b, "\":{\"index\":");
+    _katachi_put_int(g, b, image - 1);
+    return _katachi_put(g, b, "}");
+}
+
+# Puts every picture of `m` into the data as it is, each in a view of its own.
+fn _katachi_put_images(g: *KatachiGlb, m: *KatachiMesh): i64 {
+    var bin: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, bin));
+    var views: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, views));
+    var list: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, images));
+    for (var i = 1; i <= katachi_images(m); i = i + 1) {
+        var a: *KatachiImage = _katachi_image_at(m, i);
+        var at = bin.len;
+        var p = _katachi_buf_add(bin, (a.len + 3) & ~3, 1);
+        if (p == 0) {
+            g.failed = 1;
+            return 0;
+        }
+        memcpy(p, a.bytes, a.len);
+        _katachi_put(g, views, ",{\"buffer\":0,\"byteOffset\":");
+        _katachi_put_int(g, views, at);
+        _katachi_put(g, views, ",\"byteLength\":");
+        _katachi_put_int(g, views, a.len);
+        _katachi_put(g, views, "}");
+        _katachi_put_comma(g, list);
+        _katachi_put(g, list, "{\"bufferView\":");
+        _katachi_put_int(g, list, g.views_made);
+        if (a.sort == _KATACHI_PNG) { _katachi_put(g, list, ",\"mimeType\":\"image/png\"}"); }
+        else { _katachi_put(g, list, ",\"mimeType\":\"image/jpeg\"}"); }
+        g.views_made = g.views_made + 1;
+    }
+    return 0;
+}
+
+# One material.
 fn _katachi_put_material(g: *KatachiGlb, a: *KatachiMaterial): i64 {
     var b: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, materials));
     _katachi_put_comma(g, b);
@@ -3079,7 +3398,11 @@ fn _katachi_put_material(g: *KatachiGlb, a: *KatachiMaterial): i64 {
     _katachi_put_f32(g, b, f32_from(a.metal));
     _katachi_put(g, b, ",\"roughnessFactor\":");
     _katachi_put_f32(g, b, f32_from(a.rough));
+    _katachi_put_texture(g, b, "baseColorTexture", a.color_map);
+    _katachi_put_texture(g, b, "metallicRoughnessTexture", a.orm_map);
     _katachi_put(g, b, "}");
+    _katachi_put_texture(g, b, "normalTexture", a.normal_map);
+    _katachi_put_texture(g, b, "occlusionTexture", a.orm_map);
     if (a.two_sided == 1) { _katachi_put(g, b, ",\"doubleSided\":true"); }
     return _katachi_put(g, b, "}");
 }
@@ -3140,6 +3463,17 @@ fn _katachi_assemble(g: *KatachiGlb, m: *KatachiMesh, out: *KatachiBuf): i64 {
     _katachi_put_list(g, out, "nodes", _katachi_glb_buf(g, offsetof(KatachiGlb, nodes)));
     _katachi_put_list(g, out, "meshes", _katachi_glb_buf(g, offsetof(KatachiGlb, meshes)));
     _katachi_put_list(g, out, "materials", _katachi_glb_buf(g, offsetof(KatachiGlb, materials)));
+    if (katachi_images(m) > 0) {
+        _katachi_put(g, out, ",\"textures\":[");
+        for (var i = 0; i < katachi_images(m); i = i + 1) {
+            if (i > 0) { _katachi_put(g, out, ","); }
+            _katachi_put(g, out, "{\"source\":");
+            _katachi_put_int(g, out, i);
+            _katachi_put(g, out, "}");
+        }
+        _katachi_put(g, out, "]");
+        _katachi_put_list(g, out, "images", _katachi_glb_buf(g, offsetof(KatachiGlb, images)));
+    }
     _katachi_put_list(g, out, "accessors", _katachi_glb_buf(g, offsetof(KatachiGlb, accessors)));
     _katachi_put_list(g, out, "bufferViews", _katachi_glb_buf(g, offsetof(KatachiGlb, views)));
     _katachi_put(g, out, ",\"buffers\":[{\"byteLength\":");
@@ -3171,7 +3505,7 @@ fn _katachi_glb_drop(g: *KatachiGlb): i64 {
 }
 
 # How much a file holds.
-struct KatachiSummary { parts; vertices; triangles; bytes; }
+struct KatachiSummary { parts; vertices; triangles; images; bytes; }
 
 # Writes `m` as a glTF binary file into `out`, a buffer of bytes that the caller has initialized and will drop. What it
 # holds is counted in `told`, unless that is 0. An error code; on an error `out` is empty.
@@ -3205,6 +3539,7 @@ fn katachi_glb(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary): i64 {
         for (var i = 1; i <= katachi_materials(m); i = i + 1) { _katachi_put_material(&g, _katachi_material_at(m, i)); }
         if (plain == 1) {
             var grey: KatachiMaterial;
+            memset(&grey, 0, sizeof(KatachiMaterial));
             grey.name = "plain";
             grey.red = _katachi_linear(0xC8);
             grey.green = grey.red;
@@ -3214,12 +3549,14 @@ fn katachi_glb(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary): i64 {
             grey.two_sided = 0;
             _katachi_put_material(&g, &grey);
         }
+        if (g.failed == 0) { _katachi_put_images(&g, m); }
         bad = _katachi_assemble(&g, m, out);
     }
     if (bad == KATACHI_ERR_NONE && told != 0) {
         told.parts = katachi_parts(m);
         told.vertices = g.vertices;
         told.triangles = g.triangles;
+        told.images = katachi_images(m);
         told.bytes = out.len;
     }
     _katachi_glb_drop(&g);
@@ -3858,7 +4195,8 @@ fn katachi_save_table(m: *KatachiMesh, title: cstring, path: cstring, told: *Kat
 # check.cyr — finds what is wrong with a finished model, by name and place.
 #
 # Some things are only wrong when the model says so: how many triangles are too many (katachi_budget), and which parts
-# need places in a texture (katachi_textured). A surface that is open on purpose has a two-sided material.
+# need places in a texture (katachi_textured); faces whose material has a map need them anyway. A surface that is open
+# on purpose has a two-sided material.
 
 # The names are for programs and never change; codes are append-only.
 enum KatachiProblemKind {
@@ -3903,19 +4241,21 @@ fn katachi_problems(r: *KatachiReport, kind): i64 {
     return sum;
 }
 
-# How many problems are in the list, and number `i` of them, from 0.
+# How many problems are in the list.
 #must_use
 fn katachi_problems_kept(r: *KatachiReport): i64 {
     var b: *KatachiBuf = _katachi_report_list(r);
     return b.len;
 }
+
+# Number `i` of the problems in the list, from 0.
 #must_use
 fn katachi_problem(r: *KatachiReport, i): *KatachiProblem {
     var b: *KatachiBuf = _katachi_report_list(r);
     return b.ptr + i * sizeof(KatachiProblem);
 }
 
-# The fixed name of a kind of problem, and what it means.
+# The fixed name of a kind of problem.
 #must_use
 fn katachi_problem_name(kind): cstring {
     if (kind == KATACHI_OPEN_EDGE) { return "open_edge"; }
@@ -3928,6 +4268,8 @@ fn katachi_problem_name(kind): cstring {
     if (kind == KATACHI_BAD_NUMBER) { return "bad_number"; }
     return "refused";
 }
+
+# What a kind of problem means, in lower case and without a full stop.
 #must_use
 fn katachi_problem_text(kind): cstring {
     if (kind == KATACHI_OPEN_EDGE) { return "a hole: no other face shares this edge"; }
@@ -4190,7 +4532,7 @@ fn _katachi_check_all(m: *KatachiMesh, r: *KatachiReport): i64 {
             ok = _katachi_found_face(m, r, KATACHI_FLAT_FACE, k);
             sound[f.part] = 0;
         }
-        if (p.textured > 0 && _katachi_uv_area(m, k) == 0.0 && ok == 1) {
+        if ((p.textured > 0 || _katachi_mapped(m, f.material) == 1) && _katachi_uv_area(m, k) == 0.0 && ok == 1) {
             ok = _katachi_found_face(m, r, KATACHI_NO_UV, k);
         }
     }
@@ -4284,6 +4626,8 @@ fn katachi_params_count(p: *KatachiParams): i64 {
     var b: *KatachiBuf = _katachi_params_list(p);
     return b.len;
 }
+
+# The first thing that went wrong with the list, or KATACHI_ERR_NONE.
 #must_use
 fn katachi_params_error(p: *KatachiParams): i64 { return p.error; }
 
@@ -4419,6 +4763,9 @@ fn katachi_set(p: *KatachiParams, text: cstring): i64 {
 #     cup build OUT.glb [--set NAME=VALUE]...      write the model
 #     cup table OUT.cyr [--set NAME=VALUE]...      write it as integer tables, for a viewer that it names
 #
+# A model with pictures looks for them from the folder where it is started. The last three take --images FOLDER to look
+# from another one.
+#
 # The exit code is 0, 1 when the model or the file failed or something is wrong with it, and 2 when the command line is
 # wrong.
 
@@ -4502,6 +4849,11 @@ fn _katachi_say_error(title: cstring, m: *KatachiMesh): i64 {
             _katachi_warn(&t);
         }
     }
+    if (katachi_error_image(m) != 0) {
+        _katachi_warn(": ");
+        _katachi_warn(katachi_error_image(m));
+        _katachi_warn("\n--images FOLDER says from where the model's pictures are looked for");
+    }
     _katachi_warn("\n");
     return 1;
 }
@@ -4516,6 +4868,7 @@ fn _katachi_usage(title: cstring): i64 {
     _katachi_warn(" build OUT.glb [--set NAME=VALUE]...\n       ");
     _katachi_warn(title);
     _katachi_warn(" table OUT.cyr [--set NAME=VALUE]...\n");
+    _katachi_warn("check, build and table take --images FOLDER: from where the model's pictures are looked for\n");
     return 2;
 }
 
@@ -4537,6 +4890,7 @@ fn _katachi_build(title: cstring, m: *KatachiMesh, path: cstring): i64 {
     _katachi_say_count(told.parts, "part", "parts", 1);
     _katachi_say_count(told.vertices, "vertex", "vertices", 0);
     _katachi_say_count(told.triangles, "triangle", "triangles", 0);
+    if (told.images > 0) { _katachi_say_count(told.images, "picture", "pictures", 0); }
     _katachi_say_count(told.bytes, "byte", "bytes", 0);
     println("");
     return 0;
@@ -4597,13 +4951,22 @@ fn _katachi_say_problem(m: *KatachiMesh, p: *KatachiProblem, json): i64 {
         _katachi_say_value(p.z, 0);
         if (json == 1) { _katachi_say("]"); } else { _katachi_say(")"); }
     }
+    var lost = 0;
+    if (p.error == KATACHI_ERR_IMAGE) { lost = katachi_error_image(m); }
     if (json == 1) {
+        if (lost != 0) {
+            _katachi_say(",\"picture\":");
+            _katachi_say_quoted(lost);
+        }
         _katachi_say(",\"text\":");
         _katachi_say_quoted(text);
         return _katachi_say("}");
     }
     _katachi_say(": ");
-    return println(text);
+    if (lost == 0) { return println(text); }
+    _katachi_say(text);
+    _katachi_say(": ");
+    return println(lost);
 }
 
 const _KATACHI_LINES = 10;                           # how many problems of a kind the text shows
@@ -4663,9 +5026,10 @@ enum KatachiCommand {
 }
 
 # Makes the model with the parameters in `p` and does what `command` says with it: the exit code.
-fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstring, json): i64 {
+fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstring, json, folder: cstring): i64 {
     var m: KatachiMesh;
     katachi_init(&m);
+    katachi_images_in(&m, folder);
     fncall2(build, &m, p);
     var r = 0;
     if (katachi_params_error(p) != KATACHI_ERR_NONE) {
@@ -4695,6 +5059,7 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
     var writes = command == _KATACHI_BUILD || command == _KATACHI_TABLE;
     var json = 0;
     var path = 0;
+    var folder = 0;
     var i = 2;
     while (i < argc()) {
         var word = argv(i);
@@ -4710,6 +5075,9 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
                 _katachi_warn("\n");
                 return 2;
             }
+        } elif (streq(word, "--images") == 1 && command != _KATACHI_PARAMS && i + 1 < argc()) {
+            i = i + 1;
+            folder = argv(i);
         } elif (streq(word, "--json") == 1 && writes == 0) { json = 1; }
         elif (writes == 1 && path == 0 && load8(word) != 45) { path = word; }
         else { return _katachi_usage(title); }
@@ -4717,7 +5085,7 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
     }
     if (command == _KATACHI_PARAMS) { return _katachi_say_params(p, json); }
     if (writes == 1 && path == 0) { return _katachi_usage(title); }
-    return _katachi_make(title, p, build, command, path, json);
+    return _katachi_make(title, p, build, command, path, json, folder);
 }
 
 # Runs the model called `title`: the exit code. `declare` and `build` are the addresses of its two functions; the first

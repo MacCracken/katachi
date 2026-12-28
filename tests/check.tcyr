@@ -14,6 +14,8 @@ fn found(m: *KatachiMesh, kind, n, first: *KatachiProblem, what: cstring) {
     katachi_report_drop(&r);
     return katachi_drop(m);
 }
+
+# Checks that nothing is wrong with `m`, and empties it.
 fn clean(m: *KatachiMesh, what: cstring) {
     var none: KatachiProblem;
     return found(m, KATACHI_OPEN_EDGE, 0, &none, what);
@@ -41,6 +43,7 @@ fn sides(m: *KatachiMesh, left_out, flipped) {
     return 0;
 }
 
+# Open, flipped and shared edges.
 fn edges(m: *KatachiMesh) {
     var p: KatachiProblem;
     test_group("open_edge");
@@ -90,6 +93,7 @@ fn edges(m: *KatachiMesh) {
     return katachi_drop(m);
 }
 
+# Faces without area, and too many triangles.
 fn faces(m: *KatachiMesh) {
     var p: KatachiProblem;
     test_group("flat_face");
@@ -135,6 +139,7 @@ fn faces(m: *KatachiMesh) {
     return 0;
 }
 
+# Missing and overlapping places in a texture.
 fn places(m: *KatachiMesh) {
     var p: KatachiProblem;
     test_group("no_uv");
@@ -179,6 +184,7 @@ fn places(m: *KatachiMesh) {
     return 0;
 }
 
+# What can't be made or written.
 fn refusals(m: *KatachiMesh) {
     var p: KatachiProblem;
     test_group("bad_number and refused");
@@ -216,6 +222,7 @@ fn refusals(m: *KatachiMesh) {
     return 0;
 }
 
+# Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;

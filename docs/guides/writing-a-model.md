@@ -85,6 +85,35 @@ The part is a number, or `KATACHI_ALL`.
 | `katachi_two_sided(m, material)` | lets it be seen from both sides: a flag, a ground without an underside |
 | `katachi_paint(m, part, material)` | gives the part that material |
 
+## Pictures on a material
+
+A material can have a PNG or JPEG for its color, for its bumps, and for occlusion, roughness and metalness in one, with the channels that glTF gives them.
+[hada](https://github.com/MacCracken/hada) makes such pictures.
+
+```cyrius
+var oak = katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
+katachi_map_file(m, oak, KATACHI_COLOR_MAP, "examples/textures/oak-color.png");
+katachi_map_file(m, oak, KATACHI_NORMAL_MAP, "examples/textures/oak-normal.png");
+katachi_map_file(m, oak, KATACHI_ORM_MAP, "examples/textures/oak-orm.png");
+```
+
+| Call | Does |
+|---|---|
+| `katachi_map_file(m, material, map, path)` | gives the material the picture in a file |
+| `katachi_map(m, material, map, bytes, len)` | the same with bytes in memory, which are copied |
+
+The material's own color, metal and roughness multiply what the pictures say. White and a roughness of 1 show them as they are; another color tints them.
+
+The path is looked for from the folder where the program is started. From elsewhere, `--images FOLDER` names the one to look from:
+
+```sh
+cd /tmp && ~/Repos/katachi/build/stool build stool.glb --images ~/Repos/katachi
+```
+
+The pictures go into the `.glb` as they are, and one that several materials use is in it once. A texture repeats beyond its edge, so the places may lie outside
+of 0 to 1. `katachi_uv_box` with the width of the board in metres is right for wood: the grain runs along v. To cut two parts from different places of the
+board, move a part before that call and back after it, as the legs of the [stool](../../examples/stool.cyr) do.
+
 ## Places in a texture
 
 Every shape comes with places for its corners: u to the right and v down, 0 to 1 across the texture. These replace them. A face is a number in its
@@ -138,7 +167,7 @@ It prints each problem with a fixed name, the part, the face and the place, and 
 | `bad_number`, `refused` | what the model asked for can't be made or written, with the reason |
 
 Some of them need a word from the model: `katachi_budget(m, 500)` sets the most triangles it may have, and `katachi_textured(m, part, once)` says that a
-part has a texture. `once` is 1 when no two faces may lie on the same place. Two parts that pass through each other are not found yet.
+part has a texture; a part whose material has a picture is looked at anyway. `once` is 1 when no two faces may lie on the same place. Two parts that pass through each other are not found yet.
 
 ## Looking at it
 

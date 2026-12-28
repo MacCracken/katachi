@@ -5,6 +5,7 @@
 
 include "src/lib.cyr"
 
+# Its parameter.
 fn declare(p: *KatachiParams) {
     katachi_whole(p, "mistake", 0, 0, 3, "which one");
     return 0;
@@ -37,6 +38,7 @@ fn box(m: *KatachiMesh, without, turned) {
     return part;
 }
 
+# A box with the mistake that is asked for.
 fn build(m: *KatachiMesh, p: *KatachiParams) {
     var mistake = katachi_param_whole(p, "mistake");
     var blue = katachi_material(m, "blue", 0x3B6EA5, 0.0, 0.5);
