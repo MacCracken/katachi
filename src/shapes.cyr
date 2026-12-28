@@ -1,0 +1,303 @@
+# shapes.cyr — the basic shapes. Each is a new part around the origin; move it afterwards.
+#
+# Sizes are in metres. Round shapes are made of flat faces: `segments` counts them around the Y axis. Their vertices
+# lie on the true surface, so a shape is a little smaller than the round one it stands for. Edges that are edges on the
+# real thing, such as a cylinder's rim, are sharp.
+
+# The most segments, rings or sides.
+const KATACHI_MAX_SEGMENTS = 4096;
+
+# The sine and cosine of k/n of a full turn, at s and c. The fraction is reduced to an eighth of a turn in whole
+# numbers first, so that opposite and mirrored points of a ring match exactly.
+fn _katachi_circle(k, n, s: *f64, c: *f64): i64 {
+    var quarter = (4 * k) / n;
+    var rem = 4 * k - quarter * n;                   # rem/n of a quarter turn is left
+    var rs: f64 = 0.0;
+    var rc: f64 = 1.0;
+    if (2 * rem == n) {
+        rs = f64_sqrt(0.5);
+        rc = rs;
+    } elif (rem != 0) {
+        var small = rem;
+        if (2 * rem > n) { small = n - rem; }
+        var a: f64 = f64_from(small) * 1.5707963267948966 / f64_from(n);         # π / 2
+        rs = ganita_f64_sin_cr(a);
+        rc = ganita_f64_cos_cr(a);
+        if (2 * rem > n) {
+            var swap: f64 = rs;
+            rs = rc;
+            rc = swap;
+        }
+    }
+    quarter = quarter & 3;
+    if (quarter == 0) { s[0] = rs; c[0] = rc; }
+    if (quarter == 1) { s[0] = rc; c[0] = -rs; }
+    if (quarter == 2) { s[0] = -rs; c[0] = -rc; }
+    if (quarter == 3) { s[0] = -rc; c[0] = rs; }
+    return 0;
+}
+
+# 1 when `x` is a length above zero that the mesh takes; else notes an error.
+fn _katachi_length(m: *KatachiMesh, x: f64): i64 {
+    if (x > 0.0 && _katachi_near(x) == 1) { return 1; }
+    _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+    return 0;
+}
+
+# 1 when n is a number of segments from `least` on; else notes an error.
+fn _katachi_count(m: *KatachiMesh, n, least): i64 {
+    if (n >= least && n <= KATACHI_MAX_SEGMENTS) { return 1; }
+    _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1);
+    return 0;
+}
+
+# Ends a shape: its part, or 0 with everything taken away again when something failed.
+fn _katachi_shape(m: *KatachiMesh, part): i64 {
+    if (m.error == KATACHI_ERR_NONE) { return part; }
+    _katachi_unpart(m);
+    m.error_part = 0;
+    m.error_face = -1;
+    return 0;
+}
+
+# A face of three or four corners; d is -1 for three.
+fn _katachi_small(m: *KatachiMesh, a, b, c, d): i64 {
+    var ids: i64[4];
+    ids[0] = a;
+    ids[1] = b;
+    ids[2] = c;
+    ids[3] = d;
+    var n = 4;
+    if (d < 0) { n = 3; }
+    return katachi_face(m, &ids, n);
+}
+
+# The texture corners of a four-sided face, from bottom left counter-clockwise.
+fn _katachi_square(m: *KatachiMesh, left: f64, right: f64, top: f64, bottom: f64): i64 {
+    katachi_uv(m, 0, left, bottom);
+    katachi_uv(m, 1, right, bottom);
+    katachi_uv(m, 2, right, top);
+    return katachi_uv(m, 3, left, top);
+}
+
+# A ring of n vertices at height y and radius r, counter-clockwise seen from above, starting on the X axis: the first.
+fn _katachi_ring(m: *KatachiMesh, r: f64, y: f64, n): i64 {
+    var first = -1;
+    var s: f64[1];
+    var c: f64[1];
+    for (var k = 0; k < n; k = k + 1) {
+        _katachi_circle(k, n, &s, &c);
+        var i = katachi_vertex(m, r * c[0], y, -(r * s[0]));
+        if (k == 0) { first = i; }
+    }
+    return first;
+}
+
+# The band between the ring that starts at `low` and the one above it at `high`, texture rows `bottom` to `top`.
+fn _katachi_band(m: *KatachiMesh, low, high, n, top: f64, bottom: f64, sharp): i64 {
+    for (var k = 0; k < n; k = k + 1) {
+        var next = (k + 1) % n;
+        _katachi_small(m, low + k, low + next, high + next, high + k);
+        _katachi_square(m, f64_from(k) / f64_from(n), f64_from(k + 1) / f64_from(n), top, bottom);
+        if (sharp == 1) {
+            katachi_sharp(m, 0);
+            katachi_sharp(m, 2);
+        }
+    }
+    return 0;
+}
+
+# The triangles between the ring at `ring` and the single vertex `tip`, above it (up 1) or below (up 0).
+fn _katachi_fan(m: *KatachiMesh, ring, tip, n, up, tip_v: f64, ring_v: f64, sharp): i64 {
+    for (var k = 0; k < n; k = k + 1) {
+        var next = (k + 1) % n;
+        var a: f64 = f64_from(k) / f64_from(n);
+        var b: f64 = f64_from(k + 1) / f64_from(n);
+        var mid: f64 = (a + b) / 2.0;
+        if (up == 1) {
+            _katachi_small(m, ring + k, ring + next, tip, -1);
+            katachi_uv(m, 0, a, ring_v);
+            katachi_uv(m, 1, b, ring_v);
+        } else {
+            _katachi_small(m, ring + next, ring + k, tip, -1);
+            katachi_uv(m, 0, b, ring_v);
+            katachi_uv(m, 1, a, ring_v);
+        }
+        katachi_uv(m, 2, mid, tip_v);
+        if (sharp == 1) { katachi_sharp(m, 0); }
+    }
+    return 0;
+}
+
+# A flat lid on the ring at `ring`, looking up (up 1) or down (up 0), its texture a disc in the square.
+fn _katachi_lid(m: *KatachiMesh, ring, n, up): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return -1; }
+    var ids = _katachi_words(n);
+    if (ids == 0) {
+        _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+        return -1;
+    }
+    for (var k = 0; k < n; k = k + 1) {
+        var at = k;
+        if (up == 0) { at = n - 1 - k; }
+        store64(ids + k * 8, ring + at);
+    }
+    var f = katachi_face(m, ids, n);
+    var s: f64[1];
+    var c: f64[1];
+    for (var k = 0; k < n; k = k + 1) {
+        var at = k;
+        if (up == 0) { at = n - 1 - k; }
+        _katachi_circle(at, n, &s, &c);
+        if (up == 1) { katachi_uv(m, k, 0.5 + 0.5 * c[0], 0.5 - 0.5 * s[0]); }
+        else { katachi_uv(m, k, 0.5 + 0.5 * c[0], 0.5 + 0.5 * s[0]); }
+        katachi_sharp(m, k);
+    }
+    fl_free(ids);
+    return f;
+}
+
+# A flat rectangle that looks up, `width` along X and `depth` along Z: its part, or 0. It has no underside.
+fn katachi_plane(m: *KatachiMesh, name: cstring, width: f64, depth: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_length(m, width) == 0 || _katachi_length(m, depth) == 0) { return 0; }
+    var part = katachi_part(m, name);
+    if (part == 0) { return 0; }
+    var x: f64 = width / 2.0;
+    var z: f64 = depth / 2.0;
+    katachi_vertex(m, -x, 0.0, z);
+    katachi_vertex(m, x, 0.0, z);
+    katachi_vertex(m, x, 0.0, -z);
+    katachi_vertex(m, -x, 0.0, -z);
+    _katachi_small(m, 0, 1, 2, 3);
+    _katachi_square(m, 0.0, 1.0, 0.0, 1.0);
+    return _katachi_shape(m, part);
+}
+
+# A box, `width` along X, `height` along Y and `depth` along Z: its part, or 0. Each side has the whole texture.
+fn katachi_box(m: *KatachiMesh, name: cstring, width: f64, height: f64, depth: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_length(m, width) == 0 || _katachi_length(m, height) == 0 || _katachi_length(m, depth) == 0) {
+        return 0;
+    }
+    var part = katachi_part(m, name);
+    if (part == 0) { return 0; }
+    var x: f64 = width / 2.0;
+    var y: f64 = height / 2.0;
+    var z: f64 = depth / 2.0;
+    katachi_vertex(m, -x, -y, z);                    # 0 to 3: the front, from bottom left counter-clockwise
+    katachi_vertex(m, x, -y, z);
+    katachi_vertex(m, x, y, z);
+    katachi_vertex(m, -x, y, z);
+    katachi_vertex(m, -x, -y, -z);                   # 4 to 7: the same behind them
+    katachi_vertex(m, x, -y, -z);
+    katachi_vertex(m, x, y, -z);
+    katachi_vertex(m, -x, y, -z);
+    for (var side = 0; side < 6; side = side + 1) {
+        if (side == 0) { _katachi_small(m, 0, 1, 2, 3); }        # front
+        if (side == 1) { _katachi_small(m, 1, 5, 6, 2); }        # right
+        if (side == 2) { _katachi_small(m, 5, 4, 7, 6); }        # back
+        if (side == 3) { _katachi_small(m, 4, 0, 3, 7); }        # left
+        if (side == 4) { _katachi_small(m, 3, 2, 6, 7); }        # top
+        if (side == 5) { _katachi_small(m, 4, 5, 1, 0); }        # bottom
+        _katachi_square(m, 0.0, 1.0, 0.0, 1.0);
+        for (var k = 0; k < 4; k = k + 1) { katachi_sharp(m, k); }
+    }
+    return _katachi_shape(m, part);
+}
+
+# A cone cut off flat, `bottom` and `top` being its radii and `height` along Y: its part, or 0. One radius may be 0,
+# which gives a pointed cone.
+fn katachi_cone(m: *KatachiMesh, name: cstring, bottom: f64, top: f64, height: f64, segments): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_length(m, height) == 0 || _katachi_count(m, segments, 3) == 0) { return 0; }
+    if (bottom != 0.0) { if (_katachi_length(m, bottom) == 0) { return 0; } }
+    if (top != 0.0 || bottom == 0.0) { if (_katachi_length(m, top) == 0) { return 0; } }
+    var part = katachi_part(m, name);
+    if (part == 0) { return 0; }
+    var y: f64 = height / 2.0;
+    if (bottom != 0.0 && top != 0.0) {
+        var low = _katachi_ring(m, bottom, -y, segments);
+        var high = _katachi_ring(m, top, y, segments);
+        _katachi_band(m, low, high, segments, 0.0, 1.0, 1);
+        _katachi_lid(m, high, segments, 1);
+        _katachi_lid(m, low, segments, 0);
+        return _katachi_shape(m, part);
+    }
+    var up = 1;
+    var r: f64 = bottom;
+    var ring_y: f64 = -y;
+    if (bottom == 0.0) {
+        up = 0;
+        r = top;
+        ring_y = y;
+    }
+    var ring = _katachi_ring(m, r, ring_y, segments);
+    var tip = katachi_vertex(m, 0.0, -ring_y, 0.0);
+    if (tip >= 0) {
+        var v: *KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
+        v.peak = 1;
+    }
+    var tip_v: f64 = 0.0;
+    if (up == 0) { tip_v = 1.0; }
+    _katachi_fan(m, ring, tip, segments, up, tip_v, 1.0 - tip_v, 1);
+    _katachi_lid(m, ring, segments, 1 - up);
+    return _katachi_shape(m, part);
+}
+
+# A cylinder of radius `radius`, `height` along Y: its part, or 0.
+fn katachi_cylinder(m: *KatachiMesh, name: cstring, radius: f64, height: f64, segments): i64 {
+    return katachi_cone(m, name, radius, radius, height, segments);
+}
+
+# A ball of radius `radius`, `rings` counting its bands from pole to pole, at least 2: its part, or 0.
+fn katachi_sphere(m: *KatachiMesh, name: cstring, radius: f64, segments, rings): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_length(m, radius) == 0 || _katachi_count(m, segments, 3) == 0 || _katachi_count(m, rings, 2) == 0) {
+        return 0;
+    }
+    var part = katachi_part(m, name);
+    if (part == 0) { return 0; }
+    var s: f64[1];
+    var c: f64[1];
+    var north = katachi_vertex(m, 0.0, radius, 0.0);
+    for (var i = 1; i < rings; i = i + 1) {
+        _katachi_circle(i, 2 * rings, &s, &c);
+        _katachi_ring(m, radius * s[0], radius * c[0], segments);
+    }
+    var south = katachi_vertex(m, 0.0, -radius, 0.0);
+    var n: f64 = f64_from(rings);
+    _katachi_fan(m, 1, north, segments, 1, 0.0, 1.0 / n, 0);
+    for (var i = 1; i < rings - 1; i = i + 1) {
+        var high = 1 + (i - 1) * segments;
+        _katachi_band(m, high + segments, high, segments, f64_from(i) / n, f64_from(i + 1) / n, 0);
+    }
+    _katachi_fan(m, 1 + (rings - 2) * segments, south, segments, 0, 1.0, f64_from(rings - 1) / n, 0);
+    return _katachi_shape(m, part);
+}
+
+# A ring lying flat: `radius` from its middle to the middle of the tube, `tube` the tube's own radius and smaller, and
+# `sides` the faces around the tube. Its part, or 0.
+fn katachi_torus(m: *KatachiMesh, name: cstring, radius: f64, tube: f64, segments, sides): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_length(m, radius) == 0 || _katachi_length(m, tube) == 0) { return 0; }
+    if (_katachi_count(m, segments, 3) == 0 || _katachi_count(m, sides, 3) == 0) { return 0; }
+    if (tube >= radius) {
+        _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+        return 0;
+    }
+    var part = katachi_part(m, name);
+    if (part == 0) { return 0; }
+    var s: f64[1];
+    var c: f64[1];
+    for (var j = 0; j < sides; j = j + 1) {
+        _katachi_circle(j, sides, &s, &c);
+        _katachi_ring(m, radius + tube * c[0], tube * s[0], segments);
+    }
+    var n: f64 = f64_from(sides);
+    for (var j = 0; j < sides; j = j + 1) {
+        var above = (j + 1) % sides;
+        _katachi_band(m, j * segments, above * segments, segments, 1.0 - f64_from(j + 1) / n, 1.0 - f64_from(j) / n, 0);
+    }
+    return _katachi_shape(m, part);
+}

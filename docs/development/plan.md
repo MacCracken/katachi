@@ -1,7 +1,8 @@
 # katachi: 3D modeler plan
 
 > **ACCEPTED, 2026-12-27**: the maintainer chose the name (D1) and took D2 to D11 as proposed. **M0 is done**: the repository exists, the
-> decisions are [ADRs](../adr/README.md), and the four [probes](#probes) are answered. No library code yet; M1 is next.
+> decisions are [ADRs](../adr/README.md), and the four [probes](#probes) are answered. **M1 is
+> done** too: a model of basic shapes is written as a glTF file that soorat loads and Khronos's validator accepts. M2 is next.
 
 **In one sentence:** a Cyrius library for writing 3D models as programs, with tools that check them, show them and export them as glTF.
 
@@ -23,7 +24,7 @@ A model is a small Cyrius program. The finished program is the model's own comma
 katachi-view cup.glb cup.png         # a picture of it
 ```
 
-A sketch of the source. The names are not final:
+A sketch of the source. The lathe comes with M3; [examples/stool.cyr](../../examples/stool.cyr) is a model that works today:
 
 ```cyrius
 fn cup(m, p) {
@@ -113,11 +114,11 @@ Checked in the sources on 2026-12-27.
 | Curves | hisab: Bezier, Catmull-Rom, B-spline, NURBS | — |
 | Filling a flat outline | hisab `triangulate_polygon`: exact decisions, one simple outline | outlines with holes |
 | Mesh structure | hisab `halfedge_from_triangles`, neighbours, boundary test | triangles only, and it can't be edited |
-| Basic shapes | soorat: cube, sphere, plane, cylinder | cone, torus, rounded box |
+| Basic shapes | soorat: cube, sphere, plane, cylinder. katachi has these, cone and torus since M1 | rounded box, with the bevels of M4 |
 | Solids | hisab: sphere, box and capsule distances; union, intersection, subtraction, smooth union | more shapes; turning a solid into a mesh |
 | Repeatable math | the standard library's `ganita_f64_sin_cr` and the rest of that tier: correctly rounded, so equal on every target | — |
 | Undo, redo, save points | muharrir 0.24.1 | — |
-| glTF reading | soorat 2.1.0, strict | writing |
+| glTF | soorat 2.1.0 reads it strictly; katachi writes it since M1 | — |
 | Pictures | soorat: PBR, shadows, environment light, PNG from a render target | a program that sets up a scene around one model |
 
 ---
@@ -150,7 +151,8 @@ Nothing has been filed. Each row is checked against the target's issues and CHAN
 
 - Faces with any number of corners, because bevels and subdivision work badly on triangles. Triangles are made on export.
 - Vertices and faces live in arrays and are named by index. The order depends only on the calls made, never on a hash.
-- Each corner has its own normal, UV and color, so a hard edge or a UV seam needs no doubled vertices while editing.
+- Each corner has its own UV, and its own normal in the end, so a hard edge or a UV seam needs no doubled vertices while editing. Colors at
+  the corners come with the baked shading of M5.
 - Edges can be marked sharp. Normals are computed at the end, weighted by angle.
 - An operation that would leave a broken mesh returns an error and changes nothing.
 
@@ -179,7 +181,7 @@ Each ends with the tests of §8, `cyrius audit`, benchmarks and the CHANGELOG. *
 | | Work | Done when |
 |---|---|---|
 | **M0** ✅ | Repository from `cyrius init`, the decisions as ADRs, the probes below | done, 2026-12-27 |
-| **M1 First model** | the mesh, basic shapes, transforms, materials (color, metalness, roughness), normals, parameters, glTF writer, `build` and `params` | soorat loads the file, and it passes Khronos's glTF validator |
+| **M1 First model** ✅ | the mesh, basic shapes, transforms, materials (color, metalness, roughness), normals, parameters, glTF writer, `build` and `params` | done, 2026-12-27: soorat loads the file, and it passes Khronos's glTF validator without a warning |
 | **M2 Seeing it** | `katachi-view`: automatic framing, floor, three lights, several angles on one sheet, wireframe, normals | one command turns a `.glb` into a picture that shows a mistake |
 | **M3 Real shapes** | outlines with holes; extrude, lathe, sweep and loft; mirror and repeat; simple UVs; all checks except `self_overlap` and `thin_part`; integer tables, sorted for one view | mine-cart runs with its cart from a model of at most 45 triangles, and `mine-cart --check` passes |
 | **M4 Editing** | inset, bevel, extrude a face, cut, bridge, Catmull-Clark subdivision with sharp edges | a hard-surface prop with rounded edges and clean checks |

@@ -1,0 +1,115 @@
+# buf.cyr — a growing block of memory on the freelist, for bytes and records.
+#
+# The code that owns a buffer knows the size of its elements and passes it. A refused allocation leaves the buffer as
+# it was. A zeroed record is an empty buffer.
+
+# `ptr` is 0 while nothing is allocated; `len` counts elements, `cap` the bytes of the block.
+struct KatachiBuf { ptr; len; cap; }
+
+# The most bytes one buffer may hold: 2^40, so that no size computed here overflows.
+const _KATACHI_BUF_MAX = 1099511627776;
+
+# Makes `b` empty without freeing anything: for a new record.
+fn katachi_buf_init(b: *KatachiBuf): i64 {
+    b.ptr = 0;
+    b.len = 0;
+    b.cap = 0;
+    return 0;
+}
+
+# Frees what `b` holds and leaves it empty.
+fn katachi_buf_drop(b: *KatachiBuf): i64 {
+    if (b.ptr != 0) { fl_free(b.ptr); }
+    return katachi_buf_init(b);
+}
+
+# Room in `b` for `need` elements of `size` bytes: 1, or 0 when memory is refused.
+#must_use
+fn _katachi_buf_room(b: *KatachiBuf, need, size): i64 {
+    if (need < 0 || need > _KATACHI_BUF_MAX / size) { return 0; }
+    if (need * size <= b.cap) { return 1; }
+    var cap = 2 * b.cap;
+    if (cap < 64) { cap = 64; }
+    if (cap < need * size) { cap = need * size; }
+    var p = fl_alloc(cap);
+    if (p == 0) { return 0; }
+    if (b.len > 0) { memcpy(p, b.ptr, b.len * size); }
+    if (b.ptr != 0) { fl_free(b.ptr); }
+    b.ptr = p;
+    b.cap = cap;
+    return 1;
+}
+
+# Adds `n` elements of `size` bytes, all zero: the address of the first, or 0 when memory is refused.
+#must_use
+fn _katachi_buf_add(b: *KatachiBuf, n, size): i64 {
+    if (n < 0 || n > _KATACHI_BUF_MAX) { return 0; }
+    if (_katachi_buf_room(b, b.len + n, size) == 0) { return 0; }
+    var p = b.ptr + b.len * size;
+    memset(p, 0, n * size);
+    b.len = b.len + n;
+    return p;
+}
+
+# Adds the `n` bytes at `src` to a buffer of bytes: 1, or 0 when memory is refused.
+#must_use
+fn _katachi_buf_bytes(b: *KatachiBuf, src, n): i64 {
+    var p = _katachi_buf_add(b, n, 1);
+    if (p == 0) { return 0; }
+    memcpy(p, src, n);
+    return 1;
+}
+
+# `n` zeroed words of scratch memory, freed with fl_free, or 0.
+#must_use
+fn _katachi_words(n): i64 {
+    if (n < 0 || n > _KATACHI_BUF_MAX / 8) { return 0; }
+    var p = fl_alloc(n * 8 + 8);
+    if (p != 0) { memset(p, 0, n * 8 + 8); }
+    return p;
+}
+
+# The address `p` as a pointer to words, or to f64.
+fn _katachi_i64s(p): *i64 { return p; }
+fn _katachi_f64s(p): *f64 { return p; }
+
+# 1 when the NUL-terminated `s` is UTF-8 and has at least one byte (RFC 3629: no overlong forms, no surrogates,
+# nothing above U+10FFFF).
+#must_use
+fn _katachi_utf8(s): i64 {
+    if (s == 0 || load8(s) == 0) { return 0; }
+    var i = 0;
+    while (load8(s + i) != 0) {
+        var c = load8(s + i);
+        var more = 0;
+        var low = 0x80;                      # the range of the second byte
+        var high = 0xBF;
+        if (c >= 0x80) {
+            if (c < 0xC2 || c > 0xF4) { return 0; }
+            more = 1;
+            if (c >= 0xE0) { more = 2; }
+            if (c >= 0xF0) { more = 3; }
+            if (c == 0xE0) { low = 0xA0; }
+            if (c == 0xED) { high = 0x9F; }
+            if (c == 0xF0) { low = 0x90; }
+            if (c == 0xF4) { high = 0x8F; }
+        }
+        for (var k = 1; k <= more; k = k + 1) {
+            var d = load8(s + i + k);
+            if (d < low || d > high) { return 0; }
+            low = 0x80;
+            high = 0xBF;
+        }
+        i = i + 1 + more;
+    }
+    return 1;
+}
+
+# A copy of the NUL-terminated `s` on the freelist, or 0.
+#must_use
+fn _katachi_copy_text(s): i64 {
+    var n = strlen(s);
+    var p = fl_alloc(n + 1);
+    if (p != 0) { memcpy(p, s, n + 1); }
+    return p;
+}

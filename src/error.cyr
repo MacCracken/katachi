@@ -1,0 +1,57 @@
+# error.cyr — what can go wrong, as codes and as text.
+#
+# A mesh keeps the first error that happened to it, and after that every operation on it does nothing. So a model can
+# be written without checking each call: katachi_error(m) at the end tells whether all of it worked. An operation that
+# fails leaves the mesh as it was.
+
+# Codes are append-only and never renumbered.
+enum KatachiErrorCode {
+    KATACHI_ERR_NONE = 0;
+    KATACHI_ERR_MEMORY = 1;          # an allocation was refused
+    KATACHI_ERR_SIZE = 2;            # a length, angle or position that is not finite, zero, negative or too large
+    KATACHI_ERR_COUNT = 3;           # too few or too many segments, rings or sides
+    KATACHI_ERR_PART = 4;            # there is no such part
+    KATACHI_ERR_VERTEX = 5;          # a face names a vertex its part doesn't have, or one vertex twice
+    KATACHI_ERR_FACE = 6;            # a face with fewer than three corners, or no such corner
+    KATACHI_ERR_FLAT = 7;            # a face without area
+    KATACHI_ERR_OUTLINE = 8;         # a face whose outline crosses itself
+    KATACHI_ERR_MATERIAL = 9;        # there is no such material, or its color or a value is out of range
+    KATACHI_ERR_EMPTY = 10;          # no part, or a part without faces
+    KATACHI_ERR_NAME = 11;           # a name that is empty or not UTF-8
+    KATACHI_ERR_TOO_BIG = 12;        # more than a glTF binary file can hold
+    KATACHI_ERR_FILE = 13;           # the file can't be written
+    KATACHI_ERR_PARAM_UNKNOWN = 14;  # there is no such parameter
+    KATACHI_ERR_PARAM_VALUE = 15;    # not a number, or not a whole one
+    KATACHI_ERR_PARAM_RANGE = 16;    # outside the parameter's range
+    KATACHI_ERR_PARAM_TWICE = 17;    # a parameter declared twice, or with a range that doesn't hold its default
+}
+
+# The text for a code, in lower case and without a full stop.
+#must_use
+fn katachi_error_text(code): cstring {
+    if (code == KATACHI_ERR_NONE) { return "no error"; }
+    if (code == KATACHI_ERR_MEMORY) { return "out of memory"; }
+    if (code == KATACHI_ERR_SIZE) {
+        return "a size, angle or position is not finite, not above zero, or too large";
+    }
+    if (code == KATACHI_ERR_COUNT) { return "too few or too many segments, rings or sides"; }
+    if (code == KATACHI_ERR_PART) { return "there is no such part"; }
+    if (code == KATACHI_ERR_VERTEX) { return "a face names a vertex its part doesn't have, or one twice"; }
+    if (code == KATACHI_ERR_FACE) { return "a face has fewer than three corners, or no such corner"; }
+    if (code == KATACHI_ERR_FLAT) { return "a face has no area"; }
+    if (code == KATACHI_ERR_OUTLINE) { return "the outline of a face crosses itself"; }
+    if (code == KATACHI_ERR_MATERIAL) { return "there is no such material, or one of its values is out of range"; }
+    if (code == KATACHI_ERR_EMPTY) { return "there is nothing to write: no part, or a part without faces"; }
+    if (code == KATACHI_ERR_NAME) { return "a name is empty or not UTF-8"; }
+    if (code == KATACHI_ERR_TOO_BIG) { return "the model is larger than a glTF binary file can be"; }
+    if (code == KATACHI_ERR_FILE) { return "the file can't be written"; }
+    if (code == KATACHI_ERR_PARAM_UNKNOWN) { return "there is no such parameter"; }
+    if (code == KATACHI_ERR_PARAM_VALUE) {
+        return "the value is not a number, or not a whole one where one is needed";
+    }
+    if (code == KATACHI_ERR_PARAM_RANGE) { return "the value is outside the parameter's range"; }
+    if (code == KATACHI_ERR_PARAM_TWICE) {
+        return "a parameter is declared twice, or its default is outside its range";
+    }
+    return "unknown error";
+}

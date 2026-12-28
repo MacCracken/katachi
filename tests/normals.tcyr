@@ -1,0 +1,264 @@
+# normals.tcyr — the directions of faces and corners, where sharp edges stop them, and cutting faces into triangles.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+# Outlines, as x and y in whole units.
+var kite: i64[8] = { 0, 0, 5, -1, 9, 0, 5, 1 };
+var kite_turned: i64[8] = { 5, -1, 9, 0, 5, 1, 0, 0 };
+var square: i64[8] = { 0, 0, 4, 0, 4, 3, 0, 3 };
+var dart: i64[8] = { 0, 0, 4, 2, 0, 4, 1, 2 };
+var dart2: i64[8] = { 1, 2, 0, 0, 4, 2, 0, 4 };
+var ell: i64[12] = { 0, 0, 5, 0, 5, 1, 1, 1, 1, 4, 0, 4 };
+var ell_back: i64[12] = { 0, 4, 1, 4, 1, 1, 5, 1, 5, 0, 0, 0 };
+var line: i64[12] = { 0, 0, 1, 0, 2, 0, 4, 0, 4, 2, 0, 2 };
+var comb: i64[24] = { 0, 0, 9, 0, 9, 5, 8, 5, 8, 1, 6, 1, 6, 5, 5, 5, 5, 1, 1, 1, 1, 5, 0, 5 };
+var bow: i64[8] = { 0, 0, 4, 4, 4, 0, 0, 3 };
+
+# 1 when the 3 f64 at p are (x, y, z) to 1e-15.
+fn is(p, x: f64, y: f64, z: f64): i64 {
+    var a: *f64 = _katachi_f64s(p);
+    var d: f64 = f64_abs(a[0] - x) + f64_abs(a[1] - y) + f64_abs(a[2] - z);
+    return d < 0.0000000000000015;
+}
+
+# How many corners of vertices on the ring of a cylinder's side don't face straight outward from the Y axis.
+fn not_radial(m: *KatachiMesh, n: *KatachiNormals, sides): i64 {
+    var off = 0;
+    for (var k = 0; k < sides; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        for (var i = f.first; i < f.first + f.count; i = i + 1) {
+            var v: *KatachiVertex = ms_point(m, i);
+            var r: f64 = f64_sqrt(v.x * v.x + v.z * v.z);
+            if (is(n.corners + i * 24, v.x / r, 0.0, v.z / r) == 0) { off = off + 1; }
+        }
+    }
+    return off;
+}
+
+# A flat part from n places (x, y pairs in whole units), looking at +Z.
+fn outline(m: *KatachiMesh, xy: *i64, n) {
+    katachi_drop(m);
+    katachi_part(m, "outline");
+    var ids: i64[16];
+    for (var i = 0; i < n; i = i + 1) {
+        katachi_vertex(m, f64_from(xy[2 * i]), f64_from(xy[2 * i + 1]), 0.0);
+        ids[i] = i;
+    }
+    katachi_face(m, &ids, n);
+    return 0;
+}
+
+# The area of the triangles that the mesh is cut into, or -1 after an error. Each must look the way of its face.
+fn cut_area(m: *KatachiMesh): f64 {
+    var n: KatachiNormals;
+    if (katachi_normals(m, &n) != KATACHI_ERR_NONE) { return -1.0; }
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var count = corners.len - 2 * katachi_faces(m);
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * count));
+    var area: f64 = 0.0;
+    if (_katachi_cut(m, n.faces, cut) == KATACHI_ERR_NONE) {
+        for (var i = 0; i < count; i = i + 1) {
+            var one: f64 = _katachi_facing(m, cut[3 * i], cut[3 * i + 1], cut[3 * i + 2], _katachi_f64s(n.faces));
+            if (one <= 0.0) { area = -1000000.0; }
+            area = area + one / 2.0;
+        }
+    } else { area = -1.0; }
+    fl_free(cut);
+    katachi_normals_drop(&n);
+    return area;
+}
+
+# The corner where the first cut of a face of four begins: 0 or 1.
+fn first_cut(m: *KatachiMesh): i64 {
+    var n: KatachiNormals;
+    var cut: i64[6];
+    katachi_normals(m, &n);
+    _katachi_cut(m, n.faces, &cut);
+    katachi_normals_drop(&n);
+    return cut[0];
+}
+
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    var n: KatachiNormals;
+    katachi_init(&m);
+
+    test_group("a box keeps each side's own direction");
+    katachi_box(&m, "box", 1.0, 2.0, 3.0);
+    katachi_normals(&m, &n);
+    var off = 0;
+    for (var i = 0; i < 24; i = i + 1) {
+        if (memeq(n.corners + i * 24, n.faces + i / 4 * 24, 24) != 1) { off = off + 1; }
+    }
+    assert_eq(off, 0, "all 24 corners");
+    assert(is(n.faces, 0.0, 0.0, 1.0) && is(n.faces + 24, 1.0, 0.0, 0.0), "front and right");
+    assert(is(n.faces + 96, 0.0, 1.0, 0.0) && is(n.faces + 120, 0.0, -1.0, 0.0), "top and bottom");
+    katachi_normals_drop(&n);
+    katachi_drop(&m);
+
+    test_group("a cylinder is round at the side and flat on the lids");
+    katachi_cylinder(&m, "cylinder", 0.3, 1.0, 12);
+    katachi_normals(&m, &n);
+    assert_eq(not_radial(&m, &n, 12), 0, "the side's corners face straight away from the axis");
+    var f: *KatachiFace = _katachi_face_at(&m, 12);
+    var lid = 0;
+    for (var i = 0; i < 12; i = i + 1) { lid = lid + is(n.corners + (f.first + i) * 24, 0.0, 1.0, 0.0); }
+    assert_eq(lid, 12, "the lid's corners face up");
+    katachi_normals_drop(&n);
+    katachi_drop(&m);
+
+    test_group("at the point of a cone each face keeps its own");
+    katachi_cone(&m, "cone", 1.0, 0.0, 1.0, 8);
+    katachi_normals(&m, &n);
+    off = 0;
+    for (var k = 0; k < 8; k = k + 1) {
+        f = _katachi_face_at(&m, k);
+        if (memeq(n.corners + (f.first + 2) * 24, n.faces + k * 24, 24) != 1) { off = off + 1; }
+        var y: f64 = load64(n.corners + f.first * 24 + 8);
+        if (!(y > 0.5)) { off = off + 1; }
+    }
+    assert_eq(off, 0, "all eight, and the others lean up");
+    katachi_normals_drop(&n);
+    katachi_drop(&m);
+
+    test_group("a ball's normals point away from its middle");
+    katachi_sphere(&m, "sphere", 2.0, 48, 24);
+    katachi_normals(&m, &n);
+    var worst: f64 = 1.0;
+    var corners: *KatachiBuf = _katachi_corners(&m);
+    for (var i = 0; i < corners.len; i = i + 1) {
+        var v: *KatachiVertex = ms_point(&m, i);
+        var a: *f64 = _katachi_f64s(n.corners + i * 24);
+        var along: f64 = (a[0] * v.x + a[1] * v.y + a[2] * v.z) / 2.0;
+        if (along < worst) { worst = along; }
+    }
+    assert(worst > 0.99998, "to a third of a degree (the cosine is above 0.99998)");
+    assert(is(n.corners + 2 * 24, 0.0, 1.0, 0.0), "straight up at the pole");
+    katachi_normals_drop(&n);
+    katachi_drop(&m);
+
+    test_group("weights go by the angle, not by the number of faces");
+    # Three walls meet at the origin. One of them is cut in two there: it must not count twice.
+    katachi_part(&m, "corner");
+    katachi_vertex(&m, 0.0, 0.0, 0.0);
+    katachi_vertex(&m, 1.0, 0.0, 0.0);
+    katachi_vertex(&m, 0.0, 1.0, 0.0);
+    katachi_vertex(&m, 0.0, 0.0, 1.0);
+    katachi_vertex(&m, 1.0, 1.0, 0.0);
+    _katachi_small(&m, 0, 1, 4, -1);                 # the wall that looks at +Z, in two
+    _katachi_small(&m, 0, 4, 2, -1);
+    _katachi_small(&m, 0, 2, 3, -1);                 # the one that looks at +X
+    _katachi_small(&m, 0, 3, 1, -1);                 # the one that looks at +Y
+    katachi_normals(&m, &n);
+    var third: f64 = 1.0 / f64_sqrt(3.0);
+    assert(is(n.corners, third, third, third), "the corner looks the same way from all three");
+    katachi_normals_drop(&n);
+
+    test_group("a corner that points inward has the larger angle");
+    # An L lies flat at the origin's inner corner, 270 degrees of it. One wall of 90 degrees stands on each of two edges.
+    katachi_drop(&m);
+    katachi_part(&m, "step");
+    katachi_vertex(&m, 0.0, 0.0, 0.0);
+    katachi_vertex(&m, 0.0, 0.0, 2.0);
+    katachi_vertex(&m, -2.0, 0.0, 2.0);
+    katachi_vertex(&m, -2.0, 0.0, -2.0);
+    katachi_vertex(&m, 2.0, 0.0, -2.0);
+    katachi_vertex(&m, 2.0, 0.0, 0.0);
+    katachi_vertex(&m, 0.0, -2.0, 0.0);
+    var six: i64[6];
+    six[0] = 0; six[1] = 5; six[2] = 4; six[3] = 3; six[4] = 2; six[5] = 1;
+    katachi_face(&m, &six, 6);                       # looks up
+    _katachi_small(&m, 5, 0, 6, -1);                 # looks at +Z, 90 degrees at the origin
+    _katachi_small(&m, 0, 1, 6, -1);                 # looks at +X, 90 degrees at the origin
+    katachi_normals(&m, &n);
+    var long: f64 = f64_sqrt(11.0);                  # 270 : 90 : 90 is 3 : 1 : 1
+    assert(is(n.faces, 0.0, 1.0, 0.0) && is(n.faces + 24, 0.0, 0.0, 1.0), "the faces look up and forward");
+    assert(is(n.corners, 1.0 / long, 3.0 / long, 1.0 / long), "three parts up, one forward, one right");
+    katachi_normals_drop(&n);
+
+    test_group("sharp edges by angle");
+    katachi_drop(&m);
+    katachi_part(&m, "corner");
+    katachi_vertex(&m, 0.0, 0.0, 0.0);
+    katachi_vertex(&m, 1.0, 0.0, 0.0);
+    katachi_vertex(&m, 0.0, 1.0, 0.0);
+    katachi_vertex(&m, 0.0, 0.0, 1.0);
+    katachi_vertex(&m, 1.0, 1.0, 0.0);
+    _katachi_small(&m, 0, 1, 4, -1);
+    _katachi_small(&m, 0, 4, 2, -1);
+    _katachi_small(&m, 0, 2, 3, -1);
+    _katachi_small(&m, 0, 3, 1, -1);
+    katachi_sharpen(&m, 1, 89.0);
+    katachi_normals(&m, &n);
+    assert(is(n.corners, 0.0, 0.0, 1.0), "89 degrees parts the walls");
+    assert(memeq(n.corners, n.corners + 3 * 24, 24) == 1, "but not the wall that was cut in two");
+    katachi_normals_drop(&n);
+    katachi_drop(&m);
+    katachi_cylinder(&m, "cylinder", 0.3, 1.0, 12);
+    katachi_sharpen(&m, 1, 31.0);
+    katachi_normals(&m, &n);
+    assert_eq(not_radial(&m, &n, 12), 0, "faces 30 degrees apart stay smooth at 31");
+    katachi_normals_drop(&n);
+    katachi_sharpen(&m, 1, 29.0);
+    katachi_normals(&m, &n);
+    assert_eq(not_radial(&m, &n, 12), 48, "and don't at 29");
+    katachi_normals_drop(&n);
+    katachi_sharpen(&m, 1, 181.0);
+    assert_eq(katachi_error(&m), KATACHI_ERR_SIZE, "181 degrees is refused");
+    katachi_drop(&m);
+
+    test_group("a face without area");
+    katachi_box(&m, "first", 1.0, 1.0, 1.0);
+    katachi_part(&m, "flat");
+    katachi_vertex(&m, 0.0, 0.0, 0.0);
+    katachi_vertex(&m, 1.0, 1.0, 1.0);
+    katachi_vertex(&m, 3.0, 3.0, 3.0);
+    katachi_vertex(&m, 0.0, 5.0, 0.0);
+    _katachi_small(&m, 0, 1, 3, -1);
+    _katachi_small(&m, 0, 1, 2, -1);
+    assert_eq(katachi_normals(&m, &n), KATACHI_ERR_FLAT, "three corners in a line");
+    assert_eq(katachi_error_part(&m) * 10 + katachi_error_face(&m), 21, "face 1 of part 2");
+    assert(n.faces == 0 && n.corners == 0, "nothing to free");
+
+    test_group("cutting into triangles");
+    outline(&m, &square, 4);
+    assert(cut_area(&m) == 12.0, "a rectangle");
+    outline(&m, &dart, 4);
+    assert(cut_area(&m) == 6.0, "a dart, whose fourth corner points inward");
+    outline(&m, &dart2, 4);
+    assert(cut_area(&m) == 6.0, "the same from another corner");
+    outline(&m, &ell, 6);
+    assert(cut_area(&m) == 8.0, "an L");
+    outline(&m, &ell_back, 6);
+    assert(cut_area(&m) == 8.0, "an L seen from behind");
+    outline(&m, &line, 6);
+    assert(cut_area(&m) == 8.0, "a rectangle with corners along one side");
+    outline(&m, &comb, 12);
+    assert(cut_area(&m) == 21.0, "a comb of three teeth");
+    outline(&m, &bow, 4);
+    cut_area(&m);
+    assert_eq(katachi_error(&m), KATACHI_ERR_OUTLINE, "a bow tie is refused");
+
+    test_group("four corners are cut along the shorter diagonal");
+    outline(&m, &kite, 4);
+    assert_eq(first_cut(&m), 1, "from corner 1 to 3");
+    outline(&m, &kite_turned, 4);
+    assert_eq(first_cut(&m), 0, "from corner 0 to 2");
+    outline(&m, &square, 4);
+    assert_eq(first_cut(&m), 0, "from corner 0 to 2 when both are as long");
+
+    test_group("an outline turned out of the plane");
+    outline(&m, &ell, 6);
+    katachi_turn(&m, 1, KATACHI_X, 63.0);
+    katachi_turn(&m, 1, KATACHI_Y, 205.0);
+    assert_close(cut_area(&m), 8.0, 1, "keeps its area");
+
+    katachi_drop(&m);
+    assert_eq(fl_live_count(), 0, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

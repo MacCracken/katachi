@@ -1,0 +1,138 @@
+# mesh.tcyr — parts, vertices and faces made by hand, what is refused, and that a refusal changes nothing.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+# How much a mesh holds, in one number.
+fn size(m: *KatachiMesh): i64 {
+    var c: *KatachiBuf = _katachi_corners(m);
+    return katachi_parts(m) * 1000000000 + katachi_vertices(m) * 1000000 + katachi_faces(m) * 1000 + c.len;
+}
+
+fn triangle(m: *KatachiMesh, a, b, c): i64 {
+    var ids: i64[3];
+    ids[0] = a;
+    ids[1] = b;
+    ids[2] = c;
+    return katachi_face(m, &ids, 3);
+}
+
+# A part with four vertices and one face.
+fn start(m: *KatachiMesh) {
+    katachi_init(m);
+    katachi_part(m, "corner");
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 0.0, 0.0);
+    katachi_vertex(m, 0.0, 1.0, 0.0);
+    katachi_vertex(m, 0.0, 0.0, 1.0);
+    triangle(m, 0, 1, 2);
+    return 0;
+}
+
+# Checks that the last call failed with `code` and left the mesh as `before`, then empties it.
+fn refused(m: *KatachiMesh, code, before, what: cstring) {
+    assert_eq(katachi_error(m), code, what);
+    assert_eq(size(m), before, "...and the mesh is as it was");
+    katachi_drop(m);
+    return 0;
+}
+
+fn main() {
+    begin();
+    var m: KatachiMesh;
+
+    test_group("a part made by hand");
+    start(&m);
+    assert_eq(katachi_error(&m), KATACHI_ERR_NONE, "no error");
+    assert_eq(size(&m), 1004001003, "one part, four vertices, one face, three corners");
+    assert_streq(katachi_part_name(&m, 1), "corner", "its name");
+    assert_eq(katachi_part(&m, "second"), 2, "the second part is 2");
+    assert_eq(katachi_vertex(&m, 5.0, 5.0, 5.0), 0, "vertices are counted from 0 in each part");
+    assert_eq(katachi_part_name(&m, 3), 0, "no third part");
+    var v: *KatachiVertex = _katachi_vertex_at(&m, 4);
+    assert(v.x == 5.0, "its position");
+    katachi_drop(&m);
+    assert_eq(size(&m), 0, "nothing is left after a drop");
+    assert_eq(fl_live_count(), 0, "...and nothing is still allocated");
+
+    test_group("minus zero becomes zero");
+    katachi_part(&m, "p");
+    katachi_vertex(&m, -0.0, -0.0, -0.0);
+    assert_eq(load64(_katachi_vertex_at(&m, 0)), 0, "the bits of +0");
+    katachi_drop(&m);
+
+    test_group("what is refused");
+    var far: f64 = 1000000001.0;
+    var zero: f64 = 0.0;
+    var nan: f64 = zero / zero;
+    start(&m); var was = size(&m);
+    katachi_vertex(&m, far, 0.0, 0.0);
+    refused(&m, KATACHI_ERR_SIZE, was, "a vertex too far away");
+    start(&m); katachi_vertex(&m, 0.0, nan, 0.0);
+    refused(&m, KATACHI_ERR_SIZE, was, "a vertex that is not a number");
+    start(&m); triangle(&m, 0, 1, 4);
+    refused(&m, KATACHI_ERR_VERTEX, was, "a face with a vertex the part doesn't have");
+    start(&m); triangle(&m, 0, -1, 2);
+    refused(&m, KATACHI_ERR_VERTEX, was, "a negative vertex");
+    start(&m); triangle(&m, 0, 1, 0);
+    refused(&m, KATACHI_ERR_VERTEX, was, "one vertex twice");
+    var ids: i64[2];
+    ids[0] = 0;
+    ids[1] = 1;
+    start(&m); katachi_face(&m, &ids, 2);
+    refused(&m, KATACHI_ERR_FACE, was, "two corners");
+    start(&m); katachi_part(&m, "");
+    refused(&m, KATACHI_ERR_NAME, was, "a part without a name");
+    start(&m); katachi_part(&m, "\xc3\x28");
+    refused(&m, KATACHI_ERR_NAME, was, "a name that is not UTF-8");
+    start(&m); katachi_uv(&m, 3, 0.0, 0.0);
+    refused(&m, KATACHI_ERR_FACE, was, "a corner the face doesn't have");
+    start(&m); katachi_sharp(&m, -1);
+    refused(&m, KATACHI_ERR_FACE, was, "a negative corner");
+    katachi_init(&m); katachi_vertex(&m, 0.0, 0.0, 0.0);
+    refused(&m, KATACHI_ERR_PART, 0, "a vertex before any part");
+    katachi_init(&m); triangle(&m, 0, 1, 2);
+    refused(&m, KATACHI_ERR_PART, 0, "a face before any part");
+
+    test_group("one vertex twice in a large face");
+    var many: i64[40];
+    katachi_part(&m, "p");
+    for (var i = 0; i < 40; i = i + 1) {
+        katachi_vertex(&m, f64_from(i), f64_from(i * i), 0.0);
+        many[i] = i;
+    }
+    assert_eq(katachi_face(&m, &many, 40), 0, "forty different ones are a face");
+    many[39] = 3;
+    was = size(&m);
+    katachi_face(&m, &many, 40);
+    refused(&m, KATACHI_ERR_VERTEX, was, "39 different ones are not");
+
+    test_group("the first error stays, and stops everything after it");
+    start(&m);
+    triangle(&m, 0, 1, 9);
+    assert_eq(katachi_error_part(&m), 1, "its part");
+    assert_eq(katachi_error_face(&m), 1, "the number the face would have had");
+    was = size(&m);
+    assert_eq(katachi_part(&m, "late"), 0, "no part");
+    assert_eq(katachi_vertex(&m, 0.0, 0.0, 0.0), -1, "no vertex");
+    assert_eq(triangle(&m, 0, 1, 3), -1, "no face");
+    assert_eq(katachi_box(&m, "box", 1.0, 1.0, 1.0), 0, "no box");
+    assert_eq(katachi_move(&m, 7, 1.0, 1.0, 1.0), KATACHI_ERR_VERTEX, "a later error doesn't replace it");
+    refused(&m, KATACHI_ERR_VERTEX, was, "still the first");
+
+    test_group("UTF-8 (RFC 3629)");
+    assert_eq(_katachi_utf8("a\xc3\xa9\xe5\xbd\xa2\xf0\x9f\x8f\xba"), 1, "one to four bytes");
+    assert_eq(_katachi_utf8("\xc0\xaf"), 0, "two bytes for a slash");
+    assert_eq(_katachi_utf8("\xe0\x80\xaf"), 0, "three bytes for a slash");
+    assert_eq(_katachi_utf8("\xed\xa0\x80"), 0, "half a surrogate pair");
+    assert_eq(_katachi_utf8("\xf4\x90\x80\x80"), 0, "above U+10FFFF");
+    assert_eq(_katachi_utf8("\xf4\x8f\xbf\xbf"), 1, "U+10FFFF itself");
+    assert_eq(_katachi_utf8("ab\xe5\xbd"), 0, "cut off in the middle");
+    assert_eq(_katachi_utf8("\x80"), 0, "a second byte first");
+
+    assert_eq(fl_live_count(), 0, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

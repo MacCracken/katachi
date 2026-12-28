@@ -1,7 +1,7 @@
 # Probes
 
-Throwaway programs that answered the questions of M0. They are no part of the library, and M1 replaces the cup with a real model. The
-answers are in the [plan](../../docs/development/plan.md#probes).
+Throwaway programs that answered the questions of M0. They are no part of the library. `scripts/gates.sh` now does what `bytes.sh` did, with
+real models. The answers are in the [plan](../../docs/development/plan.md#probes).
 
 | Run from the repository | Answers | Needs |
 |---|---|---|

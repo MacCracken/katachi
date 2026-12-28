@@ -10,12 +10,39 @@ cyrius = "6.7.24"
 [build]
 entry = "programs/smoke.cyr"
 output = "build/katachi-smoke"
+dce = true
 
 [lib]
-modules = ["src/main.cyr"]
+modules = [
+    "src/error.cyr",
+    "src/buf.cyr",
+    "src/mesh.cyr",
+    "src/material.cyr",
+    "src/move.cyr",
+    "src/shapes.cyr",
+    "src/normals.cyr",
+    "src/triangles.cyr",
+    "src/glb.cyr",
+    "src/params.cyr",
+    "src/run.cyr",
+]
 
 [deps]
-stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args"]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",
+    "sort", "fnptr", "result", "tagged"]
+
+# hisab 3.6.0: exact vectors (hvec3d_*), and the triangulation of an outline (triangulate_polygon). ADR 0006.
+[deps.hisab]
+git = "https://github.com/MacCracken/hisab.git"
+tag = "3.6.0"
+modules = ["dist/hisab.cyr"]
+
+# soorat 2.1.0, in the tests only: its strict glTF loader reads back what katachi wrote. No katachi module calls it.
+[deps.soorat]
+git = "https://github.com/MacCracken/soorat.git"
+tag = "2.1.0"
+modules = ["dist/soorat-gltf.cyr"]
+scope = "test"
 
 [test]
-stdlib = ["assert", "bench"]
+stdlib = ["assert", "bench", "bayan", "sakshi"]

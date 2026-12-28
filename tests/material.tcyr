@@ -1,0 +1,68 @@
+# material.tcyr — colors, and which faces a material goes to.
+#
+# The linear values are IEC 61966-2-1's formula worked out to 60 digits with Python's decimal module and rounded once.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    katachi_init(&m);
+
+    test_group("sRGB to linear");
+    assert(_katachi_linear(0) == 0.0, "black");
+    assert(_katachi_linear(255) == 1.0, "white");
+    assert_close(_katachi_linear(1), 0.0003035269835488375, 0, "1, on the straight part");
+    assert_close(_katachi_linear(10), 0.003035269835488375, 0, "10, its end");
+    var eps = 1;                                     # 1e-12, thousands of ulp: two roundings come before the power
+    assert_close(_katachi_linear(11), 0.0033465357638991586, eps, "11, on the curve");
+    assert_close(_katachi_linear(0x80), 0.21586050011389915, eps, "0x80");
+    assert_close(_katachi_linear(0xC8), 0.5775804404296505, eps, "0xC8");
+    assert_close(_katachi_linear(254), 0.9911020971138297, eps, "254");
+    var last: f64 = -1.0;
+    var down = 0;
+    for (var b = 0; b < 256; b = b + 1) {
+        var x: f64 = _katachi_linear(b);
+        if (!(x > last)) { down = down + 1; }
+        last = x;
+    }
+    assert_eq(down, 0, "each step is brighter than the one before");
+
+    test_group("a material and its faces");
+    var a = katachi_box(&m, "a", 1.0, 1.0, 1.0);
+    var b = katachi_box(&m, "b", 1.0, 1.0, 1.0);
+    var red = katachi_material(&m, "red", 0xFF0080, 0.0, 0.5);
+    var gold = katachi_material(&m, "gold", 0xFFFFFF, 1.0, 0.25);
+    assert_eq(red * 10 + gold, 12, "numbered from 1");
+    var x: *KatachiMaterial = _katachi_material_at(&m, red);
+    assert(x.red == 1.0 && x.green == 0.0 && close(x.blue, 0.21586050011389915, 1) == 1, "red, green and blue");
+    katachi_paint(&m, b, gold);
+    var f: *KatachiFace = _katachi_face_at(&m, 5);
+    var g: *KatachiFace = _katachi_face_at(&m, 6);
+    assert_eq(f.material * 10 + g.material, 2, "only the part that was named");
+    katachi_paint(&m, KATACHI_ALL, red);
+    assert_eq(f.material * 10 + g.material, 11, "all of them");
+
+    test_group("what is refused");
+    assert_eq(katachi_material(&m, "x", 0x1000000, 0.0, 0.5), 0, "seven digits of color");
+    assert_eq(katachi_error(&m), KATACHI_ERR_MATERIAL, "...the reason");
+    katachi_drop(&m);
+    katachi_material(&m, "x", 0, 1.5, 0.5);
+    assert_eq(katachi_error(&m), KATACHI_ERR_MATERIAL, "more than metal");
+    katachi_drop(&m);
+    var zero: f64 = 0.0;
+    katachi_material(&m, "x", 0, 0.0, zero / zero);
+    assert_eq(katachi_error(&m), KATACHI_ERR_MATERIAL, "a roughness that is not a number");
+    katachi_drop(&m);
+    katachi_box(&m, "a", 1.0, 1.0, 1.0);
+    katachi_paint(&m, 1, 1);
+    assert_eq(katachi_error(&m), KATACHI_ERR_MATERIAL, "a material that isn't there");
+    katachi_drop(&m);
+
+    assert_eq(fl_live_count(), 0, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,0 +1,155 @@
+# params.cyr — a model's parameters: named numbers with a range, a default and a line of help.
+#
+# A model declares them first and reads them while it builds. In between, the command line may change them. The first
+# error is kept, as in a mesh.
+
+struct KatachiParam { name; help; whole; value: f64; initial: f64; low: f64; high: f64; }
+
+struct KatachiParams { list: KatachiBuf; error; missing; }
+
+fn _katachi_params_list(p: *KatachiParams): *KatachiBuf { var a = p; return a + offsetof(KatachiParams, list); }
+
+# Parameter `i`, from 0.
+fn _katachi_param_at(p: *KatachiParams, i): *KatachiParam {
+    var b: *KatachiBuf = _katachi_params_list(p);
+    return b.ptr + i * sizeof(KatachiParam);
+}
+
+# Makes `p` an empty list. Call it on a new record before anything else.
+fn katachi_params_init(p: *KatachiParams): i64 {
+    memset(p, 0, sizeof(KatachiParams));
+    return 0;
+}
+
+# Frees what `p` holds and makes it empty. Names and help are the caller's own texts and stay.
+fn katachi_params_drop(p: *KatachiParams): i64 {
+    katachi_buf_drop(_katachi_params_list(p));
+    return katachi_params_init(p);
+}
+
+# How many parameters there are, and the first thing that went wrong, or KATACHI_ERR_NONE.
+#must_use
+fn katachi_params_count(p: *KatachiParams): i64 {
+    var b: *KatachiBuf = _katachi_params_list(p);
+    return b.len;
+}
+#must_use
+fn katachi_params_error(p: *KatachiParams): i64 { return p.error; }
+
+fn _katachi_params_fail(p: *KatachiParams, code): i64 {
+    if (p.error == KATACHI_ERR_NONE) { p.error = code; }
+    return code;
+}
+
+# The number of the parameter whose name is the `n` bytes at `name`, or -1.
+fn _katachi_param_find(p: *KatachiParams, name, n): i64 {
+    for (var i = 0; i < katachi_params_count(p); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(p, i);
+        if (strlen(a.name) == n) { if (memeq(a.name, name, n) == 1) { return i; } }
+    }
+    return -1;
+}
+
+# 1 when `s` can be typed as a name: letters, digits, _ and -, beginning with a letter.
+fn _katachi_param_name_ok(s): i64 {
+    if (s == 0) { return 0; }
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        var letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+        var other = (c >= 48 && c <= 57) || c == 95 || c == 45;
+        if (letter == 0 && (other == 0 || i == 0)) { return 0; }
+    }
+    return load8(s) != 0;
+}
+
+fn _katachi_declare(p: *KatachiParams, name: cstring, initial: f64, low: f64, high: f64, help: cstring, whole): i64 {
+    if (p.error != KATACHI_ERR_NONE) { return p.error; }
+    if (_katachi_param_name_ok(name) == 0 || _katachi_utf8(help) == 0) {
+        return _katachi_params_fail(p, KATACHI_ERR_NAME);
+    }
+    if (_katachi_param_find(p, name, strlen(name)) >= 0) { return _katachi_params_fail(p, KATACHI_ERR_PARAM_TWICE); }
+    var fits = low <= initial && initial <= high && _katachi_near(low) == 1 && _katachi_near(high) == 1;
+    if (fits == 0) { return _katachi_params_fail(p, KATACHI_ERR_PARAM_TWICE); }
+    if (_katachi_buf_add(_katachi_params_list(p), 1, sizeof(KatachiParam)) == 0) {
+        return _katachi_params_fail(p, KATACHI_ERR_MEMORY);
+    }
+    var a: *KatachiParam = _katachi_param_at(p, katachi_params_count(p) - 1);
+    a.name = name;
+    a.help = help;
+    a.whole = whole;
+    a.value = initial;
+    a.initial = initial;
+    a.low = low;
+    a.high = high;
+    return KATACHI_ERR_NONE;
+}
+
+# Declares a number: its name (letters, digits, _ and -), its default, and the smallest and largest it may be.
+fn katachi_number(p: *KatachiParams, name: cstring, initial: f64, low: f64, high: f64, help: cstring): i64 {
+    return _katachi_declare(p, name, initial, low, high, help, 0);
+}
+
+# Declares a whole number, such as a count of legs.
+fn katachi_whole(p: *KatachiParams, name: cstring, initial, low, high, help: cstring): i64 {
+    return _katachi_declare(p, name, f64_from(initial), f64_from(low), f64_from(high), help, 1);
+}
+
+# The value of parameter `name`. One that was never declared gives 0 and is an error of the list.
+fn katachi_param(p: *KatachiParams, name: cstring): f64 {
+    var i = _katachi_param_find(p, name, strlen(name));
+    if (i < 0) {
+        if (p.error == KATACHI_ERR_NONE) { p.missing = name; }
+        _katachi_params_fail(p, KATACHI_ERR_PARAM_UNKNOWN);
+        return 0.0;
+    }
+    var a: *KatachiParam = _katachi_param_at(p, i);
+    return a.value;
+}
+
+# The same as an integer, for a parameter declared with katachi_whole.
+fn katachi_param_whole(p: *KatachiParams, name: cstring): i64 {
+    var x: f64 = katachi_param(p, name);
+    return f64_to(x);
+}
+
+# 1 when the text at `s` is one decimal number and nothing else: a sign, digits, a point, an exponent.
+fn _katachi_number_ok(s): i64 {
+    var i = 0;
+    var digits = 0;
+    if (load8(s) == 43 || load8(s) == 45) { i = 1; }
+    while (load8(s + i) >= 48 && load8(s + i) <= 57) { i = i + 1; digits = digits + 1; }
+    if (load8(s + i) == 46) {
+        i = i + 1;
+        while (load8(s + i) >= 48 && load8(s + i) <= 57) { i = i + 1; digits = digits + 1; }
+    }
+    if (digits == 0) { return 0; }
+    if ((load8(s + i) | 32) == 101) {
+        i = i + 1;
+        if (load8(s + i) == 43 || load8(s + i) == 45) { i = i + 1; }
+        digits = 0;
+        while (load8(s + i) >= 48 && load8(s + i) <= 57) { i = i + 1; digits = digits + 1; }
+        if (digits == 0) { return 0; }
+    }
+    return load8(s + i) == 0;
+}
+
+# Sets a parameter from the text "name=value". An error code; on an error the list is as it was, and not in error
+# itself: the text came from outside.
+fn katachi_set(p: *KatachiParams, text: cstring): i64 {
+    var n = 0;
+    while (load8(text + n) != 0 && load8(text + n) != 61) { n = n + 1; }
+    if (load8(text + n) == 0) { return KATACHI_ERR_PARAM_VALUE; }
+    var i = _katachi_param_find(p, text, n);
+    if (i < 0) { return KATACHI_ERR_PARAM_UNKNOWN; }
+    var s = text + n + 1;
+    if (_katachi_number_ok(s) == 0) { return KATACHI_ERR_PARAM_VALUE; }
+    var a: *KatachiParam = _katachi_param_at(p, i);
+    var x: f64 = f64_parse(s);
+    if (!(x >= a.low && x <= a.high)) { return KATACHI_ERR_PARAM_RANGE; }
+    if (a.whole == 1) {
+        var back: f64 = f64_from(f64_to(x));
+        if (back != x) { return KATACHI_ERR_PARAM_VALUE; }
+    }
+    a.value = x + 0.0;
+    return KATACHI_ERR_NONE;
+}

@@ -1,0 +1,26 @@
+# shapes.cyr — every basic shape in a row, each with a material of its own: a sample for the eye and for the tests.
+#
+# cyrius build examples/shapes.cyr build/shapes && build/shapes build shapes.glb
+
+include "src/lib.cyr"
+
+# Stands the part made last on the ground at x, `up` metres being its middle's height.
+fn stand(m: *KatachiMesh, part, x: f64, up: f64, name: cstring, rgb, metal: f64, rough: f64) {
+    katachi_move(m, part, x, up, 0.0);
+    katachi_paint(m, part, katachi_material(m, name, rgb, metal, rough));
+    return 0;
+}
+
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    stand(m, katachi_plane(m, "ground", 8.0, 2.0), 0.0, 0.0, "slate", 0x4A5058, 0.0, 0.9);
+    stand(m, katachi_box(m, "box", 0.8, 0.8, 0.8), -3.0, 0.4, "red paint", 0xB3261E, 0.0, 0.4);
+    stand(m, katachi_cylinder(m, "cylinder", 0.4, 0.9, 40), -1.8, 0.45, "brass", 0xC9A227, 1.0, 0.3);
+    stand(m, katachi_cone(m, "cone", 0.45, 0.0, 1.0, 40), -0.6, 0.5, "chalk", 0xF2EFE6, 0.0, 1.0);
+    stand(m, katachi_cone(m, "bucket", 0.3, 0.45, 0.8, 40), 0.6, 0.4, "tin", 0xB8BDC2, 1.0, 0.45);
+    stand(m, katachi_sphere(m, "ball", 0.45, 40, 20), 1.8, 0.45, "blue glaze", 0x1F5FA8, 0.0, 0.15);
+    stand(m, katachi_torus(m, "ring", 0.36, 0.12, 48, 16), 3.0, 0.12, "rubber", 0x202020, 0.0, 0.8);
+    return 0;
+}
+
+var r = katachi_main("shapes", 0, &build);
+sys_exit_group(r);

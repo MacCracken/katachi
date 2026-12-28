@@ -1,0 +1,110 @@
+# triangles.cyr — cutting faces into triangles, for the export.
+#
+# A triangle stays as it is. A face of four corners is cut along the shorter diagonal that lies inside it. Larger ones
+# go to hisab's triangulate_polygon, which decides every orientation exactly. The triangles keep the face's direction.
+
+var _katachi_scratch = 0;                            # an arena for hisab's results, made once and emptied each time
+
+# Twice the area of the triangle of corners a, b and c, measured along `normal`: above 0 when it looks that way.
+fn _katachi_facing(m: *KatachiMesh, a, b, c, normal: *f64): f64 {
+    var u: f64[3];
+    var v: f64[3];
+    var x: f64[3];
+    var at = _katachi_corner_vertex(m, a);
+    _katachi_between(m, at, _katachi_corner_vertex(m, b), &u);
+    _katachi_between(m, at, _katachi_corner_vertex(m, c), &v);
+    hvec3d_cross(&x, &u, &v);
+    var r: f64 = hvec3d_dot(&x, normal);
+    return r;
+}
+
+# The square of the distance between corners a and b.
+fn _katachi_apart(m: *KatachiMesh, a, b): f64 {
+    var d: f64[3];
+    _katachi_between(m, _katachi_corner_vertex(m, a), _katachi_corner_vertex(m, b), &d);
+    var r: f64 = hvec3d_length_squared(&d);
+    return r;
+}
+
+fn _katachi_triple(out: *i64, a, b, c): i64 {
+    out[0] = a;
+    out[1] = b;
+    out[2] = c;
+    return 0;
+}
+
+# The two triangles of a face of four corners: 1, or 0 when its outline crosses itself.
+fn _katachi_cut_four(m: *KatachiMesh, a, normal: *f64, out: *i64): i64 {
+    var at_1: f64 = _katachi_facing(m, a, a + 1, a + 2, normal);
+    var at_3: f64 = _katachi_facing(m, a, a + 2, a + 3, normal);
+    var at_2: f64 = _katachi_facing(m, a + 1, a + 2, a + 3, normal);
+    var at_0: f64 = _katachi_facing(m, a + 1, a + 3, a, normal);
+    var first = at_1 > 0.0 && at_3 > 0.0;
+    var second = at_2 > 0.0 && at_0 > 0.0;
+    if (first == 1 && second == 1) {
+        if (_katachi_apart(m, a, a + 2) > _katachi_apart(m, a + 1, a + 3)) { first = 0; }
+    }
+    if (first == 1) {
+        _katachi_triple(out, a, a + 1, a + 2);
+        _katachi_triple(out + 3, a, a + 2, a + 3);
+        return 1;
+    }
+    if (second == 0) { return 0; }
+    _katachi_triple(out, a + 1, a + 2, a + 3);
+    _katachi_triple(out + 3, a + 1, a + 3, a);
+    return 1;
+}
+
+# The triangles of a face of five corners or more, seen along the axis its normal is nearest to.
+fn _katachi_cut_many(m: *KatachiMesh, f: *KatachiFace, normal: *f64, out: *i64): i64 {
+    if (_katachi_scratch == 0) { _katachi_scratch = arena_allocator_growable(65536); }
+    if (_katachi_scratch == 0) { return KATACHI_ERR_MEMORY; }
+    var axis = 0;
+    for (var k = 1; k < 3; k = k + 1) {
+        var here: f64 = f64_abs(normal[k]);
+        var best: f64 = f64_abs(normal[axis]);
+        if (here > best) { axis = k; }
+    }
+    var n = f.count;
+    var bad = KATACHI_ERR_NONE;
+    reset_via(_katachi_scratch);
+    var scoped = alloc_push(_katachi_scratch);
+    var points = vec_new();
+    for (var k = 0; k < n && points != 0; k = k + 1) {
+        var v = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first + k));
+        var point = hvec2_new(load64(v + (axis + 1) % 3 * 8), load64(v + (axis + 2) % 3 * 8));
+        if (point == 0) { points = 0; } else { vec_push(points, point); }
+    }
+    var cut = 0;
+    if (points != 0) { cut = triangulate_polygon(points, n); }
+    if (cut == 0) { bad = KATACHI_ERR_MEMORY; }
+    elif (vec_len(cut) != 3 * (n - 2)) { bad = KATACHI_ERR_OUTLINE; }
+    else { for (var k = 0; k < 3 * (n - 2); k = k + 1) { out[k] = f.first + vec_get(cut, k); } }
+    if (scoped == 0) { alloc_pop(); }
+    for (var k = 0; k < n - 2 && bad == KATACHI_ERR_NONE; k = k + 1) {
+        var size: f64 = _katachi_facing(m, out[3 * k], out[3 * k + 1], out[3 * k + 2], normal);
+        if (!(size > 0.0)) { bad = KATACHI_ERR_OUTLINE; }
+    }
+    return bad;
+}
+
+# Where the triangles of face `k` begin among those of the whole mesh. A face of n corners gives n - 2.
+fn _katachi_first_triangle(f: *KatachiFace, k): i64 { return f.first - 2 * k; }
+
+# Cuts every face. `normals` are the faces' (3 f64 each); `out` has room for 3 corners a triangle.
+fn _katachi_cut(m: *KatachiMesh, normals, out: *i64): i64 {
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        var normal: *f64 = _katachi_f64s(normals + k * 24);
+        var to: *i64 = _katachi_i64s(out + 3 * _katachi_first_triangle(f, k));
+        var bad = KATACHI_ERR_NONE;
+        if (f.count == 3) { _katachi_triple(to, f.first, f.first + 1, f.first + 2); }
+        elif (f.count == 4) { if (_katachi_cut_four(m, f.first, normal, to) == 0) { bad = KATACHI_ERR_OUTLINE; } }
+        else { bad = _katachi_cut_many(m, f, normal, to); }
+        if (bad != KATACHI_ERR_NONE) {
+            var p: *KatachiPart = _katachi_part_at(m, f.part);
+            return _katachi_fail(m, bad, f.part, k - p.first_face);
+        }
+    }
+    return KATACHI_ERR_NONE;
+}

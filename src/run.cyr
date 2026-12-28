@@ -1,0 +1,188 @@
+# run.cyr — the commands that every model has. A model's program ends with
+#
+#     var r = katachi_main("cup", &declare, &build);
+#     sys_exit_group(r);
+#
+# where `declare(p)` declares its parameters and `build(m, p)` makes its parts:
+#
+#     cup params [--json] [--set NAME=VALUE]...    the parameters
+#     cup build OUT.glb [--set NAME=VALUE]...      write the model
+#
+# The exit code is 0, 1 when the model or the file failed, and 2 when the command line is wrong.
+
+fn _katachi_say(s: cstring): i64 { return print(s, strlen(s)); }
+fn _katachi_warn(s: cstring): i64 { return eprint(s, strlen(s)); }
+fn _katachi_say_int(n): i64 {
+    var t: u8[32];
+    fmt_int_buf(n, &t);
+    return _katachi_say(&t);
+}
+
+# Prints the number `x`: a whole parameter without a point, others as the shortest decimal that reads back the same.
+fn _katachi_say_value(x: f64, whole): i64 {
+    if (whole == 1) { return _katachi_say_int(f64_to(x)); }
+    var t: u8[64];
+    var n = fmt_float_serde_buf(x, &t);
+    return print(&t, n);
+}
+
+# Prints `s` in quotes for JSON. Parameter names and help have been checked to be UTF-8.
+fn _katachi_say_quoted(s: cstring): i64 {
+    var g: KatachiGlb;
+    memset(&g, 0, sizeof(KatachiGlb));
+    var b: *KatachiBuf = _katachi_glb_buf(&g, offsetof(KatachiGlb, views));
+    _katachi_put_name(&g, b, s);
+    if (g.failed == 0) { print(b.ptr, b.len); }
+    _katachi_glb_drop(&g);
+    return g.failed;
+}
+
+fn _katachi_say_params(p: *KatachiParams, json): i64 {
+    if (json == 1) { _katachi_say("{\"parameters\":["); }
+    for (var i = 0; i < katachi_params_count(p); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(p, i);
+        if (json == 1) {
+            if (i > 0) { _katachi_say(","); }
+            _katachi_say("{\"name\":");
+            _katachi_say_quoted(a.name);
+            if (a.whole == 1) { _katachi_say(",\"kind\":\"whole\",\"value\":"); }
+            else { _katachi_say(",\"kind\":\"number\",\"value\":"); }
+            _katachi_say_value(a.value, a.whole);
+            _katachi_say(",\"default\":");
+            _katachi_say_value(a.initial, a.whole);
+            _katachi_say(",\"min\":");
+            _katachi_say_value(a.low, a.whole);
+            _katachi_say(",\"max\":");
+            _katachi_say_value(a.high, a.whole);
+            _katachi_say(",\"help\":");
+            _katachi_say_quoted(a.help);
+            _katachi_say("}");
+        } else {
+            _katachi_say(a.name);
+            _katachi_say(" = ");
+            _katachi_say_value(a.value, a.whole);
+            _katachi_say("  (");
+            _katachi_say_value(a.low, a.whole);
+            _katachi_say(" to ");
+            _katachi_say_value(a.high, a.whole);
+            _katachi_say(")  ");
+            println(a.help);
+        }
+    }
+    if (json == 1) { println("]}"); }
+    return 0;
+}
+
+# Says on the error output what is wrong with the model, and where.
+fn _katachi_say_error(title: cstring, m: *KatachiMesh): i64 {
+    _katachi_warn(title);
+    _katachi_warn(": ");
+    _katachi_warn(katachi_error_text(katachi_error(m)));
+    var name = katachi_part_name(m, katachi_error_part(m));
+    if (name != 0) {
+        _katachi_warn(", in part '");
+        _katachi_warn(name);
+        _katachi_warn("'");
+        if (katachi_error_face(m) >= 0) {
+            var t: u8[32];
+            fmt_int_buf(katachi_error_face(m), &t);
+            _katachi_warn(", face ");
+            _katachi_warn(&t);
+        }
+    }
+    _katachi_warn("\n");
+    return 1;
+}
+
+fn _katachi_usage(title: cstring): i64 {
+    _katachi_warn("usage: ");
+    _katachi_warn(title);
+    _katachi_warn(" params [--json] [--set NAME=VALUE]...\n       ");
+    _katachi_warn(title);
+    _katachi_warn(" build OUT.glb [--set NAME=VALUE]...\n");
+    return 2;
+}
+
+# Builds the model with the parameters in `p` and writes it to `path`.
+fn _katachi_build(title: cstring, p: *KatachiParams, build, path: cstring): i64 {
+    var m: KatachiMesh;
+    var told: KatachiSummary;
+    katachi_init(&m);
+    fncall2(build, &m, p);
+    var bad = 0;
+    if (katachi_params_error(p) != KATACHI_ERR_NONE) {
+        _katachi_warn(title);
+        _katachi_warn(": the model reads a parameter that it doesn't declare: ");
+        _katachi_warn(p.missing);
+        _katachi_warn("\n");
+        bad = 1;
+    } elif (katachi_save(&m, path, &told) != KATACHI_ERR_NONE) {
+        bad = _katachi_say_error(title, &m);
+    } else {
+        _katachi_say(path);
+        _katachi_say(": ");
+        _katachi_say_int(told.parts);
+        _katachi_say(" parts, ");
+        _katachi_say_int(told.vertices);
+        _katachi_say(" vertices, ");
+        _katachi_say_int(told.triangles);
+        _katachi_say(" triangles, ");
+        _katachi_say_int(told.bytes);
+        println(" bytes");
+    }
+    katachi_drop(&m);
+    return bad;
+}
+
+# Runs a command with the parameters of `p`: the words from number `first` on.
+fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
+    if (argc() < 2) { return _katachi_usage(title); }
+    var command = argv(1);
+    var building = streq(command, "build");
+    if (building == 0 && streq(command, "params") == 0) { return _katachi_usage(title); }
+    var json = 0;
+    var path = 0;
+    var i = 2;
+    while (i < argc()) {
+        var word = argv(i);
+        if (streq(word, "--set") == 1 && i + 1 < argc()) {
+            i = i + 1;
+            var bad = katachi_set(p, argv(i));
+            if (bad != KATACHI_ERR_NONE) {
+                _katachi_warn(title);
+                _katachi_warn(": --set ");
+                _katachi_warn(argv(i));
+                _katachi_warn(": ");
+                _katachi_warn(katachi_error_text(bad));
+                _katachi_warn("\n");
+                return 2;
+            }
+        } elif (streq(word, "--json") == 1 && building == 0) { json = 1; }
+        elif (building == 1 && path == 0 && load8(word) != 45) { path = word; }
+        else { return _katachi_usage(title); }
+        i = i + 1;
+    }
+    if (building == 0) { return _katachi_say_params(p, json); }
+    if (path == 0) { return _katachi_usage(title); }
+    return _katachi_build(title, p, build, path);
+}
+
+# Runs the model called `title`: the exit code. `declare` and `build` are the addresses of its two functions; the first
+# may be 0.
+fn katachi_main(title: cstring, declare, build): i64 {
+    alloc_init();
+    args_init();
+    var p: KatachiParams;
+    katachi_params_init(&p);
+    if (declare != 0) { fncall1(declare, &p); }
+    var r = 0;
+    if (katachi_params_error(&p) != KATACHI_ERR_NONE) {
+        _katachi_warn(title);
+        _katachi_warn(": ");
+        _katachi_warn(katachi_error_text(katachi_params_error(&p)));
+        _katachi_warn("\n");
+        r = 1;
+    } else { r = _katachi_command(title, &p, build); }
+    katachi_params_drop(&p);
+    return r;
+}

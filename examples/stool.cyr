@@ -1,0 +1,54 @@
+# stool.cyr — a round stool: a seat, splayed legs and a ring that holds them. The first katachi model.
+#
+# Build it:   cyrius build examples/stool.cyr build/stool
+# Use it:     build/stool params
+#             build/stool build stool.glb --set legs=4
+
+include "src/lib.cyr"
+
+fn declare(p: *KatachiParams) {
+    katachi_number(p, "height", 0.45, 0.2, 0.9, "from the floor to the top of the seat, in metres");
+    katachi_number(p, "seat", 0.17, 0.1, 0.3, "radius of the seat, in metres");
+    katachi_whole(p, "legs", 3, 3, 8, "how many legs");
+    katachi_number(p, "splay", 9.0, 0.0, 20.0, "how far the legs lean outward, in degrees");
+    return 0;
+}
+
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var height: f64 = katachi_param(p, "height");
+    var seat: f64 = katachi_param(p, "seat");
+    var splay: f64 = katachi_param(p, "splay");
+    var legs = katachi_param_whole(p, "legs");
+    var oak = katachi_material(m, "oak", 0xB98A55, 0.0, 0.55);
+    var steel = katachi_material(m, "steel", 0xC4C8CC, 1.0, 0.35);
+
+    var thick: f64 = 0.035;
+    var top = katachi_cylinder(m, "seat", seat, thick, 48);
+    katachi_move(m, top, 0.0, height - thick / 2.0, 0.0);
+    katachi_paint(m, top, oak);
+
+    # A leg hangs from the seat at half its radius. It is longer than the drop, as it leans.
+    var drop: f64 = height - thick;
+    var lean: f64 = splay * 3.141592653589793 / 180.0;
+    var long: f64 = drop / ganita_f64_cos_cr(lean);
+    var root: f64 = seat * 0.55;
+    for (var i = 0; i < legs; i = i + 1) {
+        var leg = katachi_cone(m, "leg", 0.011, 0.016, long, 16);
+        katachi_move(m, leg, 0.0, -long / 2.0, 0.0);
+        katachi_turn(m, leg, KATACHI_Z, splay);
+        katachi_move(m, leg, root, drop, 0.0);
+        katachi_turn(m, leg, KATACHI_Y, 360.0 * f64_from(i) / f64_from(legs));
+        katachi_paint(m, leg, oak);
+    }
+
+    # The ring sits a third of the way up, where the legs are this far from the middle.
+    var up: f64 = drop / 3.0;
+    var out: f64 = root + (drop - up) * ganita_f64_tan_cr(lean);
+    var ring = katachi_torus(m, "ring", out, 0.007, 48, 12);
+    katachi_move(m, ring, 0.0, up, 0.0);
+    katachi_paint(m, ring, steel);
+    return 0;
+}
+
+var r = katachi_main("stool", &declare, &build);
+sys_exit_group(r);

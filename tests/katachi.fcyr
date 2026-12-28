@@ -1,16 +1,116 @@
-# katachi fuzz harness
+# katachi.fcyr — random models and random texts. Whatever is asked for, the library answers with an error or with a file
+# that soorat's strict loader takes; it never crashes and never leaves memory behind.
 
-# Fuzz target: checks the `len` bytes at `data`; returns 0 when they are handled.
-fn fuzz_main(data, len) {
-    if (len == 0) { return 0; }
+include "src/lib.cyr"
+
+var seed = 88172645463325252;
+
+# The next pseudo-random word (Marsaglia's xorshift64), and one from 0 to n - 1.
+fn next(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+fn below(n): i64 { return (next() >> 1) % n; }
+
+# A size that is mostly ordinary and sometimes zero, negative, tiny, huge or not a number.
+fn size(): f64 {
+    var x: f64 = f64_from(below(4000) + 1) / 1000.0;
+    var k = below(60);
+    var zero: f64 = 0.0;
+    if (k == 0) { return zero; }
+    if (k == 1) { return -x; }
+    if (k == 2) { return x / 1000000000000.0; }
+    if (k == 3) { return x * 900000000.0; }
+    if (k == 4) { return zero / zero; }
+    if (k == 5) { return 1.0 / zero; }
+    return x;
+}
+
+fn count(): i64 { return below(26) - 1; }
+
+# One random step on the mesh.
+fn step(m: *KatachiMesh) {
+    var k = below(16);
+    var part = below(katachi_parts(m) + 2) - 1;
+    if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
+    if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
+    if (k == 2) { katachi_sphere(m, "ball", size(), count(), count()); }
+    if (k == 3) { katachi_torus(m, "ring", size() + size(), size(), count(), count()); }
+    if (k == 4) { katachi_plane(m, "plane", size(), size()); }
+    if (k == 5) { katachi_move(m, part, size(), size(), size()); }
+    if (k == 6) { katachi_scale(m, part, size(), size() - size(), size()); }
+    if (k == 7) { katachi_turn(m, part, below(3), size() * 100.0); }
+    if (k == 8) { katachi_material(m, "m", next() & 0xFFFFFF, 0.5, 0.5); }
+    if (k == 9) { katachi_paint(m, part, below(3)); }
+    if (k == 10) { katachi_sharpen(m, part, size() * 40.0); }
+    if (k == 11) {
+        katachi_part(m, "by hand");
+        var n = below(7) + 3;
+        var ids: i64[16];
+        for (var i = 0; i < n; i = i + 1) {
+            katachi_vertex(m, f64_from(below(6)), f64_from(below(6)), 0.0);
+            ids[i] = i;
+        }
+        katachi_face(m, &ids, n);
+    }
     return 0;
 }
 
-# Runs fuzz_main once on a fixed input and reports it.
 fn main() {
     alloc_init();
-    fuzz_main("test", 4);
-    println("fuzz: ok");
+    var a = arena_allocator_growable(1 << 20);
+    var written = 0;
+    var refused = 0;
+    var held = 0;
+    for (var round = 0; round < 3000; round = round + 1) {
+        if (round == 1500) { held = fl_live_count(); }           # soorat's own tables are made by now
+        var m: KatachiMesh;
+        var out: KatachiBuf;
+        katachi_init(&m);
+        katachi_buf_init(&out);
+        for (var i = below(8); i >= 0; i = i - 1) { step(&m); }
+        if (katachi_glb(&m, &out, 0) == KATACHI_ERR_NONE) {
+            var gm: u8[32];
+            reset_via(a);
+            if (sr_load_gltf_meshes(out.ptr, out.len, a, &gm) != 0) {
+                println("fuzz: soorat refuses a file");
+                println(sr_gltf_last_error());
+                return 1;
+            }
+            written = written + 1;
+        } else { refused = refused + 1; }
+        katachi_buf_drop(&out);
+        katachi_drop(&m);
+    }
+    if (fl_live_count() != held) {
+        println("fuzz: memory left behind");
+        return 1;
+    }
+    var p: KatachiParams;
+    katachi_params_init(&p);
+    katachi_number(&p, "a", 1.0, 0.0, 2.0, "x");
+    for (var round = 0; round < 20000; round = round + 1) {
+        var t: u8[24];
+        var letters = "a=0123456789.eE+-nif x";
+        var n = below(16);
+        for (var i = 0; i < n; i = i + 1) { store8(&t + i, load8(letters + below(22))); }
+        if (below(2) == 0) { store8(&t, 97); store8(&t + 1, 61); }
+        store8(&t + n, 0);
+        katachi_set(&p, &t);
+        var x: f64 = katachi_param(&p, "a");
+        if (!(x >= 0.0 && x <= 2.0)) {
+            println("fuzz: a value outside its range");
+            return 1;
+        }
+    }
+    katachi_params_drop(&p);
+    print("fuzz: ", 6);
+    fmt_int(written);
+    print(" files written, ", 16);
+    fmt_int(refused);
+    println(" models refused");
     return 0;
 }
 

@@ -1,0 +1,213 @@
+# glb.tcyr — the written file, read back by soorat's strict glTF loader, which shares no code with the writer.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+fn f32_near(p, x: f64): i64 {
+    var got: f64 = f32_to(load32(p));
+    var want: f64 = f32_to(f32_from(x));
+    return got == want;
+}
+
+# Reads `out` with soorat into gm (an SrGltfMeshes): 1, or 0 with the reason printed.
+fn read(out: *KatachiBuf, a, gm) {
+    if (sr_load_gltf_meshes(out.ptr, out.len, a, gm) == 0) { return 1; }
+    println(sr_gltf_last_error());
+    return 0;
+}
+
+# Compares every triangle that soorat read with the mesh: each corner's position, normal and place in the texture, in
+# the order katachi cut them. How many corners differ. Right for parts of one material.
+fn differences(m: *KatachiMesh, gm): i64 {
+    var n: KatachiNormals;
+    katachi_normals(m, &n);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * (corners.len - 2 * katachi_faces(m))));
+    _katachi_cut(m, n.faces, cut);
+    var bad = 0;
+    var at = 0;
+    for (var i = 0; i < katachi_parts(m); i = i + 1) {
+        var md = load64(gm) + i * sizeof(SrMeshData);
+        var p: *KatachiPart = _katachi_part_at(m, i + 1);
+        var want = 0;
+        for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
+            var f: *KatachiFace = _katachi_face_at(m, k);
+            want = want + 3 * (f.count - 2);
+        }
+        if (load64(md + 24) != want) { bad = bad + 1000000; }
+        for (var j = 0; j < load64(md + 24); j = j + 1) {
+            var v = load64(md) + load32(load64(md + 16) + j * 4) * 48;
+            var c: *KatachiCorner = _katachi_corner_at(m, cut[at]);
+            var x: *KatachiVertex = _katachi_vertex_at(m, c.vertex);
+            var nn: *f64 = _katachi_f64s(n.corners + cut[at] * 24);
+            if (f32_near(v, x.x) == 0 || f32_near(v + 4, x.y) == 0 || f32_near(v + 8, x.z) == 0
+              || f32_near(v + 12, nn[0]) == 0 || f32_near(v + 16, nn[1]) == 0 || f32_near(v + 20, nn[2]) == 0
+              || f32_near(v + 24, c.u) == 0 || f32_near(v + 28, c.v) == 0) { bad = bad + 1; }
+            at = at + 1;
+        }
+    }
+    fl_free(cut);
+    katachi_normals_drop(&n);
+    return bad;
+}
+
+# 1 when the text `s` is in the first `n` bytes at `p`.
+fn has(p, n, s: cstring): i64 {
+    var len = strlen(s);
+    for (var i = 0; i + len <= n; i = i + 1) { if (memeq(p + i, s, len) == 1) { return 1; } }
+    return 0;
+}
+
+# Six parts of every shape, moved and turned.
+fn everything(m: *KatachiMesh) {
+    var clay = katachi_material(m, "clay", 0xB5651D, 0.0, 0.8);
+    katachi_turn(m, katachi_box(m, "box", 1.0, 2.0, 3.0), KATACHI_X, 20.0);
+    katachi_move(m, katachi_plane(m, "plane", 4.0, 4.0), 0.0, -2.0, 0.0);
+    katachi_scale(m, katachi_cylinder(m, "cylinder", 0.5, 2.0, 17), 1.0, 1.0, -2.0);
+    katachi_turn(m, katachi_cone(m, "cone", 0.5, 0.0, 2.0, 9), KATACHI_Z, 70.0);
+    katachi_move(m, katachi_sphere(m, "sphere", 0.75, 20, 10), 3.0, 0.0, 0.0);
+    katachi_paint(m, katachi_torus(m, "torus", 1.0, 0.25, 24, 8), clay);
+    return 0;
+}
+
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    var out: KatachiBuf;
+    var told: KatachiSummary;
+    var gm: u8[32];
+    var a = arena_allocator_growable(1 << 20);
+    katachi_init(&m);
+    katachi_buf_init(&out);
+
+    test_group("every shape, read back");
+    everything(&m);
+    assert_eq(katachi_glb(&m, &out, &told), KATACHI_ERR_NONE, "written");
+    assert_eq(load32(out.ptr) * (load32(out.ptr + 8) == out.len), 0x46546C67, "the header has the length");
+    assert_eq(told.bytes, out.len, "and so has the summary");
+    assert_eq(read(&out, a, &gm), 1, "soorat takes it");
+    assert_eq(load64(&gm + 8), 6, "six meshes");
+    assert_eq(differences(&m, &gm), 0, "every corner of every triangle");
+    assert_eq(load64(load64(&gm) + 32), 1, "the box has the plain grey, after the clay");
+    assert_eq(load64(load64(&gm) + 5 * sizeof(SrMeshData) + 32), 0, "the torus is clay");
+    var tris = 0;
+    var verts = 0;
+    for (var i = 0; i < 6; i = i + 1) {
+        verts = verts + load64(load64(&gm) + i * sizeof(SrMeshData) + 8);
+        tris = tris + load64(load64(&gm) + i * sizeof(SrMeshData) + 24) / 3;
+    }
+    assert_eq(told.vertices * 1000000 + told.triangles, verts * 1000000 + tris, "the summary's vertices and triangles");
+    var again: KatachiBuf;
+    katachi_buf_init(&again);
+    katachi_glb(&m, &again, 0);
+    assert(again.len == out.len && memeq(again.ptr, out.ptr, out.len) == 1, "writing it again gives the same bytes");
+    katachi_buf_drop(&again);
+    katachi_drop(&m);
+
+    test_group("corners share vertices only when they agree");
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_glb(&m, &out, &told);
+    assert_eq(told.vertices, 24, "a box: four for each side");
+    katachi_drop(&m);
+    katachi_torus(&m, "torus", 2.0, 0.5, 10, 6);
+    katachi_glb(&m, &out, &told);
+    assert_eq(told.vertices, 77, "a torus: 11 x 7, the seams doubled for the texture");
+    katachi_drop(&m);
+
+    test_group("two materials in one part are two primitives");
+    var red = katachi_material(&m, "red", 0xFF0000, 0.0, 0.5);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    var f: *KatachiFace = _katachi_face_at(&m, 4);
+    f.material = red;
+    katachi_glb(&m, &out, &told);
+    reset_via(a);
+    assert_eq(read(&out, a, &gm), 1, "soorat takes it");
+    assert_eq(load64(&gm + 8), 2, "two meshes for soorat");
+    assert_eq(load64(load64(&gm) + 24) * 100 + load64(load64(&gm) + sizeof(SrMeshData) + 24), 3006, "30 and 6 corners");
+    assert_eq(told.parts, 1, "still one part");
+    assert_eq(has(out.ptr, out.len, "{\"name\":\"red\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,0.0,0.0,1.0],"
+        + "\"metallicFactor\":0.0,\"roughnessFactor\":0.5}}"), 1, "the values of the red one");
+    katachi_drop(&m);
+
+    test_group("faces side by side with different materials don't share vertices");
+    red = katachi_material(&m, "red", 0xFF0000, 0.0, 0.5);
+    katachi_part(&m, "strip");
+    for (var i = 0; i < 3; i = i + 1) {
+        katachi_vertex(&m, f64_from(i), 0.0, 0.0);
+        katachi_vertex(&m, f64_from(i), 1.0, 0.0);
+    }
+    _katachi_small(&m, 0, 2, 3, 1);
+    _katachi_small(&m, 2, 4, 5, 3);
+    f = _katachi_face_at(&m, 1);
+    f.material = red;
+    katachi_glb(&m, &out, &told);
+    assert_eq(told.vertices, 8, "four for each");
+    reset_via(a);
+    assert_eq(read(&out, a, &gm), 1, "soorat takes it");
+    var second = load64(load64(&gm) + sizeof(SrMeshData));
+    var sum: f64 = 0.0;
+    var ix = load64(load64(&gm) + sizeof(SrMeshData) + 16);
+    for (var i = 0; i < 6; i = i + 1) {
+        var x: f64 = f32_to(load32(second + load32(ix + i * 4) * 48));
+        sum = sum * 10.0 + x;
+    }
+    assert(sum == 122121.0, "the second's triangles run through x = 1, 2, 2 and 1, 2, 1");
+    katachi_drop(&m);
+
+    test_group("more than 65,535 vertices need wide indices");
+    katachi_sphere(&m, "ball", 1.0, 300, 250);
+    assert_eq(katachi_glb(&m, &out, &told), KATACHI_ERR_NONE, "written");
+    assert(told.vertices > 65535, "enough of them");
+    reset_via(a);
+    assert_eq(read(&out, a, &gm), 1, "soorat takes it");
+    assert_eq(differences(&m, &gm), 0, "every corner of every triangle");
+    katachi_drop(&m);
+
+    test_group("names in JSON");
+    katachi_box(&m, "a \"b\" \\ \x01 \xe5\xbd\xa2", 1.0, 1.0, 1.0);
+    katachi_glb(&m, &out, 0);
+    assert_eq(has(out.ptr, out.len, "\"a \\\"b\\\" \\\\ \\u0001 \xe5\xbd\xa2\""), 1, "quotes, backslash, control, UTF-8");
+    reset_via(a);
+    assert_eq(read(&out, a, &gm), 1, "soorat takes it");
+    katachi_drop(&m);
+
+    test_group("what is refused");
+    assert_eq(katachi_glb(&m, &out, 0), KATACHI_ERR_EMPTY, "an empty mesh");
+    assert_eq(out.len, 0, "...leaves nothing in the buffer");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_part(&m, "nothing");
+    katachi_glb(&m, &out, 0);
+    assert_eq(katachi_error(&m) * 10 + katachi_error_part(&m), KATACHI_ERR_EMPTY * 10 + 2, "a part without faces");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    assert_eq(katachi_save(&m, "/nowhere/at/all.glb", 0), KATACHI_ERR_FILE, "a folder that isn't there");
+    katachi_drop(&m);
+
+    test_group("memory refused at every step of writing");
+    var steps = 0;
+    var clean = 1;
+    var before = fl_live_count();
+    while (steps < 1000) {
+        everything(&m);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var bad = katachi_glb(&m, &out, 0);
+        fl_fail_after(-1);
+        katachi_buf_drop(&out);
+        if (bad == KATACHI_ERR_NONE) { break; }
+        if (bad != KATACHI_ERR_MEMORY || fl_live_count() > held) { clean = 0; }
+        katachi_drop(&m);
+        steps = steps + 1;
+    }
+    katachi_drop(&m);
+    assert(steps > 20 && steps < 1000, "it was refused at some steps and then went through");
+    assert_eq(clean, 1, "each time with the error, and nothing left allocated");
+
+    katachi_buf_drop(&out);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

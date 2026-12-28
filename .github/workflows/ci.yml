@@ -7,24 +7,42 @@ on:
     branches: [main]
   workflow_call:   # reusable: release.yml gates on this CI workflow
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# CI is the gate: it runs scripts/gates.sh whole, on the three targets, as one does at home.
 jobs:
-  build-and-test:
-    name: Build & Test
+  gates:
+    name: Gates (scripts/gates.sh)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
+      - name: qemu and wine
+        # qemu-user runs the aarch64 builds and wine the Windows ones, which the kernel hands to it through a binfmt
+        # entry for the MZ magic (muharrir's recipe).
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user wine >/dev/null
+          mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+          [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | \
+            sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
+
+      - name: Khronos's glTF validator
+        run: |
+          curl -sSfL -o validator.tar.xz https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-linux64.tar.xz
+          echo "168eba887964125abe17ae97899b38d0b3cfd73c266c78424c194929ddcbc522  validator.tar.xz" | sha256sum -c -
+          mkdir -p "$HOME/validator" && tar -xJf validator.tar.xz -C "$HOME/validator" && rm validator.tar.xz
+          echo "GLTF_VALIDATOR=$HOME/validator/gltf_validator" >> "$GITHUB_ENV"
+
       - name: Install Cyrius toolchain
-        # The cyrius.cyml [package].cyrius pin is the single source of
-        # truth for the toolchain version — never hardcode it here. Read
-        # the pin and hand it to the canonical upstream installer, which
-        # fetches + lays out $HOME/.cyrius/{bin,lib}. Do NOT hand-roll
-        # curl+tar+cp — scripts/install.sh is the supported entry point
-        # (matches patra / sigil).
+        # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode
+        # it here.
         run: |
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
@@ -33,23 +51,5 @@ jobs:
             CYRIUS_VERSION="$CYRIUS_VERSION" sh
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
-      - name: Resolve dependencies
-        run: cyrius deps
-
-      - name: Format and lint
-        run: |
-          for f in src/*.cyr programs/*.cyr tests/*.*cyr; do cyrius fmt --check "$f"; done
-          cyrius lint src/*.cyr programs/*.cyr
-
-      - name: Build
-        run: |
-          mkdir -p build
-          cyrius build programs/smoke.cyr build/${{ github.event.repository.name }}-smoke
-
-      - name: Test
-        # v5.6.28: bare `cyrius test` picks up the [build].test entry
-        # AND auto-discovers tests/*.tcyr — avoids the previous
-        # `cyrius test src/test.cyr` form that hard-failed when the
-        # stub didn't exist (Issue 1) and also wouldn't ever exercise
-        # tests/${proj}.tcyr.
-        run: cyrius test
+      - name: Gates
+        run: bash scripts/gates.sh

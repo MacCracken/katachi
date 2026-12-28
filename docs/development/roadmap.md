@@ -5,8 +5,8 @@
 ## Milestones
 
 - [x] **M0 Preparation** — repository, decisions, probes (2026-12-27)
-- [ ] **M1 First model** — the mesh, basic shapes, transforms, materials, normals, parameters, glTF writer, `build` and `params`.
-      *Done when* soorat loads the file, and it passes Khronos's glTF validator.
+- [x] **M1 First model** — the mesh, basic shapes, transforms, materials, normals, parameters, glTF writer, `build` and `params`
+      (2026-12-27). soorat loads the files, and Khronos's glTF validator accepts them.
 - [ ] **M2 Seeing it** — `katachi-view`: framing, floor, three lights, several angles on one sheet, wireframe, normals.
       *Done when* one command turns a `.glb` into a picture that shows a mistake.
 - [ ] **M3 Real shapes** — outlines with holes; extrude, lathe, sweep, loft; mirror and repeat; simple UVs; checks; integer tables.

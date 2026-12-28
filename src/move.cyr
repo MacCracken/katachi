@@ -1,0 +1,147 @@
+# move.cyr — moving, turning and scaling parts.
+#
+# Each works on the positions themselves, about the origin, on one part or on KATACHI_ALL. All of them go through one
+# 3 × 4 matrix, a row being (a, b, c, d) in a·x + b·y + c·z + d. Right angles are exact: a quarter turn only swaps and
+# negates numbers.
+
+# Checks `part`, and gives the first vertex of what it names at `from` and the one after the last at `to`: 1 or 0.
+fn _katachi_range(m: *KatachiMesh, part, from: *i64, to: *i64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (part == KATACHI_ALL) {
+        from[0] = 0;
+        to[0] = katachi_vertices(m);
+        return 1;
+    }
+    if (part < 1 || part > katachi_parts(m)) {
+        _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
+        return 0;
+    }
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    from[0] = p.first_vertex;
+    to[0] = p.first_vertex + p.vertices;
+    return 1;
+}
+
+# Moves the vertices of `part` through the matrix of 12 numbers at `t`. Nothing moves when one would land too far away.
+fn _katachi_apply(m: *KatachiMesh, part, t: *f64): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
+    for (var pass = 0; pass < 2; pass = pass + 1) {
+        for (var i = from[0]; i < to[0]; i = i + 1) {
+            var v: *KatachiVertex = _katachi_vertex_at(m, i);
+            var x: f64 = t[0] * v.x + t[1] * v.y + t[2] * v.z + t[3];
+            var y: f64 = t[4] * v.x + t[5] * v.y + t[6] * v.z + t[7];
+            var z: f64 = t[8] * v.x + t[9] * v.y + t[10] * v.z + t[11];
+            if (pass == 0) {
+                if (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) {
+                    var at = part;
+                    if (part == KATACHI_ALL) { at = 0; }
+                    return _katachi_fail(m, KATACHI_ERR_SIZE, at, -1);
+                }
+            } else {
+                v.x = x + 0.0;
+                v.y = y + 0.0;
+                v.z = z + 0.0;
+            }
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Turns the faces of `part` inside out: the corners go the other way around.
+fn _katachi_flip(m: *KatachiMesh, part): i64 {
+    for (var i = 0; i < katachi_faces(m); i = i + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, i);
+        if (part != KATACHI_ALL && f.part != part) { continue; }
+        var a = 0;
+        var b = f.count - 1;
+        while (a < b) {
+            var p: *KatachiCorner = _katachi_corner_at(m, f.first + a);
+            var q: *KatachiCorner = _katachi_corner_at(m, f.first + b);
+            var t: u8[32];
+            memcpy(&t, p, sizeof(KatachiCorner));
+            memcpy(p, q, sizeof(KatachiCorner));
+            memcpy(q, &t, sizeof(KatachiCorner));
+            a = a + 1;
+            b = b - 1;
+        }
+        # A mark belongs to the edge that starts at its corner. That edge now ends there, so each mark moves one corner
+        # back.
+        var first: *KatachiCorner = _katachi_corner_at(m, f.first);
+        var kept = first.sharp;
+        for (var k = 0; k < f.count - 1; k = k + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, f.first + k);
+            var n: *KatachiCorner = _katachi_corner_at(m, f.first + k + 1);
+            c.sharp = n.sharp;
+        }
+        var last: *KatachiCorner = _katachi_corner_at(m, f.first + f.count - 1);
+        last.sharp = kept;
+    }
+    return 0;
+}
+
+# Moves `part` by (x, y, z) metres.
+fn katachi_move(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
+    var t: f64[12];
+    memset(&t, 0, 96);
+    t[0] = 1.0;
+    t[5] = 1.0;
+    t[10] = 1.0;
+    t[3] = x;
+    t[7] = y;
+    t[11] = z;
+    return _katachi_apply(m, part, &t);
+}
+
+# Scales `part` by x, y and z, seen from the origin. A negative number mirrors it, and its faces still look outward.
+fn katachi_scale(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (x == 0.0 || y == 0.0 || z == 0.0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    var t: f64[12];
+    memset(&t, 0, 96);
+    t[0] = x;
+    t[5] = y;
+    t[10] = z;
+    if (_katachi_apply(m, part, &t) != KATACHI_ERR_NONE) { return m.error; }
+    var mirrored = (x < 0.0) ^ (y < 0.0) ^ (z < 0.0);
+    if (mirrored == 1) { _katachi_flip(m, part); }
+    return KATACHI_ERR_NONE;
+}
+
+# The sine and cosine of `degrees` at s and c. Whole quarter turns are taken off exactly first, so 90° gives 1 and 0.
+fn _katachi_sincos(degrees: f64, s: *f64, c: *f64): i64 {
+    var turns: f64 = f64_round_ties_away(degrees / 90.0);
+    var q = f64_to(turns);
+    var rest: f64 = (degrees - turns * 90.0) * 0.017453292519943295;             # π / 180
+    var rs: f64 = ganita_f64_sin_cr(rest);
+    var rc: f64 = ganita_f64_cos_cr(rest);
+    var quarter = q & 3;
+    if (quarter == 0) { s[0] = rs; c[0] = rc; }
+    if (quarter == 1) { s[0] = rc; c[0] = -rs; }
+    if (quarter == 2) { s[0] = -rs; c[0] = -rc; }
+    if (quarter == 3) { s[0] = -rc; c[0] = rs; }
+    return 0;
+}
+
+# Turns `part` by `degrees` about an axis through the origin, KATACHI_X, KATACHI_Y or KATACHI_Z: counter-clockwise
+# for someone the axis points at.
+fn katachi_turn(m: *KatachiMesh, part, axis, degrees: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_near(degrees) == 0 || axis < KATACHI_X || axis > KATACHI_Z) {
+        return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+    }
+    var s: f64[1];
+    var c: f64[1];
+    _katachi_sincos(degrees, &s, &c);
+    var a = (axis + 1) % 3;                          # the turn goes from axis a towards axis b
+    var b = (axis + 2) % 3;
+    var t: f64[12];
+    memset(&t, 0, 96);
+    t[axis * 5] = 1.0;
+    t[a * 5] = c[0];
+    t[b * 5] = c[0];
+    t[a * 4 + b] = -s[0];
+    t[b * 4 + a] = s[0];
+    return _katachi_apply(m, part, &t);
+}

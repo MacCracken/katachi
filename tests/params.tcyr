@@ -1,0 +1,75 @@
+# params.tcyr — declaring, setting and reading parameters.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+fn start(p: *KatachiParams) {
+    katachi_params_drop(p);
+    katachi_number(p, "height", 0.5, 0.25, 2.0, "how high");
+    katachi_whole(p, "legs", 3, 3, 8, "how many");
+    return 0;
+}
+
+fn main() {
+    begin();
+    var p: KatachiParams;
+    katachi_params_init(&p);
+
+    test_group("declare, set, read");
+    start(&p);
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_NONE, "no error");
+    assert(katachi_param(&p, "height") == 0.5, "a default");
+    assert_eq(katachi_param_whole(&p, "legs"), 3, "a whole default");
+    assert_eq(katachi_set(&p, "height=0.75"), KATACHI_ERR_NONE, "set");
+    assert(katachi_param(&p, "height") == 0.75, "read back");
+    assert_eq(katachi_set(&p, "height=2"), KATACHI_ERR_NONE, "the largest value is allowed");
+    assert_eq(katachi_set(&p, "height=2.5e-1"), KATACHI_ERR_NONE, "and the smallest, with an exponent");
+    assert(katachi_param(&p, "height") == 0.25, "...a quarter");
+    assert_eq(katachi_set(&p, "legs=5.0"), KATACHI_ERR_NONE, "5.0 is a whole number");
+    assert_eq(katachi_param_whole(&p, "legs"), 5, "...five");
+    assert_eq(katachi_set(&p, "height=0.1e1"), KATACHI_ERR_NONE, "0.1e1");
+    assert(katachi_param(&p, "height") == 1.0, "...is one");
+
+    test_group("what is refused, the value staying as it was");
+    start(&p);
+    assert_eq(katachi_set(&p, "height=2.0001"), KATACHI_ERR_PARAM_RANGE, "too large");
+    assert_eq(katachi_set(&p, "height=-1"), KATACHI_ERR_PARAM_RANGE, "too small");
+    assert_eq(katachi_set(&p, "height=1e999"), KATACHI_ERR_PARAM_RANGE, "infinite");
+    assert_eq(katachi_set(&p, "height=nan"), KATACHI_ERR_PARAM_VALUE, "nan");
+    assert_eq(katachi_set(&p, "height=inf"), KATACHI_ERR_PARAM_VALUE, "inf");
+    assert_eq(katachi_set(&p, "height="), KATACHI_ERR_PARAM_VALUE, "nothing");
+    assert_eq(katachi_set(&p, "height=1x"), KATACHI_ERR_PARAM_VALUE, "something after the number");
+    assert_eq(katachi_set(&p, "height=1 "), KATACHI_ERR_PARAM_VALUE, "a space after it");
+    assert_eq(katachi_set(&p, "height=1e"), KATACHI_ERR_PARAM_VALUE, "half an exponent");
+    assert_eq(katachi_set(&p, "height=."), KATACHI_ERR_PARAM_VALUE, "a point alone");
+    assert_eq(katachi_set(&p, "height"), KATACHI_ERR_PARAM_VALUE, "no value");
+    assert_eq(katachi_set(&p, "legs=3.5"), KATACHI_ERR_PARAM_VALUE, "half a leg");
+    assert_eq(katachi_set(&p, "heigh=1"), KATACHI_ERR_PARAM_UNKNOWN, "part of a name");
+    assert_eq(katachi_set(&p, "=1"), KATACHI_ERR_PARAM_UNKNOWN, "no name");
+    assert(katachi_param(&p, "height") == 0.5 && katachi_param(&p, "legs") == 3.0, "both as they were");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_NONE, "and the list is not in error");
+
+    test_group("mistakes in the model");
+    katachi_number(&p, "height", 1.0, 0.0, 2.0, "again");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_PARAM_TWICE, "declared twice");
+    start(&p);
+    katachi_number(&p, "width", 3.0, 0.0, 2.0, "default too large");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_PARAM_TWICE, "a default outside its range");
+    start(&p);
+    katachi_number(&p, "two words", 1.0, 0.0, 2.0, "x");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_NAME, "a name with a space");
+    start(&p);
+    katachi_number(&p, "2nd", 1.0, 0.0, 2.0, "x");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_NAME, "a name that begins with a digit");
+    start(&p);
+    assert(katachi_param(&p, "width") == 0.0, "reading one that isn't there gives 0");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_PARAM_UNKNOWN, "...and is an error");
+    assert_streq(p.missing, "width", "...with its name");
+
+    katachi_params_drop(&p);
+    assert_eq(fl_live_count(), 0, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

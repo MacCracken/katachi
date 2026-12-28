@@ -38,6 +38,8 @@ Project was scaffolded with `cyrius init` (greenfield) or `cyrius port` (Rust â†
 cyrius deps                          # resolve sibling deps
 cyrius build programs/smoke.cyr build/katachi-smoke
 cyrius test                          # run [test] files + tests/*.tcyr
+bash scripts/gates.sh                # everything CI runs, on three targets
+cyrius distlib                       # refresh dist/katachi.cyr after a change in src/
 ```
 
 ## Key Principles

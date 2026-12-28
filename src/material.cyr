@@ -1,0 +1,79 @@
+# material.cyr — what a surface looks like: a color, whether it is metal, and how rough it is.
+#
+# These are the numbers of glTF 2.0's metallic-roughness material. Colors are given as they appear on a screen,
+# 0xRRGGBB in sRGB, and stored as the linear values that glTF takes.
+
+struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; }
+
+# Material `id`, from 1.
+fn _katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial {
+    var b: *KatachiBuf = _katachi_materials(m);
+    return b.ptr + (id - 1) * sizeof(KatachiMaterial);
+}
+
+# How many materials the mesh has.
+#must_use
+fn katachi_materials(m: *KatachiMesh): i64 {
+    var b: *KatachiBuf = _katachi_materials(m);
+    return b.len;
+}
+
+fn _katachi_materials_drop(m: *KatachiMesh): i64 {
+    for (var i = 1; i <= katachi_materials(m); i = i + 1) {
+        var a: *KatachiMaterial = _katachi_material_at(m, i);
+        fl_free(a.name);
+    }
+    return katachi_buf_drop(_katachi_materials(m));
+}
+
+# The linear value of the sRGB byte `b` (IEC 61966-2-1).
+#must_use
+fn _katachi_linear(b): f64 {
+    var c: f64 = f64_from(b) / 255.0;
+    if (c <= 0.04045) { return c / 12.92; }
+    var r: f64 = ganita_f64_pow_cr((c + 0.055) / 1.055, 2.4);
+    return r;
+}
+
+# Adds a material: its number, or 0. `rgb` is 0xRRGGBB. `metal` is 0 for paint, wood or stone and 1 for bare metal.
+# `rough` goes from 0, a mirror, to 1, chalk.
+fn katachi_material(m: *KatachiMesh, name: cstring, rgb, metal: f64, rough: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_utf8(name) == 0) {
+        _katachi_fail(m, KATACHI_ERR_NAME, 0, -1);
+        return 0;
+    }
+    if (rgb < 0 || rgb > 0xFFFFFF || !(metal >= 0.0 && metal <= 1.0) || !(rough >= 0.0 && rough <= 1.0)) {
+        _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
+        return 0;
+    }
+    var copy = _katachi_copy_text(name);
+    var made = 0;
+    if (copy != 0) { made = _katachi_buf_add(_katachi_materials(m), 1, sizeof(KatachiMaterial)); }
+    if (made == 0) {
+        if (copy != 0) { fl_free(copy); }
+        _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+        return 0;
+    }
+    var a: *KatachiMaterial = _katachi_material_at(m, katachi_materials(m));
+    a.name = copy;
+    a.red = _katachi_linear(rgb >> 16);
+    a.green = _katachi_linear((rgb >> 8) & 255);
+    a.blue = _katachi_linear(rgb & 255);
+    a.metal = metal;
+    a.rough = rough;
+    return katachi_materials(m);
+}
+
+# Gives every face of `part`, or of KATACHI_ALL, the material `id`. Faces without one are written in plain light grey.
+fn katachi_paint(m: *KatachiMesh, part, id): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
+    if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
+    for (var i = 0; i < katachi_faces(m); i = i + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, i);
+        if (part == KATACHI_ALL || f.part == part) { f.material = id; }
+    }
+    return KATACHI_ERR_NONE;
+}

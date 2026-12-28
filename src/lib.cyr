@@ -1,0 +1,14 @@
+# lib.cyr — the library's modules, in the order of [lib] in cyrius.cyml. `cyrius build` and `cyrius test` never read
+# [lib] (only `cyrius distlib` does), so programs and tests in this repository include this file.
+
+include "src/error.cyr"
+include "src/buf.cyr"
+include "src/mesh.cyr"
+include "src/material.cyr"
+include "src/move.cyr"
+include "src/shapes.cyr"
+include "src/normals.cyr"
+include "src/triangles.cyr"
+include "src/glb.cyr"
+include "src/params.cyr"
+include "src/run.cyr"
