@@ -3,7 +3,7 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-28
+**Last updated**: 2026-12-29
 
 ## Version
 
@@ -14,7 +14,7 @@
 - **M0 to M3 are done**: basic shapes and solids from outlines, with materials, parameters and places in a texture, become a glTF file or a table of
   integers. `check` names mistakes, and `katachi-view` shows them in a picture of any `.glb`.
 - **Phase 5.3 is done ahead of its release**: materials have pictures of their color, bumps and roughness. The stool is made of
-  [hada](https://github.com/MacCracken/hada)'s oak, and `katachi-view` shows it.
+  [hada](https://github.com/MacCracken/hada)'s oak, with a cushion of its cloth, and `katachi-view` shows it.
 - **Vertices can carry numbers of another program into the file** ([ADR 0013](../adr/0013-vertices-carry-numbers.md)), for [ayatsuri](https://github.com/MacCracken/ayatsuri)'s
   bones. What they mean is not known here, and animation stays out of this library.
 - **Next: 0.2.0, editing** ([roadmap](roadmap.md)).
@@ -31,7 +31,7 @@
 ## Tests
 
 - 15 suites with 895 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
-- 5 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- 6 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
 - 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, every file read back by soorat and compared with what `check` says, and 6,000 damaged
   files for `katachi-view`'s reader

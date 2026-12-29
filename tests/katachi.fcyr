@@ -99,12 +99,91 @@ fn solid(m: *KatachiMesh, k) {
     return 0;
 }
 
+# Choices that stay from step to step and from model to model, so most of them are older than what they are used on.
+var kept: i64[16];                                   # two of them, eight words each
+# The choice of faces.
+fn faces(): *KatachiChoice { return &kept; }
+# The choice of edges.
+fn edges(): *KatachiChoice { return &kept + 64; }
+var chosen = 0;                                      # how many faces and edges all choices had together
+
+# Chooses at random, lets random conditions decide, and does something with what is left.
+fn choose(m: *KatachiMesh, part) {
+    var low: f64[3];
+    var high: f64[3];
+    var c: *KatachiChoice = faces();
+    if (below(2) == 0) { c = edges(); }
+    if (below(4) > 0) {
+        if (katachi_parts(m) > 0 && below(9) > 0) { part = 1 + below(katachi_parts(m)); }
+        katachi_choice_drop(c);
+        if (below(4) == 0) { katachi_choose_border(m, faces(), edges()); }
+        elif (c == faces()) { katachi_choose_faces(m, part, c); }
+        else { katachi_choose_edges(m, part, c); }
+    }
+    for (var i = below(4); i > 0; i = i - 1) {
+        var k = below(9);
+        if (k < 4 && below(9) > 0) {                 # mostly a condition for what it is
+            k = 0;
+            if (c == edges()) { k = 1 + below(3); }
+        }
+        if (k == 0) { katachi_keep_looking(m, c, size(), size() - size(), 0.0, 40.0 * size()); }
+        if (k == 1) { katachi_keep_running(m, c, size() - size(), size(), 0.0, 40.0 * size()); }
+        if (k == 2) { katachi_keep_bent(m, c, -20.0 * size(), 40.0 * size()); }
+        if (k == 3) { katachi_keep_open(m, c); }
+        if (k == 4) { katachi_keep_farthest(m, c, size() - size(), size(), 1.0); }
+        if (k == 5) {
+            hvec3d_set(&low, -size(), -size(), -size());
+            hvec3d_set(&high, size(), size(), size());
+            katachi_keep_within(m, c, &low, &high);
+        }
+        if (k == 6) { katachi_paint_chosen(m, c, below(3)); }
+        if (k == 7) { katachi_sharpen_chosen(m, c); }
+        if (k == 8) {
+            if (below(2) == 0) { katachi_choice_with(m, faces(), c); } else { katachi_choice_without(m, edges(), c); }
+        }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    }
+    chosen = chosen + katachi_chosen(faces()) + katachi_chosen(edges());
+    return 0;
+}
+
+# Reads every part of the model, edge by edge: 1 when going across an edge twice leads back to it, and there are as many
+# edges to choose as the faces have between them.
+fn readable(m: *KatachiMesh): i64 {
+    var many: i64[64];
+    for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+        var l: KatachiLinks;
+        var c: KatachiChoice;
+        var ok = 1;
+        for (var i = 0; i < 64; i = i + 1) { many[i] = 0; }
+        if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) { return 0; }
+        for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+            for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
+                var n = katachi_edge_faces(&l, k, i);
+                var other, at = katachi_across(&l, k, i);
+                var back, here = katachi_across(&l, other, at);
+                if (n < 1 || n > 63 || (n == 2) != (other >= 0)) { ok = 0; continue; }
+                if (n == 2 && (back != k || here != i)) { ok = 0; }
+                many[n] = many[n] + 1;
+            }
+        }
+        katachi_links_drop(&l);
+        var sum = 0;
+        for (var n = 1; n < 64; n = n + 1) { sum = sum + many[n] / n; }
+        katachi_choose_edges(m, part, &c);
+        if (katachi_chosen(&c) != sum) { ok = 0; }
+        katachi_choice_drop(&c);
+        if (ok == 0) { return 0; }
+    }
+    return 1;
+}
+
 # The first bytes of a PNG, which is all that katachi looks at.
 var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(29);
+    var k = below(33);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -118,6 +197,8 @@ fn step(m: *KatachiMesh) {
     if (k == 9) { katachi_paint(m, part, below(3)); }
     if (k == 28) { katachi_map(m, 1 + below(2), 1 + below(3), picture, 14 + below(3)); }
     if (k == 10) { katachi_sharpen(m, part, size() * 40.0); }
+    if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
+    if (k >= 30) { choose(m, part); }
     if (k == 11) {
         katachi_part(m, "by hand");
         var n = below(7) + 3;
@@ -212,7 +293,11 @@ fn main() {
     var refused = 0;
     var held = 0;
     for (var round = 0; round < rounds; round = round + 1) {
-        if (round == rounds / 2) { held = fl_live_count(); }           # soorat's own tables are made by now
+        if (round == rounds / 2) {                   # soorat's own tables are made by now
+            katachi_choice_drop(faces());
+            katachi_choice_drop(edges());
+            held = fl_live_count();
+        }
         var m: KatachiMesh;
         var out: KatachiBuf;
         katachi_init(&m);
@@ -221,6 +306,10 @@ fn main() {
         for (var i = below(8); i >= 0; i = i - 1) {
             step(&m);
             if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        }
+        if (m.error == KATACHI_ERR_NONE && readable(&m) == 0) {
+            println("fuzz: a model whose edges don't fit together");
+            return 1;
         }
         if (below(3) == 0 && m.error == KATACHI_ERR_NONE) {
             if (carries(&m, &out, a) == 0) {
@@ -251,6 +340,8 @@ fn main() {
         katachi_buf_drop(&out);
         katachi_drop(&m);
     }
+    katachi_choice_drop(faces());
+    katachi_choice_drop(edges());
     if (fl_live_count() != held) {
         println("fuzz: memory left behind");
         return 1;
@@ -280,6 +371,8 @@ fn main() {
     print(" with numbers at the vertices, ", 31);
     fmt_int(tables);
     print(" tables, ", 9);
+    fmt_int(chosen);
+    print(" faces and edges chosen, ", 25);
     fmt_int(refused);
     println(" models refused");
     return 0;

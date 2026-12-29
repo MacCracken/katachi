@@ -6,7 +6,8 @@
 #
 # The parts run at the same time: hygiene, elf, aarch64, pe, models, fuzz and view. It needs qemu-aarch64 and wine for
 # the other targets, Khronos's gltf_validator, on the PATH or in $GLTF_VALIDATOR, and for katachi-view what
-# scripts/build-view.sh names, and a GPU or Mesa's software driver. What is missing is skipped by name.
+# scripts/build-view.sh names, and a GPU or Mesa's software driver. What is missing is skipped by name, and in CI it is a
+# failure: nobody reads the log of a gate that passed.
 #
 # A change to a model's bytes fails `models`, and one to the looks of a picture fails `view`. When it is meant, say so in
 # the CHANGELOG and run
@@ -20,11 +21,13 @@ export WINEDEBUG=-all
 VALIDATOR=${GLTF_VALIDATOR:-$(command -v gltf_validator || true)}
 # The models are made in build/gates/<what>/<target>, so the stool's pictures are four folders up.
 MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --set legs=5 --set splay=15 --set height=0.8"
+    "stool:build --images ../../../.. --set cushion=0"
     "shapes:build" "solids:build"
     "cart:build --set pose=1" "cart:table")
 
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
+skip() { [ -z "${CI:-}" ] || bad "$* is needed here"; echo "SKIPPED: no $*"; }
 
 part_hygiene() {
     local f
@@ -34,7 +37,7 @@ part_hygiene() {
     done
     # The same as `cyrius audit` asks for: no line is too long, and every function has a comment.
     for f in src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr; do
-        ! cyrius lint "$f" 2>&1 | grep 'warn line' || bad "lint of $f"
+        ! cyrius lint "$f" 2>&1 | grep -E 'warn line|NOT run' || bad "lint of $f"
         ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
     done
     # src/lib.cyr and [lib] name the same modules in the same order.
@@ -53,7 +56,7 @@ suites() { # suites <name> [flags...]
     tr -d '\r' < "$log" | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
 }
 part_elf() { suites elf; }
-part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else echo "SKIPPED: no qemu-aarch64"; fi; }
+part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else skip qemu-aarch64; fi; }
 # A Wine for one part, made once, with a server that stays until the part ends. When two parts share a server, or it
 # leaves between two programs, a program can meet it on its way out: "wine client error: Connection reset by peer".
 wine_ready() { # wine_ready <part>
@@ -63,7 +66,7 @@ wine_ready() { # wine_ready <part>
     wineserver -p
     trap 'wineserver -k' EXIT
 }
-part_pe() { if have wine; then wine_ready pe; suites pe --win; else echo "SKIPPED: no wine"; fi; }
+part_pe() { if have wine; then wine_ready pe; suites pe --win; else skip wine; fi; }
 
 # Builds the sample models on one target: models <dir> <how to run> [flags...]. One file for each entry of MODELS, a glTF
 # file or a table.
@@ -154,7 +157,7 @@ part_models() {
     done
     echo "3 mistakes named, and the cart's table drawn in the right order"
     echo "${#MODELS[@]} files, nothing wrong with their models, the same bytes on: $(cd "$OUT/models" && echo */ | tr -d /)"
-    if [ -z "$VALIDATOR" ]; then echo "SKIPPED: no gltf_validator"; return; fi
+    if [ -z "$VALIDATOR" ]; then skip gltf_validator; return; fi
     for t in "$OUT"/models/elf/*.glb; do
         "$VALIDATOR" -o "$t" > "$t.json" 2> /dev/null || bad "Khronos's validator on $t"
         grep -q '"numErrors": 0' "$t.json" && grep -q '"numWarnings": 0' "$t.json" || bad "Khronos's validator on $t"
@@ -184,13 +187,13 @@ view_models() { # the sample models, and those with a mistake
 view_ready() { # 0 when katachi-view is built and can draw; else says why not
     mkdir -p "$OUT/view"
     rm -f "$OUT/view.err"
-    if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then echo "SKIPPED: no mabda with wgpu-native"; return 1; fi
+    if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then skip mabda with wgpu-native; return 1; fi
     view_models & local models=$!
     sh scripts/build-view.sh > "$OUT/build-view.log" 2>&1 || { tail -5 "$OUT/build-view.log"; bad "building katachi-view"; }
     cp build/katachi-view "$OUT/katachi-view"
     wait "$models" || { tail -3 "$OUT"/view/*.log; bad "building the models for katachi-view"; }
     if ! view "$OUT/view/b0.glb" "$OUT/view/b0.png" > "$OUT/view/b0.told"; then
-        if grep -q 'there is no GPU' "$OUT/view.err"; then echo "SKIPPED: no GPU and no software driver"; return 1; fi
+        if grep -q 'there is no GPU' "$OUT/view.err"; then skip GPU or software driver; return 1; fi
         tail -5 "$OUT/view.err"
         bad "drawing a box"
     fi

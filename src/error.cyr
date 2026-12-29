@@ -29,6 +29,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_VIEW = 20;           # a table without a viewer, or with one inside the model
     KATACHI_ERR_IMAGE = 21;          # a picture that can't be read, or is no PNG or JPEG
     KATACHI_ERR_EXTRA = 22;          # numbers for the vertices that a file can't hold, or with a name that is taken
+    KATACHI_ERR_CHOICE = 23;         # faces chosen where edges are needed, or the other way around, or of another part
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -66,6 +67,9 @@ fn katachi_error_text(code): cstring {
     if (code == KATACHI_ERR_IMAGE) { return "a picture can't be read, or is no PNG or JPEG"; }
     if (code == KATACHI_ERR_EXTRA) {
         return "numbers for the vertices have no data, a size or kind that a file can't hold, or a name that is taken";
+    }
+    if (code == KATACHI_ERR_CHOICE) {
+        return "faces were chosen where edges are needed, or edges for faces, or the part has other faces now";
     }
     return "unknown error";
 }

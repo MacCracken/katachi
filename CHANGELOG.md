@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The stool has a cushion of cloth, which [hada](https://github.com/MacCracken/hada) computed as well. `--set cushion=0` gives the stool without it, with the bytes it had.
+
+### Changed
+- `examples/stool.cyr` needs three more pictures, those of the cloth, and its file has other bytes.
+
 ## [0.1.1] - 2026-12-28
 
 ### Added

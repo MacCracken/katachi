@@ -1,0 +1,321 @@
+# choose.tcyr — choosing faces and edges by what they are like: how many that must be can be counted by hand.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+# How many of a choice of all faces of `part` look in a direction, off it by `degrees` at most.
+fn looking(m: *KatachiMesh, part, x: f64, y: f64, z: f64, degrees: f64): i64 {
+    var c: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    katachi_keep_looking(m, &c, x, y, z, degrees);
+    var n = katachi_chosen(&c);
+    katachi_choice_drop(&c);
+    return n;
+}
+
+# How many of a choice of all edges of `part` bend by `from` to `to` degrees.
+fn bent(m: *KatachiMesh, part, from: f64, to: f64): i64 {
+    var c: KatachiChoice;
+    katachi_choose_edges(m, part, &c);
+    katachi_keep_bent(m, &c, from, to);
+    var n = katachi_chosen(&c);
+    katachi_choice_drop(&c);
+    return n;
+}
+
+# An L of six corners, a metre thick, seen from the front.
+fn angle(m: *KatachiMesh): i64 {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 2.0, 0.0);
+    katachi_to(&o, 2.0, 1.0);
+    katachi_to(&o, 1.0, 1.0);
+    katachi_to(&o, 1.0, 2.0);
+    katachi_to(&o, 0.0, 2.0);
+    var part = katachi_extrude(m, "angle", &o, 1.0);
+    katachi_path_drop(&o);
+    return part;
+}
+
+# 1 when the two files have the same bytes.
+fn same(a: *KatachiBuf, b: *KatachiBuf): i64 {
+    if (a.len != b.len) { return 0; }
+    return memeq(a.ptr, b.ptr, a.len);
+}
+
+# A new mesh with a box and a ball, and choices of the box's faces and edges.
+fn fresh(m: *KatachiMesh, faces: *KatachiChoice, edges: *KatachiChoice) {
+    katachi_choice_drop(faces);
+    katachi_choice_drop(edges);
+    katachi_drop(m);
+    var box = katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_sphere(m, "ball", 1.0, 8, 5);
+    katachi_choose_faces(m, box, faces);
+    return katachi_choose_edges(m, box, edges);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    var d: KatachiChoice;
+    var low: f64[3];
+    var high: f64[3];
+    katachi_init(&m);
+    memset(&c, 0, sizeof(KatachiChoice));
+    memset(&d, 0, sizeof(KatachiChoice));
+
+    test_group("faces by where they look");
+    var box = katachi_box(&m, "box", 2.0, 1.0, 3.0);
+    assert_eq(looking(&m, box, 0.0, 1.0, 0.0, 0.0), 1, "one side of a box looks up");
+    assert_eq(looking(&m, box, 0.0, 7.5, 0.0, 89.9), 1, "...also within 89.9 degrees, and by any length");
+    assert_eq(looking(&m, box, 0.0, 1.0, 0.0, 90.0), 5, "all but the lower one within 90");
+    assert_eq(looking(&m, box, 0.0, -1.0, 0.0, 180.0), 6, "all within 180");
+    assert_eq(looking(&m, box, 1.0, 1.0, 1.0, 55.0), 3, "three around a corner: 54.7 degrees");
+    assert_eq(looking(&m, box, 1.0, 1.0, 1.0, 54.0), 0, "...and none within 54");
+    katachi_turn(&m, box, KATACHI_X, 25.0);
+    assert_eq(looking(&m, box, 0.0, 1.0, 0.0, 24.9) * 10 + looking(&m, box, 0.0, 1.0, 0.0, 25.0), 1, "turned by 25");
+    var log = katachi_cylinder(&m, "log", 1.0, 2.0, 12);
+    assert_eq(looking(&m, log, 1.0, 0.0, 0.0, 45.0), looking(&m, log, -1.0, 0.0, 0.0, 45.0), "a cylinder is even");
+    assert_eq(looking(&m, log, 0.0, 1.0, 0.0, 10.0) + looking(&m, log, 0.0, -1.0, 0.0, 10.0), 2, "...with two lids");
+
+    test_group("edges, each once");
+    katachi_choose_edges(&m, box, &c);
+    assert_eq(katachi_chosen(&c), 12, "a box has twelve");
+    var grows = 1;
+    for (var i = 1; i < 12; i = i + 1) {
+        var a = 100 * katachi_chosen_face(&c, i - 1) + katachi_chosen_corner(&c, i - 1);
+        if (a >= 100 * katachi_chosen_face(&c, i) + katachi_chosen_corner(&c, i)) { grows = 0; }
+    }
+    assert_eq(grows, 1, "in growing order");
+    assert_eq(katachi_chosen_face(&c, 12) + katachi_chosen_corner(&c, -1), -2, "and no thirteenth");
+    katachi_choice_drop(&c);
+    assert_eq(bent(&m, log, 30.0, 30.0), 12, "a cylinder of twelve sides bends by 30 at twelve edges");
+    assert_eq(bent(&m, log, 80.0, 100.0), 24, "...and by 90 around its lids");
+    var part = angle(&m);
+    assert_eq(bent(&m, part, 80.0, 100.0) * 100 + bent(&m, part, -100.0, -80.0), 1701, "an L: 17 out and one in");
+    katachi_choose_edges(&m, part, &c);
+    katachi_keep_running(&m, &c, 0.0, 0.0, -2.0, 1.0);
+    assert_eq(katachi_chosen(&c), 6, "six of them run from the front to the back");
+    katachi_keep_bent(&m, &c, -180.0, 0.0);
+    assert_eq(katachi_chosen(&c), 1, "...of which one is the inner one");
+    katachi_choice_drop(&c);
+    var plane = katachi_plane(&m, "plane", 1.0, 1.0);
+    katachi_choose_edges(&m, plane, &c);
+    katachi_keep_open(&m, &c);
+    assert_eq(katachi_chosen(&c), 4, "a plane is open all around");
+    katachi_keep_bent(&m, &c, -180.0, 180.0);
+    assert_eq(katachi_chosen(&c), 0, "...and bends nowhere");
+    katachi_choice_drop(&c);
+    katachi_choose_edges(&m, box, &c);
+    katachi_keep_open(&m, &c);
+    assert_eq(katachi_chosen(&c), 0, "a box is open nowhere");
+    katachi_choice_drop(&c);
+
+    test_group("by place");
+    katachi_choose_faces(&m, part, &c);
+    katachi_keep_farthest(&m, &c, 0.0, 1.0, 0.0);
+    assert_eq(katachi_chosen(&c), 1, "the topmost face of the L");
+    var x: f64[3];
+    katachi_face_middle(&m, part, katachi_chosen_face(&c, 0), &x);
+    assert(x[1] == 2.0, "...is the higher of its two steps");
+    katachi_choice_drop(&c);
+    katachi_choose_faces(&m, part, &c);
+    katachi_keep_looking(&m, &c, 0.0, 1.0, 0.0, 1.0);
+    assert_eq(katachi_chosen(&c), 2, "two steps look up");
+    low[0] = 1.0;
+    low[1] = 0.5;
+    low[2] = -5.0;
+    high[0] = 2.0;
+    high[1] = 1.0;
+    high[2] = 5.0;
+    katachi_keep_within(&m, &c, &low, &high);
+    assert_eq(katachi_chosen(&c), 1, "the lower one lies in this box, on its side");
+    katachi_choice_drop(&c);
+    var turned = angle(&m);
+    for (var i = 0; i < 9; i = i + 1) { katachi_turn(&m, turned, KATACHI_X, 40.0); }
+    katachi_choose_faces(&m, turned, &c);
+    katachi_keep_looking(&m, &c, 0.0, 1.0, 0.0, 1.0);
+    katachi_face_middle(&m, turned, katachi_chosen_face(&c, 0), &x);
+    low[1] = 1.0;
+    high[1] = 1.0;
+    katachi_keep_within(&m, &c, &low, &high);
+    assert_eq(katachi_chosen(&c), 1, "...also in a flat one, and after a whole turn in nine steps");
+    katachi_choice_drop(&c);
+    katachi_choose_edges(&m, part, &c);
+    katachi_keep_farthest(&m, &c, 0.0, 1.0, 0.0);
+    assert_eq(katachi_chosen(&c), 4, "four edges are topmost");
+    katachi_choice_drop(&c);
+    var ball = katachi_sphere(&m, "ball", 1.0, 16, 9);
+    katachi_turn(&m, ball, KATACHI_X, 40.0);
+    katachi_turn(&m, ball, KATACHI_X, -40.0);
+    katachi_choose_faces(&m, ball, &c);
+    katachi_keep_farthest(&m, &c, 0.0, 1.0, 0.0);
+    assert_eq(katachi_chosen(&c), 16, "sixteen around the pole of a ball, though it was turned and rounded");
+    katachi_choice_drop(&c);
+
+    test_group("around, with and without");
+    katachi_choose_faces(&m, ball, &c);
+    katachi_keep_farthest(&m, &c, 0.0, 1.0, 0.0);
+    katachi_choose_border(&m, &c, &d);
+    assert_eq(katachi_chosen(&d), 16, "the cap of the ball has a rim of sixteen edges");
+    katachi_choice_drop(&d);
+    katachi_choose_faces(&m, ball, &d);
+    assert_eq(katachi_choice_without(&m, &d, &c), KATACHI_ERR_NONE, "all but the cap");
+    assert_eq(katachi_chosen(&d), katachi_part_faces(&m, ball) - 16, "...are the others");
+    katachi_choice_with(&m, &d, &c);
+    assert_eq(katachi_chosen(&d), katachi_part_faces(&m, ball), "and the cap again");
+    katachi_choice_with(&m, &d, &c);
+    assert_eq(katachi_chosen(&d), katachi_part_faces(&m, ball), "...which doesn't come twice");
+    katachi_choice_drop(&c);
+    katachi_choose_border(&m, &d, &c);
+    assert_eq(katachi_chosen(&c), 0, "all faces have no rim");
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&d);
+    katachi_choose_faces(&m, plane, &c);
+    katachi_choose_border(&m, &c, &d);
+    assert_eq(katachi_chosen(&d), 4, "...unless the part is open");
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&d);
+    var wing = katachi_part(&m, "wings");            # three triangles at one edge
+    katachi_vertex(&m, 0.0, 0.0, 0.0);
+    katachi_vertex(&m, 0.0, 1.0, 0.0);
+    katachi_vertex(&m, 1.0, 0.0, 0.0);
+    katachi_vertex(&m, -1.0, 0.0, 0.0);
+    katachi_vertex(&m, 0.0, 0.0, 1.0);
+    _katachi_small(&m, 0, 2, 1, -1);
+    _katachi_small(&m, 0, 1, 3, -1);
+    _katachi_small(&m, 4, 0, 1, -1);
+    katachi_choose_edges(&m, wing, &c);
+    assert_eq(katachi_chosen(&c), 7, "an edge of three faces is one edge, too");
+    katachi_choice_drop(&c);
+
+    test_group("what is done with them");
+    katachi_drop(&m);
+    var oak = katachi_material(&m, "oak", 0x8B5A2B, 0.0, 0.7);
+    var steel = katachi_material(&m, "steel", 0x808080, 1.0, 0.4);
+    box = katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_paint(&m, box, oak);
+    katachi_choose_faces(&m, box, &c);
+    katachi_keep_looking(&m, &c, 0.0, 1.0, 0.0, 1.0);
+    assert_eq(katachi_paint_chosen(&m, &c, steel), KATACHI_ERR_NONE, "a steel lid on an oak box");
+    var steels = 0;
+    for (var k = 0; k < 6; k = k + 1) { steels = steels + (katachi_face_material(&m, box, k) == steel); }
+    assert_eq(steels, 1, "one face is steel");
+    assert_eq(katachi_face_material(&m, box, katachi_chosen_face(&c, 0)), steel, "...the upper one");
+    katachi_choice_drop(&c);
+    # Sharpening by an angle has to be the same as choosing by it and marking those.
+    var a: KatachiBuf;
+    var b: KatachiBuf;
+    katachi_buf_init(&a);
+    katachi_buf_init(&b);
+    katachi_drop(&m);
+    log = katachi_torus(&m, "ring", 2.0, 0.5, 16, 5);
+    katachi_glb(&m, &a, 0);
+    katachi_choose_edges(&m, log, &c);
+    katachi_keep_bent(&m, &c, 60.0, 180.0);
+    assert(katachi_chosen(&c) > 0 && katachi_chosen(&c) < 160, "a ring of five sides has some edges above 60 degrees");
+    katachi_sharpen_chosen(&m, &c);
+    var l: KatachiLinks;
+    katachi_links(&m, log, &l);
+    var k = katachi_chosen_face(&c, 0);
+    var i = katachi_chosen_corner(&c, 0);
+    var over, at = katachi_across(&l, k, i);
+    assert_eq(katachi_edge_sharp(&m, &l, log, k, i) * 100 + katachi_edge_sharp(&m, &l, log, over, at) * 10
+        + katachi_edge_sharp(&m, 0, log, over, at), 110, "a marked edge is sharp from both sides, if one asks");
+    katachi_links_drop(&l);
+    katachi_glb(&m, &b, 0);
+    assert_eq(same(&a, &b), 0, "the light breaks there now");
+    katachi_choice_drop(&c);
+    katachi_drop(&m);
+    log = katachi_torus(&m, "ring", 2.0, 0.5, 16, 5);
+    katachi_sharpen(&m, log, 60.0);
+    katachi_glb(&m, &a, 0);
+    assert_eq(same(&a, &b), 1, "...as with katachi_sharpen, byte for byte");
+    katachi_buf_drop(&a);
+    katachi_buf_drop(&b);
+
+    test_group("what is refused");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_keep_looking(&m, &d, 0.0, 1.0, 0.0, 1.0), KATACHI_ERR_CHOICE, "edges don't look");
+    assert_eq(katachi_chosen(&d), 12, "...and the choice is as it was");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_keep_bent(&m, &c, 0.0, 1.0), KATACHI_ERR_CHOICE, "faces don't bend");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_keep_looking(&m, &c, 0.0, 0.0, 0.0, 1.0), KATACHI_ERR_SIZE, "no direction");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_keep_looking(&m, &c, 0.0, 1.0, 0.0, -1.0), KATACHI_ERR_SIZE, "no angle");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_keep_bent(&m, &d, 10.0, 5.0), KATACHI_ERR_SIZE, "from more to less");
+    fresh(&m, &c, &d);
+    low[0] = 3.0;
+    assert_eq(katachi_keep_within(&m, &c, &low, &high), KATACHI_ERR_SIZE, "a box that is inside out");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_choice_with(&m, &c, &d), KATACHI_ERR_CHOICE, "faces and edges together");
+    fresh(&m, &c, &d);
+    katachi_choice_drop(&d);
+    katachi_choose_faces(&m, 2, &d);
+    assert_eq(katachi_choice_without(&m, &c, &d), KATACHI_ERR_CHOICE, "faces of two parts");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_paint_chosen(&m, &c, 1), KATACHI_ERR_MATERIAL, "no such material");
+    fresh(&m, &c, &d);
+    assert_eq(katachi_sharpen_chosen(&m, &c), KATACHI_ERR_CHOICE, "faces can't be sharp");
+    fresh(&m, &c, &d);
+    katachi_choice_drop(&c);
+    assert_eq(katachi_choose_faces(&m, 3, &c), KATACHI_ERR_PART, "no such part");
+    assert_eq(katachi_choose_edges(&m, 1, &c), KATACHI_ERR_PART, "after an error nothing is chosen");
+    assert_eq(katachi_chosen(&c), 0, "...at all");
+    fresh(&m, &c, &d);
+    katachi_drop(&m);
+    katachi_plane(&m, "plane", 1.0, 1.0);
+    assert_eq(katachi_keep_farthest(&m, &c, 0.0, 1.0, 0.0), KATACHI_ERR_CHOICE, "a choice of another mesh, too large");
+    fresh(&m, &c, &d);
+    katachi_drop(&m);
+    var tent = katachi_part(&m, "tent");             # as many faces as the box, but of three corners
+    for (var i = 0; i < 8; i = i + 1) { katachi_vertex(&m, f64_from(i), f64_from(i * i), 0.0); }
+    for (var i = 0; i < 6; i = i + 1) { _katachi_small(&m, i, i + 1, i + 2, -1); }
+    var fourth = 0;
+    for (var i = 0; i < 12; i = i + 1) { fourth = fourth + (katachi_chosen_corner(&d, i) == 3); }
+    assert(fourth > 0 && katachi_part_faces(&m, tent) == 6, "some edges of the box begin at a fourth corner");
+    assert_eq(katachi_sharpen_chosen(&m, &d), KATACHI_ERR_CHOICE, "...which these faces don't have");
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&d);
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 100) {
+        katachi_drop(&m);
+        katachi_sphere(&m, "ball", 1.0, 8, 5);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        katachi_choose_faces(&m, 1, &c);
+        katachi_keep_farthest(&m, &c, 0.0, 1.0, 0.0);
+        katachi_choose_border(&m, &c, &d);
+        katachi_keep_bent(&m, &d, -180.0, 180.0);
+        katachi_choice_with(&m, &d, &d);
+        fl_fail_after(-1);
+        var code = katachi_error(&m);
+        var left = katachi_chosen(&d);
+        katachi_choice_drop(&c);
+        katachi_choice_drop(&d);
+        if (fl_live_count() != held) { clean = 0; }
+        if (code == KATACHI_ERR_NONE) {
+            if (left != 8) { clean = 0; }
+            break;
+        }
+        if (code != KATACHI_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 15 && steps < 100, "refused at some steps, and then it went through");
+    assert_eq(clean, 1, "each time with the error, and nothing left allocated");
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

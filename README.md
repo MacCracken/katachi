@@ -53,10 +53,10 @@ the mine cart.
 build/katachi-view stool.glb stool.png
 ```
 
-![A stool of oak from six sides](docs/images/stool.png)
+![A stool of oak with a cushion, from six sides](docs/images/stool.png)
 
-The oak is computed too, by [hada](https://github.com/MacCracken/hada). [Pictures on a material](docs/guides/writing-a-model.md#pictures-on-a-material) says how
-it gets onto the stool.
+The oak and the cloth are computed too, by [hada](https://github.com/MacCracken/hada).
+[Pictures on a material](docs/guides/writing-a-model.md#pictures-on-a-material) says how they get onto the stool.
 
 Mistakes stand out: the inside of a surface is magenta, and open edges are red. [Looking at a model](docs/guides/looking-at-a-model.md) has the
 options, and how to build `katachi-view`.

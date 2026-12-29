@@ -1,5 +1,6 @@
-e322ccc2824ca516b1b237b5dc86c1f9d5c11933a326a06fd167992be09afe28  stool:build --images ../../../..
-f423705f8cec45b7595ca9e557bc8ace6538081e6df2427e831ec9dc5abe4f3a  stool:build --images ../../../.. --set legs=5 --set splay=15 --set height=0.8
+90e7839806536a2c2f1d19d689237bedc709a390a5e0e13e9c70178c69f78a7b  stool:build --images ../../../..
+4f00266d5c79d685d0a30c221d03bde146d35b17f78afbfb30e35ac3f269ef45  stool:build --images ../../../.. --set legs=5 --set splay=15 --set height=0.8
+e322ccc2824ca516b1b237b5dc86c1f9d5c11933a326a06fd167992be09afe28  stool:build --images ../../../.. --set cushion=0
 4c2263f7719a9f7ee438f83578575740343b415f4427516fe2855a631fd9bf89  shapes:build
 5c45812715f20ad24173d91a1792c8bfd7138a338c0b654d19d4b29e64965750  solids:build
 ff2141a054456f2c7a0cf9feba9da7fd8e3ce00ffec13c04a941d45034076284  cart:build --set pose=1

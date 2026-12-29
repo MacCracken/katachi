@@ -1,12 +1,14 @@
-# stool.cyr — a round stool of oak: a seat, splayed legs and a ring that holds them. The first katachi model.
+# stool.cyr — a round stool of oak: a seat with a cushion of cloth, splayed legs and a ring that holds them. The first
+# katachi model.
 #
 # Build it:   cyrius build examples/stool.cyr build/stool
 # Use it:     build/stool params
-#             build/stool build stool.glb --set legs=4
+#             build/stool build stool.glb --set legs=4 --set cushion=0
 
 include "src/lib.cyr"
 
 const BOARD = 0.4;                                   # how wide the board in the picture is, in metres
+const CLOTH = 0.08;                                  # and how wide the piece of cloth
 
 # Its parameters.
 fn declare(p: *KatachiParams) {
@@ -14,14 +16,46 @@ fn declare(p: *KatachiParams) {
     katachi_number(p, "seat", 0.17, 0.1, 0.3, "radius of the seat, in metres");
     katachi_whole(p, "legs", 3, 3, 8, "how many legs");
     katachi_number(p, "splay", 9.0, 0.0, 20.0, "how far the legs lean outward, in degrees");
+    katachi_number(p, "cushion", 0.045, 0.0, 0.1, "how thick the cushion on the seat is, in metres; 0 is none");
     return 0;
 }
 
-# The seat, the legs and the ring.
+# A round cushion `thick` high, lying at `height`: bulging at the side, and a little higher in the middle. Two pieces of
+# cloth meet where the top turns into the side, and a cord is sewn in between them, as in a real one.
+fn cushion(m: *KatachiMesh, radius: f64, thick: f64, height: f64) {
+    var cloth = katachi_material(m, "cloth", 0xFFFFFF, 0.0, 1.0);
+    katachi_map_file(m, cloth, KATACHI_COLOR_MAP, "examples/textures/cloth-color.png");
+    katachi_map_file(m, cloth, KATACHI_NORMAL_MAP, "examples/textures/cloth-normal.png");
+    katachi_map_file(m, cloth, KATACHI_ORM_MAP, "examples/textures/cloth-orm.png");
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    var rim: f64 = radius - 0.8 * thick;             # where the bulge begins on top
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, radius - 0.4 * thick, 0.0);
+    katachi_curve(&o, radius - 0.1 * thick, 0.0, radius, 0.2 * thick, radius, 0.45 * thick, 5);
+    katachi_smooth(&o);
+    katachi_curve(&o, radius, 0.75 * thick, radius - 0.3 * thick, 0.88 * thick, rim, 0.92 * thick, 5);
+    katachi_smooth(&o);
+    katachi_curve(&o, 0.7 * rim, 0.97 * thick, 0.3 * rim, thick, 0.0, thick, 4);
+    katachi_smooth(&o);
+    var part = katachi_lathe(m, "cushion", &o, 48);
+    katachi_path_drop(&o);
+    var cord = katachi_torus(m, "cord", radius - 0.13 * thick, 0.07 * thick, 48, 8);
+    katachi_move(m, cord, 0.0, 0.76 * thick, 0.0);
+    for (var i = part; i <= cord; i = i + 1) {
+        katachi_uv_box(m, i, CLOTH);
+        katachi_move(m, i, 0.0, height, 0.0);
+        katachi_paint(m, i, cloth);
+    }
+    return 0;
+}
+
+# The seat, the legs, the ring and the cushion.
 fn build(m: *KatachiMesh, p: *KatachiParams) {
     var height: f64 = katachi_param(p, "height");
     var seat: f64 = katachi_param(p, "seat");
     var splay: f64 = katachi_param(p, "splay");
+    var soft: f64 = katachi_param(p, "cushion");
     var legs = katachi_param_whole(p, "legs");
     # The oak is computed by hada. Its maps say everything, so the material's own numbers only let them through.
     var oak = katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
@@ -59,6 +93,7 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     var ring = katachi_torus(m, "ring", out, 0.007, 48, 12);
     katachi_move(m, ring, 0.0, up, 0.0);
     katachi_paint(m, ring, steel);
+    if (soft > 0.0) { cushion(m, 0.97 * seat, soft, height); }
     return 0;
 }
 
