@@ -9,6 +9,7 @@
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | **0.1.0** | First models | M0 to M3 | released 2026-12-27 |
+| **0.1.1** | What others needed first | 5.3, and numbers at the vertices | 2026-12-28 |
 | **0.2.0** | Editing | M4 | next |
 | **0.3.0** | For games | M5 | |
 | **0.4.0** | Solids | M6 | |
@@ -22,6 +23,12 @@
 - [x] **M1 First model** — the mesh, basic shapes, transforms, materials, normals, parameters, glTF writer
 - [x] **M2 Seeing it** — `katachi-view`: a sheet of six views in which mistakes are magenta and red
 - [x] **M3 Real shapes** — solids from outlines, copies, places in a texture, `check`, integer tables. mine-cart runs with its cart from a model
+
+## 0.1.1 — What others needed first ✅
+
+- [x] **5.3 Images** (2026-12-28), for hada. They were planned for 0.3.0.
+- [x] **Numbers that vertices carry** (2026-12-28), for ayatsuri, which gives models bones. The writer brings them to the right vertices of the file and doesn't know what they mean
+      ([ADR 0013](../adr/0013-vertices-carry-numbers.md)).
 
 ## 0.2.0 — Editing (M4)
 

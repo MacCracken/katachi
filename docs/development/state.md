@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.1.0**, released on 2026-12-27.
+**0.1.1**, of 2026-12-28. 0.1.0 came on 2026-12-27.
 
 ## Where it stands
 
@@ -15,6 +15,8 @@
   integers. `check` names mistakes, and `katachi-view` shows them in a picture of any `.glb`.
 - **Phase 5.3 is done ahead of its release**: materials have pictures of their color, bumps and roughness. The stool is made of
   [hada](https://github.com/MacCracken/hada)'s oak, and `katachi-view` shows it.
+- **Vertices can carry numbers of another program into the file** ([ADR 0013](../adr/0013-vertices-carry-numbers.md)), for [ayatsuri](https://github.com/MacCracken/ayatsuri)'s
+  bones. What they mean is not known here, and animation stays out of this library.
 - **Next: 0.2.0, editing** ([roadmap](roadmap.md)).
 - Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
@@ -28,10 +30,10 @@
 
 ## Tests
 
-- 13 suites with 866 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 15 suites with 895 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
 - 5 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 2 fuzzers under poisoned memory: 1,500 random models a run, every file read back by soorat and compared with what `check` says, and 6,000 damaged
+- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, every file read back by soorat and compared with what `check` says, and 6,000 damaged
   files for `katachi-view`'s reader
 - 3 broken models that `check` must name and pictures must show, and 8 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in about a minute and a half. It passes on GitHub too, where a part that

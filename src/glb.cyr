@@ -4,13 +4,24 @@
 # the order they first appear. Corners that agree in position, normal and texture place share a vertex; a material with
 # a normal map also gets tangents (src/tangent.cyr). Numbers are rounded once, from f64 to f32. The same mesh always
 # gives the same bytes: the file has no date and no version of katachi in it.
+#
+# Another program may give every vertex of the mesh numbers of its own, such as which bones move it. They are carried to
+# the vertices of the file and written under the name they came with; what they mean is not known here (ADR 0013).
 
 # What a file is put together from. `failed` is 1 once memory was refused.
 struct KatachiGlb {
     views: KatachiBuf; accessors: KatachiBuf; meshes: KatachiBuf; nodes: KatachiBuf; materials: KatachiBuf;
     bin: KatachiBuf; points: KatachiBuf; chain: KatachiBuf; indices: KatachiBuf; images: KatachiBuf;
+    owners: KatachiBuf;                              # the mesh vertex of each point
     failed; views_made; vertices; triangles;
+    extras: *KatachiExtra; extra_count;
 }
+
+# Numbers that every vertex of the mesh carries: `many` of them, 1 to 4, for each vertex at `data`, vertex after vertex
+# in the order they were made in, part after part. `component` is glTF's: 5126 for f32, 5120 and 5121 for i8 and u8,
+# 5122 and 5123 for i16 and u16. Those of one vertex have to fill whole words of 4 bytes. `name` is what the attribute
+# is called in the file.
+struct KatachiExtra { name; component; many; data; }
 
 # A vertex: position, normal and texture place, 8 f32, and one more: the side of its tangent, or 0 without a normal map.
 const _KATACHI_POINT = 36;
@@ -87,6 +98,10 @@ fn _katachi_accessor(g: *KatachiGlb, count, size, type: cstring, component, targ
     _katachi_put_int(g, views, at);
     _katachi_put(g, views, ",\"byteLength\":");
     _katachi_put_int(g, views, bytes);
+    if (target == 34962 && component != 5126) {      # not every reader takes small numbers without it
+        _katachi_put(g, views, ",\"byteStride\":");
+        _katachi_put_int(g, views, size);
+    }
     _katachi_put(g, views, ",\"target\":");
     _katachi_put_int(g, views, target);
     _katachi_put(g, views, "}");
@@ -151,13 +166,15 @@ fn _katachi_point(g: *KatachiGlb, m: *KatachiMesh, i, side: f64, normals, heads:
         at = load64(chain.ptr + (at - 1) * 8);
     }
     var link = _katachi_buf_add(chain, 1, 8);
+    var owner = _katachi_buf_add(_katachi_glb_buf(g, offsetof(KatachiGlb, owners)), 1, 8);
     var p = _katachi_buf_add(points, 1, _KATACHI_POINT);
-    if (p == 0 || link == 0) {
+    if (p == 0 || link == 0 || owner == 0) {
         g.failed = 1;
         return 0;
     }
     memcpy(p, &t, _KATACHI_POINT);
     store64(link, heads[c.vertex]);
+    store64(owner, c.vertex);
     heads[c.vertex] = points.len;
     return points.len - 1;
 }
@@ -196,6 +213,58 @@ fn _katachi_put_tangents(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut
     return tan != 0;
 }
 
+# ── what the vertices carry ─────────────────────────────────────────────────────────────────────────────────────────
+
+# How many bytes the numbers of one vertex take, or 0 when a file can't hold them.
+fn _katachi_extra_size(x: *KatachiExtra): i64 {
+    var size = 0;
+    if (x.component == 5126) { size = 4; }
+    if (x.component == 5120 || x.component == 5121) { size = 1; }
+    if (x.component == 5122 || x.component == 5123) { size = 2; }
+    if (x.many < 1 || x.many > 4 || (size * x.many) % 4 != 0) { return 0; }
+    return size * x.many;
+}
+
+# 1 when the `n` things at `list` can be written: each has data, a size, and a name that nothing else in a primitive
+# has.
+fn _katachi_extras_ok(list: *KatachiExtra, n): i64 {
+    if (n == 0) { return 1; }
+    if (n < 0 || list == 0) { return 0; }
+    for (var i = 0; i < n; i = i + 1) {
+        var x: *KatachiExtra = list + i;
+        if (x.data == 0 || _katachi_extra_size(x) == 0 || _katachi_utf8(x.name) == 0) { return 0; }
+        if (streq(x.name, "POSITION") == 1 || streq(x.name, "NORMAL") == 1 || streq(x.name, "TEXCOORD_0") == 1
+          || streq(x.name, "TANGENT") == 1) { return 0; }
+        for (var k = 0; k < i; k = k + 1) {
+            var y: *KatachiExtra = list + k;
+            if (streq(x.name, y.name) == 1) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# Writes what the points of this primitive carry, each thing with a view and an accessor of its own: 1, or 0 when memory
+# is refused.
+fn _katachi_put_extras(g: *KatachiGlb): i64 {
+    var owners: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, owners));
+    var list: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, accessors));
+    for (var e = 0; e < g.extra_count; e = e + 1) {
+        var x: *KatachiExtra = g.extras + e;
+        var size = _katachi_extra_size(x);
+        var type = "SCALAR";
+        if (x.many == 2) { type = "VEC2"; }
+        if (x.many == 3) { type = "VEC3"; }
+        if (x.many == 4) { type = "VEC4"; }
+        var to = _katachi_accessor(g, owners.len, size, type, x.component, 34962);
+        if (to == 0) { return 0; }
+        for (var i = 0; i < owners.len; i = i + 1) {
+            memcpy(to + i * size, x.data + load64(owners.ptr + i * 8) * size, size);
+        }
+        _katachi_put(g, list, "}");
+    }
+    return 1;
+}
+
 # Writes the faces of part `part` that have material `id` as one primitive into the list `out`.
 fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *i64, heads: *i64,
   out: *KatachiBuf): i64 {
@@ -209,6 +278,8 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
         var a: *KatachiMaterial = _katachi_material_at(m, id);
         bumps = a.normal_map != 0;
     }
+    var owners: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, owners));
+    owners.len = 0;
     points.len = 0;
     chain.len = 0;
     indices.len = 0;
@@ -249,6 +320,7 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
     for (var i = 0; i < n; i = i + 1) { memcpy(tex + i * 8, points.ptr + i * _KATACHI_POINT + 24, 8); }
     _katachi_put(g, list, "}");
     if (bumps == 1) { if (_katachi_put_tangents(g, m, part, id, normals, cut) == 0) { return 0; } }
+    if (_katachi_put_extras(g) == 0) { return 0; }
     var wide = n > 65535;                            # 65535 itself is not an index: it means "start again"
     var ix = 0;
     if (wide == 1) { ix = _katachi_accessor(g, indices.len, 4, "SCALAR", 5125, 34963); }
@@ -272,8 +344,15 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
         _katachi_put(g, out, ",\"TANGENT\":");
         _katachi_put_int(g, out, first + 3);
     }
+    for (var e = 0; e < g.extra_count; e = e + 1) {
+        var x: *KatachiExtra = g.extras + e;
+        _katachi_put(g, out, ",");
+        _katachi_put_name(g, out, x.name);
+        _katachi_put(g, out, ":");
+        _katachi_put_int(g, out, first + 3 + bumps + e);
+    }
     _katachi_put(g, out, "},\"indices\":");
-    _katachi_put_int(g, out, first + 3 + bumps);
+    _katachi_put_int(g, out, first + 3 + bumps + g.extra_count);
     _katachi_put(g, out, ",\"material\":");
     var written = id - 1;
     if (id == 0) { written = katachi_materials(m); }            # the plain grey comes after the others
@@ -451,8 +530,15 @@ struct KatachiSummary { parts; vertices; triangles; images; bytes; }
 # Writes `m` as a glTF binary file into `out`, a buffer of bytes that the caller has initialized and will drop. What it
 # holds is counted in `told`, unless that is 0. An error code; on an error `out` is empty.
 fn katachi_glb(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary): i64 {
+    return katachi_glb_with(m, out, told, 0, 0);
+}
+
+# The same, and every vertex carries the `count` things at `extras` into the file. They are read here and not kept. What
+# they mean is the caller's business, and so is a number that glTF doesn't allow for a name of its own.
+fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, extras: *KatachiExtra, count): i64 {
     out.len = 0;
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_extras_ok(extras, count) == 0) { return _katachi_fail(m, KATACHI_ERR_EXTRA, 0, -1); }
     if (katachi_parts(m) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, 0, -1); }
     var plain = 0;
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
@@ -467,6 +553,8 @@ fn katachi_glb(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary): i64 {
     if (katachi_normals(m, &normals) != KATACHI_ERR_NONE) { return m.error; }
     var g: KatachiGlb;
     memset(&g, 0, sizeof(KatachiGlb));
+    g.extras = extras;
+    g.extra_count = count;
     var corners: *KatachiBuf = _katachi_corners(m);
     var cut: *i64 = _katachi_i64s(_katachi_words(3 * (corners.len - 2 * katachi_faces(m))));
     var heads: *i64 = _katachi_i64s(_katachi_words(katachi_vertices(m)));

@@ -268,7 +268,8 @@ triangles, closed, no face the wrong way, its volume right to 4 parts in 100 mil
 
 ## 9. Not planned
 
-- Animation, simulation, sculpting with a brush, painting textures, rendering films: not in this library. Which of them the frontend gets is open (§1.4).
+- Animation, simulation, sculpting with a brush, painting textures, rendering films: not in this library. Which of them the frontend gets is open (§1.4). Bones and movements are
+  [ayatsuri](https://github.com/MacCracken/ayatsuri)'s; the writer carries its numbers without knowing them ([ADR 0013](../adr/0013-vertices-carry-numbers.md)).
 - CAD exchange (STEP) and exact curved surfaces. That is a different kind of program.
 - Topology optimization, which the roadmap entry mentions. It needs a stress solver on top of the modeler.
 - Reading other formats for editing. A `.glb` can be checked and viewed, not turned back into a program.

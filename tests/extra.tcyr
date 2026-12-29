@@ -1,0 +1,234 @@
+# extra.tcyr — numbers that every vertex carries into the file (ADR 0013). Which vertex of the mesh a vertex of the file
+# comes from is known here without the writer: the triangles are in the order of the cut, so each corner names it.
+# soorat's loader reads the numbers back.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+# A PNG of 2 by 2 texels, as in tests/image.tcyr.
+const PNG_LENGTH = 75;
+var png = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x02\x08\x02\x00"
+    + "\x00\x00\xfd\xd4\x9a\x73\x00\x00\x00\x12\x49\x44\x41\x54\x78\xda\x63\x38\x91\x62\xa4\x11\xb0\x80\x01\x42\x01\x00"
+    + "\x23\x90\x04\xed\x09\xeb\x48\x1f\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+var out: KatachiBuf = KatachiBuf { 0, 0, 0 };
+
+# Fills in one thing that vertices carry.
+fn extra(x: *KatachiExtra, name: cstring, component, many, data) {
+    x.name = name;
+    x.component = component;
+    x.many = many;
+    x.data = data;
+    return 0;
+}
+
+# 1 when the text `s` is in the file.
+fn has(s: cstring): i64 {
+    var len = strlen(s);
+    for (var i = 0; i + len <= out.len; i = i + 1) { if (memeq(out.ptr + i, s, len) == 1) { return 1; } }
+    return 0;
+}
+
+# The number that vertex `v` carries in place `k` of its four small ones: different for each, and below 256.
+fn small(v, k): i64 { return (v * (2 * k + 7) + 31 * k) & 255; }
+
+# Writes `m`, whose vertices carry their own number as an f32 and four small ones as bytes, and compares both at every
+# corner of every triangle with the vertex that is there. How many are wrong, or -1 when the file is refused.
+fn wrong_numbers(m: *KatachiMesh): i64 {
+    var n = katachi_vertices(m);
+    var own = fl_alloc(4 * n + 8);
+    var few = fl_alloc(4 * n + 8);
+    for (var v = 0; v < n; v = v + 1) {
+        store32(own + 4 * v, f32_from(f64_from(v)));
+        for (var k = 0; k < 4; k = k + 1) { store8(few + 4 * v + k, small(v, k)); }
+    }
+    var x: u8[64];
+    var second: *KatachiExtra = &x + sizeof(KatachiExtra);
+    extra(&x, "_NUMBER", 5126, 1, own);
+    extra(second, "_FEW", 5121, 4, few);
+    var bad = 0;
+    if (katachi_glb_with(m, &out, 0, &x, 2) != KATACHI_ERR_NONE) { bad = -1; }
+    fl_free(own);
+    fl_free(few);
+    if (bad == 0) { if (_sr_gl_load(out.ptr, out.len) == 0) { bad = -1; } }
+    if (bad == -1) { return -1; }
+    var normals: KatachiNormals;
+    katachi_normals(m, &normals);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * (corners.len - 2 * katachi_faces(m))));
+    _katachi_cut(m, normals.faces, cut);
+    var done = _katachi_words(katachi_materials(m) + 1);
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        var p: *KatachiPart = _katachi_part_at(m, i);
+        var list = _sr_jg(_sr_gl_item(SR_GL_C_MESHES, i - 1), "primitives");
+        var primitive = 0;
+        memset(done, 0, 8 * (katachi_materials(m) + 1));
+        for (var from = p.first_face; from < p.first_face + p.faces; from = from + 1) {
+            var begin: *KatachiFace = _katachi_face_at(m, from);
+            if (load64(done + 8 * begin.material) == 1) { continue; }
+            store64(done + 8 * begin.material, 1);
+            var one = _sr_jat(list, primitive);
+            var names = _sr_jg(one, "attributes");
+            primitive = primitive + 1;
+            # Every read moves soorat's place, so what is needed is kept.
+            _sr_gl_read(_sr_jint(_sr_jg(one, "indices")), 2);
+            var index = _sr_gl_rd;
+            _sr_gl_read(_sr_jint(_sr_jg(names, "_NUMBER")), 4);
+            var numbers = _sr_gl_rd;
+            _sr_gl_read(_sr_jint(_sr_jg(names, "_FEW")), 4);
+            var fours = _sr_gl_rd;
+            var at = 0;
+            for (var k = from; k < p.first_face + p.faces; k = k + 1) {
+                var f: *KatachiFace = _katachi_face_at(m, k);
+                if (f.material != begin.material) { continue; }
+                for (var j = 0; j < 3 * (f.count - 2); j = j + 1) {
+                    var v = _katachi_corner_vertex(m, cut[3 * _katachi_first_triangle(f, k) + j]);
+                    var point = load16(index + 2 * at);
+                    var ok = load32(numbers + 4 * point) == f32_from(f64_from(v));
+                    for (var b = 0; b < 4; b = b + 1) { ok = ok && load8(fours + 4 * point + b) == small(v, b); }
+                    if (ok == 0) { bad = bad + 1; }
+                    at = at + 1;
+                }
+            }
+        }
+    }
+    fl_free(cut);
+    fl_free(done);
+    katachi_normals_drop(&normals);
+    return bad;
+}
+
+# Six parts of every shape, moved and turned, as in tests/glb.tcyr.
+fn everything(m: *KatachiMesh) {
+    var clay = katachi_material(m, "clay", 0xB5651D, 0.0, 0.8);
+    katachi_turn(m, katachi_box(m, "box", 1.0, 2.0, 3.0), KATACHI_X, 20.0);
+    katachi_move(m, katachi_plane(m, "plane", 4.0, 4.0), 0.0, -2.0, 0.0);
+    katachi_scale(m, katachi_cylinder(m, "cylinder", 0.5, 2.0, 17), 1.0, 1.0, -2.0);
+    katachi_turn(m, katachi_cone(m, "cone", 0.5, 0.0, 2.0, 9), KATACHI_Z, 70.0);
+    katachi_move(m, katachi_sphere(m, "sphere", 0.75, 20, 10), 3.0, 0.0, 0.0);
+    katachi_paint(m, katachi_torus(m, "torus", 1.0, 0.25, 24, 8), clay);
+    return 0;
+}
+
+# Refuses one thing that vertices carry: 1 when it is the right error and nothing was written.
+fn refused(m: *KatachiMesh, name: cstring, component, many, data): i64 {
+    var x: KatachiExtra;
+    extra(&x, name, component, many, data);
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    return katachi_glb_with(m, &out, 0, &x, 1) == KATACHI_ERR_EXTRA && out.len == 0 && katachi_error(m) != 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var m: KatachiMesh;
+    katachi_init(&m);
+
+    test_group("every vertex of the file has the numbers of its vertex in the mesh");
+    everything(&m);
+    assert_eq(wrong_numbers(&m), 0, "every shape");
+    assert_eq(has("\"_FEW\":4},\"indices\":5"), 1, "after the attributes that katachi knows");
+    assert_eq(has("\"byteStride\":4,\"target\":34962"), 1, "bytes come with their stride");
+    katachi_drop(&m);
+    katachi_buf_drop(&out);
+    var before = fl_live_count();                    # hisab's and soorat's scratch is made once, and stays
+
+    test_group("two materials in one part");
+    var red = katachi_material(&m, "red", 0xFF0000, 0.0, 0.5);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    var f: *KatachiFace = _katachi_face_at(&m, 1);
+    f.material = red;
+    f = _katachi_face_at(&m, 4);
+    f.material = red;
+    assert_eq(wrong_numbers(&m), 0, "each primitive has its own");
+    katachi_drop(&m);
+
+    test_group("beside tangents");
+    katachi_material(&m, "bumpy", 0xFFFFFF, 0.0, 1.0);
+    katachi_map(&m, 1, KATACHI_NORMAL_MAP, png, PNG_LENGTH);
+    katachi_paint(&m, katachi_sphere(&m, "ball", 1.0, 16, 8), 1);
+    assert_eq(wrong_numbers(&m), 0, "a ball with a normal map");
+    assert_eq(has("\"TANGENT\":3,\"_NUMBER\":4,\"_FEW\":5},\"indices\":6"), 1, "each has an accessor of its own");
+    katachi_drop(&m);
+
+    test_group("two vertices in one place stay two");
+    katachi_part(&m, "lips");
+    for (var i = 0; i < 2; i = i + 1) {              # two triangles that touch along a side, without sharing it
+        katachi_vertex(&m, 0.0, 0.0, 0.0);
+        katachi_vertex(&m, 1.0, 0.0, 0.0);
+        katachi_vertex(&m, 0.5, f64_from(1 - 2 * i), 0.0);
+    }
+    _katachi_small(&m, 0, 1, 2, -1);
+    _katachi_small(&m, 4, 3, 5, -1);
+    assert_eq(wrong_numbers(&m), 0, "each keeps its own numbers");
+    katachi_drop(&m);
+
+    test_group("without any, the file is what it was");
+    everything(&m);
+    var plain: KatachiBuf;
+    katachi_buf_init(&plain);
+    katachi_glb(&m, &plain, 0);
+    katachi_glb_with(&m, &out, 0, 0, 0);
+    assert(plain.len == out.len && memeq(plain.ptr, out.ptr, out.len) == 1, "the same bytes");
+    assert_eq(has("byteStride"), 0, "and no stride");
+    katachi_buf_drop(&plain);
+    katachi_drop(&m);
+
+    test_group("what is refused");
+    var data: u8[512];
+    memset(&data, 0, 512);
+    assert_eq(refused(&m, "_X", 5126, 4, &data), 0, "four f32 are not");
+    assert_eq(refused(&m, "_X", 5123, 2, &data), 0, "nor two u16");
+    assert_eq(refused(&m, "", 5126, 1, &data), 1, "no name");
+    assert_eq(refused(&m, "\xFF", 5126, 1, &data), 1, "a name that is not UTF-8");
+    assert_eq(refused(&m, "POSITION", 5126, 3, &data), 1, "a name that katachi writes itself");
+    assert_eq(refused(&m, "TANGENT", 5126, 4, &data), 1, "...also when the model has no tangents");
+    assert_eq(refused(&m, "_X", 5126, 1, 0), 1, "no data");
+    assert_eq(refused(&m, "_X", 5125, 1, &data), 1, "u32, which glTF has for indices only");
+    assert_eq(refused(&m, "_X", 5126, 0, &data), 1, "none for each vertex");
+    assert_eq(refused(&m, "_X", 5126, 5, &data), 1, "five");
+    assert_eq(refused(&m, "_X", 5121, 3, &data), 1, "three bytes, which end between words");
+    assert_eq(refused(&m, "_X", 5123, 1, &data), 1, "one u16, which does, too");
+    var twice: u8[64];
+    extra(&twice, "_X", 5126, 1, &data);
+    extra(&twice + sizeof(KatachiExtra), "_X", 5126, 2, &data);
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    assert_eq(katachi_glb_with(&m, &out, 0, &twice, 2), KATACHI_ERR_EXTRA, "a name that comes twice");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    assert_eq(katachi_glb_with(&m, &out, 0, &twice, -1), KATACHI_ERR_EXTRA, "fewer than none");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    assert_eq(katachi_glb_with(&m, &out, 0, 0, 1), KATACHI_ERR_EXTRA, "one that isn't there");
+    katachi_drop(&m);
+
+    test_group("memory refused at every step of writing");
+    var steps = 0;
+    var clean = 1;
+    var numbers: u8[4096];
+    memset(&numbers, 0, 4096);
+    extra(&twice, "_X", 5126, 1, &numbers);
+    extra(&twice + sizeof(KatachiExtra), "_Y", 5121, 4, &numbers);
+    while (steps < 1000) {
+        everything(&m);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var bad = katachi_glb_with(&m, &out, 0, &twice, 2);
+        fl_fail_after(-1);
+        katachi_buf_drop(&out);
+        if (bad == KATACHI_ERR_NONE) { break; }
+        if (bad != KATACHI_ERR_MEMORY || fl_live_count() > held) { clean = 0; }
+        katachi_drop(&m);
+        steps = steps + 1;
+    }
+    katachi_drop(&m);
+    assert(steps > 20 && steps < 1000, "it was refused at some steps and then went through");
+    assert_eq(clean, 1, "each time with the error, and nothing left allocated");
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

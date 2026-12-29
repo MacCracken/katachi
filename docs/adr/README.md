@@ -33,3 +33,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0010](0010-a-picture-shows-mistakes-first.md) | A picture shows mistakes first: a sheet of views, magenta and red | — |
 | [0011](0011-rows-for-a-range-of-viewers.md) | A table's rows are in an order that is right for a range of viewers | — |
 | [0012](0012-pictures-are-given.md) | katachi takes pictures as they are, and reads them when the model is built | — |
+| [0013](0013-vertices-carry-numbers.md) | Vertices carry numbers that katachi doesn't understand | — |

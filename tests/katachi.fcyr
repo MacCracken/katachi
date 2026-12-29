@@ -168,11 +168,46 @@ fn consistent(m: *KatachiMesh, wrote): i64 {
 }
 var tables = 0;
 
+var carried = 0;                                     # files whose vertices carried something
+
+# Writes the model with one or two random things that its vertices carry, of which a file can't hold every one: 1, or 0
+# when soorat refuses the file, or something is left of one that wasn't written.
+fn carries(m: *KatachiMesh, out: *KatachiBuf, a): i64 {
+    var x: u8[64];
+    var data = fl_alloc(16 * katachi_vertices(m) + 16);
+    if (data == 0) { return 1; }
+    memset(data, 0, 16 * katachi_vertices(m) + 16);
+    var n = 1 + below(2);
+    for (var i = 0; i < n; i = i + 1) {
+        var one: *KatachiExtra = &x + i * sizeof(KatachiExtra);
+        one.name = "_ONE";
+        if (below(3) == 0) { one.name = "_TWO"; }
+        if (below(20) == 0) { one.name = "NORMAL"; }
+        one.component = 5119 + below(9);
+        if (below(2) == 0) { one.component = 5126; }
+        one.many = below(6);
+        one.data = data;
+    }
+    var bad = katachi_glb_with(m, out, 0, &x, n);
+    fl_free(data);
+    if (bad == KATACHI_ERR_EXTRA) { m.error = KATACHI_ERR_NONE; }
+    if (bad != KATACHI_ERR_NONE) { return out.len == 0; }
+    var gm: u8[32];
+    reset_via(a);
+    carried = carried + 1;
+    return sr_load_gltf_meshes(out.ptr, out.len, a, &gm) == 0;
+}
+
 # Runs the rounds: 0, or 1 at the first broken promise.
 fn main() {
     alloc_init();
     var rounds = 1500;
     var a = arena_allocator_growable(1 << 20);
+    # soorat's own memory gets its full size at once. What it takes later would look like something left behind; and
+    # soorat 2.1.0 reads 16-bit indices as if they were twice as long, which has to end within that memory.
+    var room = alloc_via(_sr_gl_arena, 8 << 20);
+    if (room == 0) { return 1; }
+    reset_via(_sr_gl_arena);
     var written = 0;
     var refused = 0;
     var held = 0;
@@ -186,6 +221,12 @@ fn main() {
         for (var i = below(8); i >= 0; i = i - 1) {
             step(&m);
             if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        }
+        if (below(3) == 0 && m.error == KATACHI_ERR_NONE) {
+            if (carries(&m, &out, a) == 0) {
+                println("fuzz: a file whose vertices carry numbers");
+                return 1;
+            }
         }
         if (katachi_glb(&m, &out, 0) == KATACHI_ERR_NONE) {
             var gm: u8[32];
@@ -235,6 +276,8 @@ fn main() {
     print("fuzz: ", 6);
     fmt_int(written);
     print(" files written, ", 16);
+    fmt_int(carried);
+    print(" with numbers at the vertices, ", 31);
     fmt_int(tables);
     print(" tables, ", 9);
     fmt_int(refused);

@@ -4,7 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-28
+
 ### Added
+- **glb** — vertices may carry numbers of another program into the file, such as which bones move them: `katachi_glb_with` and `KatachiExtra`. katachi brings them to
+  the right vertices, writes them under their name, and doesn't know what they mean ([ADR 0013](docs/adr/0013-vertices-carry-numbers.md)). A file without them has
+  the bytes it had.
 - **image** — a material takes pictures, PNG or JPEG, for its color, its bumps, and its occlusion, roughness and metalness: `katachi_map` and
   `katachi_map_file`. The `.glb` holds them as they are. `--images` says from where a model's files are looked for
   ([ADR 0012](docs/adr/0012-pictures-are-given.md)).
@@ -15,12 +20,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - `examples/stool.cyr` needs its pictures: outside of this folder it takes `--images`. Its file has other bytes.
 - `KatachiSummary` has a new field, `images`.
+- There is a new error, `KATACHI_ERR_EXTRA`.
 - The gate fails on a line that is too long or a function without a comment in any source file, tests included.
 - The [roadmap](docs/development/roadmap.md) has work phases for every release up to 1.0.0.
 
 ### Fixed
 - **katachi-view** — a texture that goes on beyond its edge repeats, as glTF says; the edge was stretched instead. `wrapS` of a sampler is followed.
 - **katachi-view** — a picture for roughness and metalness counts with its average. It was ignored, so such a material could look like a mirror or like chalk.
+- The fuzzer took memory that soorat sets aside for itself for a leak, with some random seeds. It also keeps clear of a read beyond the end in soorat 2.1.0's loader.
 - `cyrius audit` passes: 66 functions have comments, and 14 lines are shorter.
 
 ## [0.1.0] - 2026-12-27

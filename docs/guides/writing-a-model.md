@@ -143,6 +143,22 @@ katachi_sharpen(m, roof, 30.0);      # edges of more than 30 degrees break the l
 A face may have more than three corners and an outline that turns inward, but no holes and no crossing lines. It should be flat.
 `katachi_uv(m, corner, u, v)` places a corner of the last face in a texture.
 
+## Numbers for each vertex
+
+A program that knows more about the vertices than their place can have it written into the file: which bones move them, or how warm they are. katachi only brings each number to the right
+vertices of the file, of which a corner of a box has three.
+
+```cyrius
+var x: KatachiExtra;
+x.name = "_WARMTH";                                          # glTF wants a _ before names of your own
+x.component = 5126;                                          # f32; the numbers are glTF's
+x.many = 1;                                                  # 1 to 4 for each vertex
+x.data = warmth;                                             # for every vertex of the mesh, in the order they were made
+katachi_glb_with(m, &out, 0, &x, 1);
+```
+
+Bytes and 16-bit numbers have to fill whole words: four bytes, two or four 16-bit ones. What a file can't hold is refused with `KATACHI_ERR_EXTRA`.
+
 ## Parameters
 
 `katachi_number` declares a number and `katachi_whole` a whole one: name, default, smallest, largest, and a line of help. Read them with
@@ -202,5 +218,5 @@ is right, and the command says so. [examples/cart.cyr](../../examples/cart.cyr) 
 
 ## From another project
 
-A project lists hisab 3.6.0 and katachi 0.1.0 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
+A project lists hisab 3.6.0 and katachi 0.1.1 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
 the written file, as cyrius-mine-cart does.
