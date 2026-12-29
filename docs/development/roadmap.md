@@ -9,7 +9,8 @@
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | **0.1.0** | First models | M0 to M3 | released 2026-12-27 |
-| **0.1.1** | What others needed first | 5.3, and numbers at the vertices | 2026-12-28 |
+| **0.1.1** | What others needed first | 5.3, and numbers at the vertices | released 2026-12-28 |
+| **0.1.2** | Reading and choosing | 4.1, and moving one vertex | 2026-12-29 |
 | **0.2.0** | Editing | M4 | next |
 | **0.3.0** | For games | M5 | |
 | **0.4.0** | Solids | M6 | |
@@ -30,12 +31,17 @@
 - [x] **Numbers that vertices carry** (2026-12-28), for ayatsuri, which gives models bones. The writer brings them to the right vertices of the file and doesn't know what they mean
       ([ADR 0013](../adr/0013-vertices-carry-numbers.md)).
 
+## 0.1.2 — Reading and choosing ✅
+
+- [x] **4.1** (2026-12-29), the first phase of M4, ahead of the rest: ayatsuri needs it to bend a model.
+
 ## 0.2.0 — Editing (M4)
 
 *Done when* a prop with hard surfaces and rounded edges is made only with these calls, and `check` finds nothing.
 
-- [ ] **4.1 Reading and choosing.** A public way to read a mesh: vertices, faces, corners, neighbours. Choosing faces and edges by direction, angle or
-      place, so that a model doesn't depend on face numbers. Also: the gate fails in CI when it had to skip a part.
+- [x] **4.1 Reading and choosing** (2026-12-29). A public way to read a mesh: vertices, faces, corners, neighbours. Choosing faces and edges by direction, angle or
+      place, so that a model doesn't depend on face numbers ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). One vertex can be moved, which ayatsuri asked for.
+      Also: the gate fails in CI when it had to skip a part.
 - [ ] **4.2 Extrude a face, and inset.** Each says which faces it made.
 - [ ] **4.3 Cut and bridge.** A cut along a plane; a bridge between two openings.
 - [ ] **4.4 Bevel.** Edges where two or three faces meet. Others are refused with an error.

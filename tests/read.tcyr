@@ -222,6 +222,12 @@ fn main() {
     assert_eq(katachi_vertex_to(&m, box, up, 0.5, 0.5, 0.5), KATACHI_ERR_NONE, "and back");
     measure(&m, 1, 1, &now);
     assert(now.volume == was.volume && now.area == was.area, "...it is the box again");
+    var second = katachi_box(&m, "second", 1.0, 1.0, 1.0);
+    katachi_vertex_to(&m, second, up, 7.0, 8.0, 9.0);
+    katachi_vertex_place(&m, second, up, &x);
+    assert(x[0] == 7.0 && x[1] == 8.0 && x[2] == 9.0, "a vertex of the second part");
+    katachi_vertex_place(&m, box, up, &x);
+    assert(x[0] == 0.5 && x[1] == 0.5 && x[2] == 0.5, "...and not that of the first");
     var zero: f64 = 0.0;
     assert_eq(katachi_vertex_to(&m, box, up, zero / zero, 0.0, 0.0), KATACHI_ERR_SIZE, "a place that is no number");
     measure(&m, 1, 1, &now);
@@ -238,6 +244,36 @@ fn main() {
     assert_eq(katachi_links(&m, 1, &l), KATACHI_ERR_NONE, "a part without faces has none, and that is fine");
     assert_eq(katachi_edge_faces(&l, 0, 0), 0, "...no edges");
     katachi_links_drop(&l);
+
+    test_group("every vertex read and put back");
+    katachi_drop(&m);
+    katachi_cone(&m, "hat", 1.0, 0.0, 1.0, 9);
+    katachi_mirror(&m, katachi_box(&m, "box", 1.0, 2.0, 3.0), KATACHI_X);
+    katachi_turn(&m, katachi_torus(&m, "ring", 2.0, 0.5, 9, 6), KATACHI_X, 33.0);
+    katachi_scale(&m, katachi_plane(&m, "plane", 1.0, 1.0), -1.0, -1.0, 1.0);
+    katachi_sharpen(&m, KATACHI_ALL, 40.0);
+    var first: KatachiBuf;
+    var again: KatachiBuf;
+    katachi_buf_init(&first);
+    katachi_buf_init(&again);
+    assert_eq(katachi_glb(&m, &first, 0), KATACHI_ERR_NONE, "a cone, mirrored boxes, a turned ring, a plane");
+    var other_bits = 0;
+    for (var part = 1; part <= katachi_parts(&m); part = part + 1) {
+        for (var v = 0; v < katachi_part_vertices(&m, part); v = v + 1) {
+            var y: f64[3];
+            katachi_vertex_place(&m, part, v, &x);
+            katachi_vertex_to(&m, part, v, 5.0, 6.0, 7.0);
+            katachi_vertex_to(&m, part, v, x[0], x[1], x[2]);
+            katachi_vertex_place(&m, part, v, &y);
+            if (memeq(&x, &y, 24) == 0) { other_bits = other_bits + 1; }
+        }
+    }
+    assert_eq(other_bits, 0, "each is where it was, to the last bit");
+    katachi_glb(&m, &again, 0);
+    assert_eq(first.len, again.len, "the file is as long");
+    assert_eq(memeq(first.ptr, again.ptr, first.len), 1, "...and has the same bytes: the tip of the cone is one still");
+    katachi_buf_drop(&first);
+    katachi_buf_drop(&again);
 
     test_group("memory refused at every step");
     var steps = 0;

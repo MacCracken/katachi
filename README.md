@@ -3,7 +3,7 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.1.1.** Shapes, solids from outlines, materials, parameters, checks, pictures, glTF export and integer
+> **Status: 0.1.2.** Shapes, solids from outlines, materials, parameters, checks, pictures, glTF export and integer
 > tables work, and since then textures. [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model

@@ -13,7 +13,7 @@ bash scripts/gates.sh models                           # one part of it
 
 The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine), compares the bytes of the sample models on all three with
 `tests/golden/models.sha256`, checks them with Khronos's `gltf_validator`, fuzzes, and draws broken and whole models with `katachi-view`. What is not
-installed is skipped by name.
+installed is skipped by name. In CI (where `CI` is set) that is a failure, because nobody reads the log of a gate that passed.
 
 ## Where things are
 

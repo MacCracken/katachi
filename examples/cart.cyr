@@ -62,8 +62,13 @@ fn tub(m: *KatachiMesh, half: f64, rim: f64, bed: f64, long: f64) {
         }
         tile(m, part, 13 + side, 32, 110, 16, -4);   # drawn from the rim down, so upside down
     }
-    katachi_uv_flat(m, part, 17, KATACHI_Y);         # a lathe gives its lids a round place
-    tile(m, part, 17, 32, 114, 16, 4);
+    var bed_only: KatachiChoice;                     # nothing else of the tub looks up
+    katachi_choose_faces(m, part, &bed_only);
+    katachi_keep_looking(m, &bed_only, 0.0, 1.0, 0.0, 1.0);
+    var floor = katachi_chosen_face(&bed_only, 0);
+    katachi_choice_drop(&bed_only);
+    katachi_uv_flat(m, part, floor, KATACHI_Y);      # a lathe gives its lids a round place
+    tile(m, part, floor, 32, 114, 16, 4);
     return part;
 }
 

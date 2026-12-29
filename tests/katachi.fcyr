@@ -116,8 +116,8 @@ fn choose(m: *KatachiMesh, part) {
     if (below(4) > 0) {
         if (katachi_parts(m) > 0 && below(9) > 0) { part = 1 + below(katachi_parts(m)); }
         katachi_choice_drop(c);
-        if (below(4) == 0) { katachi_choose_border(m, faces(), edges()); }
-        elif (c == faces()) { katachi_choose_faces(m, part, c); }
+        if (c == faces()) { katachi_choose_faces(m, part, c); }
+        elif (below(3) == 0) { katachi_choose_border(m, faces(), c); }
         else { katachi_choose_edges(m, part, c); }
     }
     for (var i = below(4); i > 0; i = i - 1) {

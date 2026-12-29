@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.1.1**, of 2026-12-28. 0.1.0 came on 2026-12-27.
+**0.1.2**, of 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -17,7 +17,8 @@
   [hada](https://github.com/MacCracken/hada)'s oak, with a cushion of its cloth, and `katachi-view` shows it.
 - **Vertices can carry numbers of another program into the file** ([ADR 0013](../adr/0013-vertices-carry-numbers.md)), for [ayatsuri](https://github.com/MacCracken/ayatsuri)'s
   bones. What they mean is not known here, and animation stays out of this library.
-- **Next: 0.2.0, editing** ([roadmap](roadmap.md)).
+- **0.2.0, editing, has begun**: phase 4.1 is done and in 0.1.2. A mesh can be read, faces and edges are chosen by what they are like, and one vertex can be moved
+  ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). **Next: 4.2**, pushing faces out and insetting them ([roadmap](roadmap.md)).
 - Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
 ## Toolchain
@@ -26,18 +27,18 @@
 
 ## Source
 
-21 modules, 5,100 lines in `dist/katachi.cyr`. Four examples. `katachi-view` has 6 modules, about 1,600 lines.
+23 modules, 5,900 lines in `dist/katachi.cyr`. Four examples. `katachi-view` has 6 modules, about 1,600 lines.
 
 ## Tests
 
-- 15 suites with 895 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 17 suites with 1,018 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
 - 6 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, every file read back by soorat and compared with what `check` says, and 6,000 damaged
+- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, and 6,000 damaged
   files for `katachi-view`'s reader
 - 3 broken models that `check` must name and pictures must show, and 8 approved pictures, on a GPU or on Mesa's software driver
-- `bash scripts/gates.sh` runs all of it in about a minute and a half. It passes on GitHub too, where a part that
-  was skipped would only show in the log
+- `bash scripts/gates.sh` runs all of it in about a minute and a half. On GitHub, where it
+  passed for 0.1.1, it fails when something it needs is missing
 
 ## Speed
 
@@ -48,6 +49,10 @@ single view. The sheet itself: 0.8 s on the GPU, 1.5 s without one.
 What M3 added, on a machine with a load of 19, where the older rows take 1.2 to 1.9 times as long: a plate with 9 round holes 27 ms, a lathe of 65
 rings by 64 5 ms, a check of the ball of 1,024 faces 47 ms, a table of 246 triangles 450 ms. The cart's table takes 0.15 s, the whole command
 included. Models compile as fast as before M3: 3.1 s under that load with either library.
+
+Reading and choosing, with a load of 30, on the balls of 1,024 and of 65,536 faces: which faces meet at which edges 0.9 ms and 82 ms, all edges chosen 1.9 ms
+and 150 ms, those that bend 42 ms and 2.9 s. Four fifths of the last go into the
+normals: a face's normal is worked out again for each of its edges.
 
 ## Dependencies
 

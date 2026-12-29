@@ -61,6 +61,49 @@ katachi_path_drop(&o);
 
 All of them are closed. For a cup, draw the wall with its inside, not only its outer line. A way must not bend more tightly than the outline is wide.
 
+## Choosing faces and edges
+
+A face has a number in its part, but the number changes with the parameters: with one more side, the lid of a cylinder has another one. So choose by what the
+face is like. A choice begins with all faces, or all edges, and every condition takes some away.
+
+```cyrius
+var lid: KatachiChoice;
+katachi_choose_faces(m, box, &lid);
+katachi_keep_looking(m, &lid, 0.0, 1.0, 0.0, 10.0);          # up, or off it by 10 degrees at most
+katachi_paint_chosen(m, &lid, steel);
+
+var rim: KatachiChoice;
+katachi_choose_border(m, &lid, &rim);                        # the edges around those faces
+katachi_sharpen_chosen(m, &rim);
+katachi_choice_drop(&rim);
+katachi_choice_drop(&lid);
+```
+
+| Begins with | |
+|---|---|
+| `katachi_choose_faces(m, part, &c)`, `katachi_choose_edges(m, part, &c)` | all of them |
+| `katachi_choose_border(m, &faces, &c)` | the edges that have one of these faces on one side only |
+
+| Keeps | |
+|---|---|
+| `katachi_keep_looking(m, &c, x, y, z, degrees)` | faces that look in this direction |
+| `katachi_keep_running(m, &c, x, y, z, degrees)` | edges that run along it, either way |
+| `katachi_keep_bent(m, &c, from, to)` | edges where the surface bends by this many degrees: 0 is flat, 90 the edge of a box, -90 an inner corner |
+| `katachi_keep_open(m, &c)` | edges with a face on one side only |
+| `katachi_keep_within(m, &c, &low, &high)` | faces or edges whose middle lies in this box |
+| `katachi_keep_farthest(m, &c, x, y, z)` | those that lie farthest in this direction: the topmost for (0, 1, 0) |
+
+`katachi_choice_with` adds another choice and `katachi_choice_without` takes one away. What is chosen can be painted or sharpened, and `katachi_chosen(&c)`,
+`katachi_chosen_face(&c, i)` and `katachi_chosen_corner(&c, i)` give it to you one by one, such as for a place in a texture:
+
+```cyrius
+for (var i = 0; i < katachi_chosen(&c); i = i + 1) {
+    katachi_uv_flat(m, part, katachi_chosen_face(&c, i), KATACHI_Y);
+}
+```
+
+It is no error when nothing is left. Choose again after you have added faces to the part.
+
 ## The same part again
 
 | Call | Makes |
@@ -143,6 +186,35 @@ katachi_sharpen(m, roof, 30.0);      # edges of more than 30 degrees break the l
 A face may have more than three corners and an outline that turns inward, but no holes and no crossing lines. It should be flat.
 `katachi_uv(m, corner, u, v)` places a corner of the last face in a texture.
 
+`katachi_vertex_to(m, part, vertex, x, y, z)` puts one vertex somewhere else later. Everything else about it stays: its faces, their places in the texture, and their
+sharp edges. Faces with more than three corners should stay flat.
+
+## Reading a model
+
+Vertices and faces are numbered from 0 in their part, in the order they were made, and corners from 0 in their face. Nothing here changes the model. What
+isn't there is -1, or 0 where a place is asked for.
+
+| Call | Gives |
+|---|---|
+| `katachi_part_find(m, name)` | the number of the part, or 0 |
+| `katachi_part_vertices(m, part)`, `katachi_part_faces(m, part)` | how many it has |
+| `katachi_vertex_place(m, part, vertex, &at)` | where it is, as three numbers |
+| `katachi_vertex_number(m, part, vertex)` | its number in the whole mesh, which numbers for each vertex go by |
+| `katachi_face_corners(m, part, face)`, `katachi_face_vertex(m, part, face, corner)` | how many corners, and the vertex at one |
+| `katachi_face_uv(m, part, face, corner, &uv)`, `katachi_face_material(m, part, face)` | its place in the texture, and the material |
+| `katachi_face_looks(m, part, face, &way)`, `katachi_face_middle(m, part, face, &at)` | where it looks, and the middle of its corners |
+
+An edge starts at a corner of a face and goes to the next one. What lies on its other side takes one more step:
+
+```cyrius
+var l: KatachiLinks;
+katachi_links(m, part, &l);                                  # which faces meet at which edges
+var other, corner = katachi_across(&l, face, 0);             # the face across, and where the edge starts there; or -1
+katachi_links_drop(&l);
+```
+
+`katachi_edge_faces` counts the faces at an edge, `katachi_edge_bend` measures the angle between its two, and `katachi_edge_sharp` tells whether it was sharpened.
+
 ## Numbers for each vertex
 
 A program that knows more about the vertices than their place can have it written into the file: which bones move them, or how warm they are. katachi only brings each number to the right
@@ -218,5 +290,5 @@ is right, and the command says so. [examples/cart.cyr](../../examples/cart.cyr) 
 
 ## From another project
 
-A project lists hisab 3.6.0 and katachi 0.1.1 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
+A project lists hisab 3.6.0 and katachi 0.1.2 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
 the written file, as cyrius-mine-cart does.

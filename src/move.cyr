@@ -86,12 +86,12 @@ fn _katachi_flip(m: *KatachiMesh, part): i64 {
 fn katachi_vertex_to(m: *KatachiMesh, part, vertex, x: f64, y: f64, z: f64): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (part < 1 || part > katachi_parts(m)) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
-    var i = katachi_vertex_number(m, part, vertex);
-    if (i < 0) { return _katachi_fail(m, KATACHI_ERR_VERTEX, part, -1); }
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    if (vertex < 0 || vertex >= p.vertices) { return _katachi_fail(m, KATACHI_ERR_VERTEX, part, -1); }
     if (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) {
         return _katachi_fail(m, KATACHI_ERR_SIZE, part, -1);
     }
-    var v: *KatachiVertex = _katachi_vertex_at(m, i);
+    var v: *KatachiVertex = _katachi_vertex_at(m, p.first_vertex + vertex);
     v.x = x + 0.0;
     v.y = y + 0.0;
     v.z = z + 0.0;

@@ -4,11 +4,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-29
+
 ### Added
+- **choose** — faces and edges are chosen by where they look or run, by how the surface bends, and by place, instead of by numbers that change with the parameters:
+  `katachi_choose_faces`, `katachi_choose_edges`, `katachi_choose_border`, and the conditions `katachi_keep_…`. What is chosen can be painted or sharpened
+  ([ADR 0014](docs/adr/0014-faces-are-chosen-by-what-they-are-like.md)).
+- **read** — a public way to read a mesh: its parts, vertices, faces and corners, which face lies across an edge (`katachi_links`, `katachi_across`), and by how much the surface bends there.
+- **move** — `katachi_vertex_to` puts one vertex somewhere else and leaves everything else about it as it was.
 - The stool has a cushion of cloth, which [hada](https://github.com/MacCracken/hada) computed as well. `--set cushion=0` gives the stool without it, with the bytes it had.
 
 ### Changed
 - `examples/stool.cyr` needs three more pictures, those of the cloth, and its file has other bytes.
+- There is a new error, `KATACHI_ERR_CHOICE`.
+- The gate fails in CI when something it needs is missing. It only said so in its log before. It also fails when `cyrius lint` could not read a file.
+- `examples/cart.cyr` finds the bed of its tub by where it looks. The file and the table have the bytes they had.
 
 ## [0.1.1] - 2026-12-28
 
