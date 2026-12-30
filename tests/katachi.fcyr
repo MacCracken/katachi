@@ -2,6 +2,7 @@
 # file that soorat's strict loader takes; it never crashes and never leaves memory behind.
 
 include "src/lib.cyr"
+include "tests/pieces.cyr"
 
 var seed = 88172645463325252;
 
@@ -355,8 +356,8 @@ fn subdivide(m: *KatachiMesh, part) {
     katachi_choice_drop(&c);
     if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
     var before = mesh_sum(m);
-    var open, crowded = loose(m, part);
     m.error = KATACHI_ERR_NONE;
+    var open, crowded = loose(m, part);
     var steps = below(3);
     if (katachi_subdivide(m, part, steps) != KATACHI_ERR_NONE) {
         unedited = unedited + 1;
@@ -370,6 +371,86 @@ fn subdivide(m: *KatachiMesh, part) {
     if (open_now != open << steps || crowded_now != crowded << steps) { broken = broken + 1; }
     if (good == 1 && writable(m) == 0) { broken = broken + 1; }
     return 0;
+}
+
+var laid = 0;
+
+# 1 when a face of `part` has more corners than tests/pieces.cyr can count.
+fn too_many_corners(m: *KatachiMesh, part): i64 {
+    for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+        if (katachi_face_corners(m, part, k) > 60) { return 1; }
+    }
+    return 0;
+}
+
+# Cuts a part along random seams and lays it flat. What is refused changes nothing, and a part that can be written is
+# not refused, but for a face so twisted that its own triangles lie on each other. What is done keeps the limit, tears
+# nothing, and leaves no face on its back or on another one of its piece. Only places in the texture change.
+fn lay(m: *KatachiMesh, part) {
+    if (katachi_parts(m) == 0) { katachi_torus(m, "ring", 1.0 + size(), 0.5, 3 + below(9), 3 + below(6)); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (below(8) > 0 && katachi_parts(m) > 0) { part = 1 + below(katachi_parts(m)); }
+    if (katachi_part_faces(m, part) > 60) { return 0; }
+    var seams: KatachiChoice;
+    var made: KatachiChoice;
+    var good = writable(m);
+    if (below(3) > 0) { katachi_choose_bent(m, part, 40.0 * size(), &seams); }
+    else {
+        katachi_choose_edges(m, part, &seams);
+        katachi_keep_running(m, &seams, size() - size(), size() - size(), 1.0, 20.0 * size());
+    }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    var stretch: f64 = 1.0 + size() / 4.0;
+    if (below(4) == 0) { stretch = 1.0; }
+    var wide: f64 = size();
+    var fair = good == 1 && stretch >= 1.0 && stretch < 1000000000.0 && wide > 0.000001 && wide < 1000000.0
+    && m.error == KATACHI_ERR_NONE;
+    if (katachi_part_faces(m, part) < 0) { fair = 0; }
+    var before = mesh_sum(m);
+    var held: KatachiBuf;
+    var b: *KatachiBuf = _katachi_corners(m);
+    katachi_buf_init(&held);
+    if (_katachi_buf_bytes(&held, b.ptr, b.len * sizeof(KatachiCorner)) == 0) { return 0; }
+    var bad = katachi_unwrap(m, &seams, stretch, wide, &made);
+    if (bad != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before || katachi_chosen(&made) != 0) { broken = broken + 1; }
+        if (fair == 1 && bad != KATACHI_ERR_FOLD) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    } elif (katachi_part_faces(m, part) > 0 && too_many_corners(m, part) == 0) {
+        var p: Pieces;
+        var s: f64[2];
+        laid = laid + 1;
+        var told = katachi_uv_scale(m, part, KATACHI_ALL, &s);
+        pieces(m, part, &seams, &made, wide, 1, &p);
+        # Where a face is thinner than what a place has digits for, its scale can't be told.
+        var kept = told == 1 && s[0] >= wide / stretch * 0.9999 && s[1] <= wide * stretch * 1.0001;
+        if (p.short > 0.00000001 && kept == 0) { broken = broken + 1; }
+        if (p.torn > 0 || (p.mirrored > 0 && p.short > 0.00000001)) { broken = broken + 1; }
+        var r: KatachiReport;
+        if (good == 1) {
+            for (var i = 1; i <= katachi_parts(m); i = i + 1) {      # this part alone; the flags are for that only
+                var o: *KatachiPart = _katachi_part_at(m, i);
+                o.textured = 0;
+            }
+            katachi_textured(m, part, 1);
+            if (katachi_check(m, &r) == KATACHI_ERR_NONE) {
+                if (katachi_problems(&r, KATACHI_UV_OVERLAP) > 0 && p.short > 0.00000001) { broken = broken + 1; }
+                katachi_report_drop(&r);
+            }
+            m.error = KATACHI_ERR_NONE;
+            var q: *KatachiPart = _katachi_part_at(m, part);
+            q.textured = 0;
+        }
+        for (var i = 0; i < b.len; i = i + 1) {      # with the old places back, all is as it was
+            var at = i * sizeof(KatachiCorner) + offsetof(KatachiCorner, u);
+            memcpy(b.ptr + at, held.ptr + at, 16);
+        }
+        if (mesh_sum(m) != before) { broken = broken + 1; }
+    }
+    katachi_buf_drop(&held);
+    katachi_choice_drop(&seams);
+    return katachi_choice_drop(&made);
 }
 
 # Reads every part of the model, edge by edge: 1 when going across an edge twice leads back to it, and there are as many
@@ -408,7 +489,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(47);
+    var k = below(50);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -425,7 +506,8 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 45) { subdivide(m, part); }
+    if (k >= 47) { lay(m, part); }
+    if (k >= 45 && k < 47) { subdivide(m, part); }
     if (k >= 42 && k < 45) { bevel(m, part); }
     if (k >= 38 && k < 42) { for (var i = below(2); i >= 0; i = i - 1) { cut(m, part); } }
     if (k == 11) {
@@ -616,6 +698,8 @@ fn main() {
     print(" bevels, ", 9);
     fmt_int(levels);
     print(" made finer, ", 13);
+    fmt_int(laid);
+    print(" laid flat, ", 12);
     fmt_int(unedited);
     print(" edits refused, ", 16);
     fmt_int(refused);

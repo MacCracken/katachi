@@ -106,6 +106,21 @@ fn katachi_choose_edges(m: *KatachiMesh, part, c: *KatachiChoice): i64 {
     return m.error;
 }
 
+# Chooses the edges of `part` where the surface bends by `degrees` or more, outward as at the edge of a box or inward:
+# for seams, and for edges to take off. An error code.
+fn katachi_choose_bent(m: *KatachiMesh, part, degrees: f64, c: *KatachiChoice): i64 {
+    var inner: KatachiChoice;
+    if (_katachi_choice_new(m, part, 1, c) == 0) { return m.error; }
+    if (_katachi_angle_ok(m, degrees) == 0) { return m.error; }
+    katachi_choose_edges(m, part, c);
+    katachi_choose_edges(m, part, &inner);
+    katachi_keep_bent(m, &inner, -180.0, -degrees);
+    katachi_keep_bent(m, c, degrees, 180.0);
+    if (m.error == KATACHI_ERR_NONE) { katachi_choice_with(m, c, &inner); }
+    katachi_choice_drop(&inner);
+    return m.error;
+}
+
 # 1 when no face before `face` has the edge that starts at its corner `corner`.
 fn _katachi_first_name(m: *KatachiMesh, l: *KatachiLinks, part, face, corner): i64 {
     var many = katachi_edge_faces(l, face, corner);

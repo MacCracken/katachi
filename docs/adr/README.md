@@ -39,3 +39,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0016](0016-cuts-and-bridges.md) | A cut says what becomes of the other side, and a bridge joins two openings | — |
 | [0017](0017-round-edges-leave-flat-faces-flat.md) | A round edge takes the light of the faces beside it and leaves them flat | — |
 | [0018](0018-sharp-marks-hold-a-subdivision.md) | The marks for sharp edges also hold them when a part is made finer | — |
+| [0019](0019-seams-are-cut-until-it-lies-flat.md) | Seams are chosen, and more are cut until everything lies flat | — |

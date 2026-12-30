@@ -1,0 +1,109 @@
+# pieces.cyr — what the tests measure on a part that was laid flat in its texture. It reads the mesh through the public
+# functions and shares no code with the unwrapping. Include it after src/lib.cyr.
+
+# How the part lies in its texture. pieces: how many, when it is cut along the two choices. torn: edges that are in
+# neither and whose two faces don't lie side by side there. mirrored: faces that lie on their back. left, right, top
+# and bottom: how far all of it reaches. off: the largest of the errors of all lengths between corners of one face,
+# against `size` metres to one width, as a part of the part's own size. edges: that of the edges alone, for faces that
+# are twisted and can't lie flat with both of their diagonals. short: the shortest length between two corners of a
+# face, as a part of the longest.
+struct Pieces {
+    pieces; torn; mirrored; left: f64; right: f64; top: f64; bottom: f64; off: f64; edges: f64; short: f64;
+}
+
+# The face that stands for the piece of face `k`.
+fn pc_root(up: *i64, k): i64 {
+    while (up[k] != k) { k = up[k]; }
+    return k;
+}
+
+# Measures `part` into `out`. `move` is 1 to put every piece in a place of its own afterwards, so that a check for
+# places that are used twice finds only faces that lie on others of their own piece.
+fn pieces(m: *KatachiMesh, part, seams: *KatachiChoice, made: *KatachiChoice, size: f64, move, out: *Pieces): i64 {
+    var l: KatachiLinks;
+    var faces = katachi_part_faces(m, part);
+    var up: *i64 = _katachi_i64s(_katachi_words(faces));
+    var cut: *i64 = _katachi_i64s(_katachi_words(faces));        # a bit for each edge; tests have up to 60 corners
+    memset(out, 0, sizeof(Pieces));
+    katachi_links(m, part, &l);
+    for (var k = 0; k < faces; k = k + 1) { up[k] = k; }
+    for (var i = 0; i < 2; i = i + 1) {
+        var c: *KatachiChoice = seams;
+        if (i == 1) { c = made; }
+        for (var j = 0; j < katachi_chosen(c); j = j + 1) {
+            var k = katachi_chosen_face(c, j);
+            cut[k] = cut[k] | (1 << katachi_chosen_corner(c, j));
+        }
+    }
+    var fresh = 1;
+    var reach: f64 = 0.0;
+    var a: f64[2];
+    var b: f64[2];
+    var c: f64[2];
+    var d: f64[2];
+    var p: f64[3];
+    var q: f64[3];
+    for (var k = 0; k < faces; k = k + 1) {
+        var n = katachi_face_corners(m, part, k);
+        var turn: f64 = 0.0;
+        for (var i = 0; i < n; i = i + 1) {
+            katachi_face_uv(m, part, k, i, &a);
+            katachi_face_uv(m, part, k, (i + 1) % n, &b);
+            if (i == 0) { memcpy(&c, &a, 16); }
+            turn = turn + (a[0] - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (a[1] - c[1]);
+            if (fresh == 1 || a[0] < out.left) { out.left = a[0]; }
+            if (fresh == 1 || a[0] > out.right) { out.right = a[0]; }
+            if (fresh == 1 || a[1] < out.top) { out.top = a[1]; }
+            if (fresh == 1 || a[1] > out.bottom) { out.bottom = a[1]; }
+            fresh = 0;
+            katachi_vertex_place(m, part, katachi_face_vertex(m, part, k, i), &p);
+            for (var j = i + 1; j < n; j = j + 1) {
+                katachi_vertex_place(m, part, katachi_face_vertex(m, part, k, j), &q);
+                katachi_face_uv(m, part, k, j, &d);
+                var x: f64 = q[0] - p[0];
+                var y: f64 = q[1] - p[1];
+                var z: f64 = q[2] - p[2];
+                var there: f64 = f64_sqrt(x * x + y * y + z * z);
+                x = (d[0] - a[0]) * size;
+                y = (d[1] - a[1]) * size;
+                var far: f64 = f64_abs(f64_sqrt(x * x + y * y) - there);
+                if (reach == 0.0 || there < out.short) { out.short = there; }
+                if (there > reach) { reach = there; }
+                if (far > out.off) { out.off = far; }
+                if ((j == i + 1 || j - i == n - 1) && far > out.edges) { out.edges = far; }
+            }
+            var other, at = katachi_across(&l, k, i);
+            if (other < 0) { continue; }
+            var gone = (cut[k] >> i) & 1;
+            if (other < k || (other == k && at < i)) { gone = (cut[other] >> at) & 1; }
+            if (gone == 1) { continue; }
+            katachi_face_uv(m, part, other, (at + 1) % katachi_face_corners(m, part, other), &d);
+            if (a[0] != d[0] || a[1] != d[1]) { out.torn = out.torn + 1; }
+            katachi_face_uv(m, part, other, at, &d);
+            if (b[0] != d[0] || b[1] != d[1]) { out.torn = out.torn + 1; }
+            var r = pc_root(up, k);
+            up[r] = pc_root(up, other);
+        }
+        if (!(turn < 0.0)) { out.mirrored = out.mirrored + 1; }
+    }
+    out.off = out.off / reach;
+    out.edges = out.edges / reach;
+    out.short = out.short / reach;
+    var wide: f64 = out.right - out.left + 1.0;
+    for (var k = 0; k < faces; k = k + 1) {
+        if (up[k] == k) {
+            cut[k] = out.pieces;
+            out.pieces = out.pieces + 1;
+        }
+    }
+    for (var k = 0; k < faces && move == 1; k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
+            var corner: *KatachiCorner = _katachi_corner_of(m, part, k, i);
+            corner.u = corner.u + wide * f64_from(cut[pc_root(up, k)]);
+        }
+    }
+    katachi_links_drop(&l);
+    fl_free(up);
+    fl_free(cut);
+    return out.pieces;
+}

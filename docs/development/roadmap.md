@@ -58,7 +58,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
 
 *Done when* one model has three levels of detail, places in the texture that don't overlap, and a picture on its surface that `katachi-view` shows.
 
-- [ ] **5.1 Unwrapping.** Seams by hand or by angle, and flat pieces with little distortion.
+- [x] **5.1 Unwrapping** (2026-12-29). Seams by hand or by angle, and more where they don't suffice: no length is off by more than the model allows, and with a limit of 1 a part comes out as its net of
+      paper ([ADR 0019](../adr/0019-seams-are-cut-until-it-lies-flat.md)).
 - [ ] **5.2 Packing** the pieces into one texture.
 - [x] **5.3 Images** (2026-12-28, ahead of the others, as hada needed a first user). A material names its color, normal and roughness maps, and the
       `.glb` holds them. The stool is made of oak that [hada](https://github.com/MacCracken/hada) computed.

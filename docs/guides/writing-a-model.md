@@ -83,6 +83,7 @@ katachi_choice_drop(&lid);
 | Begins with | |
 |---|---|
 | `katachi_choose_faces(m, part, &c)`, `katachi_choose_edges(m, part, &c)` | all of them |
+| `katachi_choose_bent(m, part, degrees, &c)` | the edges where the surface bends by so many degrees or more, outward or inward |
 | `katachi_choose_border(m, &faces, &c)` | the edges that have one of these faces on one side only |
 
 | Keeps | |
@@ -282,6 +283,32 @@ part, or `KATACHI_ALL`.
 | `katachi_uv_box(m, part, size)` | lays the texture on each face from the side it looks to, `size` metres to one width: wood, stone |
 | `katachi_uv_flat(m, part, face, axis)` | projects it along an axis, so that the part fills it |
 | `katachi_uv_fit(m, part, face, left, top, right, bottom)` | stretches what a face has to a rectangle: one tile of many in an image |
+| `katachi_unwrap(m, &seams, stretch, size, &made)` | cuts the part along seams and lays it flat, `size` metres to one width. See below |
+| `katachi_uv_scale(m, part, face, &scale)` | reads how many metres one width covers there: 2 f64, where it is least and where most |
+
+### Laying a part flat
+
+The first three lay a picture on from outside, so it is stretched wherever the surface leans away. `katachi_unwrap` takes the skin off instead: it cuts the part along seams and rolls it out.
+
+```cyrius
+var seams: KatachiChoice;
+katachi_choose_bent(m, vase, 45.0, &seams);
+katachi_unwrap(m, &seams, 1.2, 0.5, 0);              # half a metre to one width of the texture
+katachi_choice_drop(&seams);
+```
+
+![Six shapes, and in front of each its skin laid flat](../images/nets.png)
+
+Seams are chosen edges, by angle as here or by hand with any of the calls above. A cylinder needs its rims and one line down its side, and unrolls exactly. A ball can't be laid flat as it is.
+`stretch` says how many times as long or as short a length may get, and where the seams don't suffice for that, more are cut. With 1.2 a length is off by a fifth at most. With 1 nothing is stretched at all,
+as with paper, and round shapes fall into strips. With 2 there are few seams. Give a new choice instead of the last 0 to get those that were added.
+
+- The picture is never sheared: a circle on it stays a circle, a little smaller or larger.
+- Up is up on what stands. What lies flat is seen from the front, as with `katachi_uv_box`.
+- Seams that are added go along edges where the surface bends, when there are any on the way. They can move when a parameter changes. Choose them by hand for a picture that was painted to fit.
+- Each piece begins at the corner of the texture, so the pieces lie on each other. That is right for a pattern that repeats, like wood or cloth.
+
+`examples/nets.cyr` made the picture above. `KATACHI_ERR_FOLD` comes only from a single face that is so twisted that it would lie on itself.
 
 ## A shape of your own
 

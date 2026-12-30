@@ -4,6 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **unwrap** — `katachi_unwrap` cuts a part along seams and lays it flat in its texture. The model says how many times as long or as short a length may get, and where the seams don't suffice for that, more
+  are cut. Boxes, cylinders and cones come out exactly, and nothing is sheared, folded or on top of itself ([ADR 0019](docs/adr/0019-seams-are-cut-until-it-lies-flat.md)).
+- **unwrap** — `katachi_uv_scale` tells how many metres of a face one width of the texture covers, however it got its place there.
+- **choose** — `katachi_choose_bent` chooses the edges where the surface bends by so many degrees or more, outward or inward: for seams, and for edges to take off.
+- `examples/nets.cyr`: six shapes with their skins in front of them.
+
+### Changed
+- The fuzzer lays its models flat and measures every promise.
+
+### Performance
+- On a Ryzen 7 5800H with a load of 5, with lengths a fifth off at most: a box with round edges is laid flat in 21 ms, a ball of 1,024 faces in 37 ms, and one of 16,384 in 1.15 s.
+
 ## [0.2.0] - 2026-12-29
 
 Models are edited: nothing here changes what 0.1.2 made, but for one repair of the writer.

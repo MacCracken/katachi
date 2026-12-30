@@ -193,6 +193,33 @@ fn subdivide(name: cstring, levels, rounds) {
     return 0;
 }
 
+# Times `rounds` times laying a part flat: 0 a ball of `segments` by `rings`, 1 a box with round edges.
+fn lay(name: cstring, what, segments, rings, rounds) {
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        katachi_drop(&m);
+        if (what == 0) { katachi_sphere(&m, "ball", 1.0, segments, rings); }
+        else {
+            katachi_box(&m, "box", 1.0, 0.7, 0.6);
+            katachi_choose_edges(&m, 1, &c);
+            katachi_bevel_chosen(&m, &c, 0.1, 4, 0);
+            katachi_choice_drop(&c);
+        }
+        katachi_choose_bent(&m, 1, 60.0, &c);
+        bench_start(b);
+        katachi_unwrap(&m, &c, 1.2, 1.0, 0);
+        bench_stop(b);
+        katachi_choice_drop(&c);
+    }
+    if (katachi_error(&m) != KATACHI_ERR_NONE) { println("a part was not laid flat"); }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -226,6 +253,9 @@ fn main(): i64 {
     bevel("disc_1k_round_4", 1, 4, 5);
     subdivide("box_4_levels", 4, 20);
     subdivide("box_7_levels", 7, 3);
+    lay("box_round_unwrap", 1, 0, 0, 20);
+    lay("ball_1k_unwrap", 0, 32, 32, 10);
+    lay("ball_16k_unwrap", 0, 128, 128, 1);
     return 0;
 }
 

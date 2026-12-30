@@ -22,14 +22,8 @@ const LEAN = 0.2;                                    # how much the front leans 
 # Takes all edges of `part` off that bend by 40 degrees or more.
 fn soften(m: *KatachiMesh, part, width: f64, steps) {
     var c: KatachiChoice;
-    var inner: KatachiChoice;
-    katachi_choose_edges(m, part, &c);
-    katachi_choose_edges(m, part, &inner);
-    katachi_keep_bent(m, &c, 40.0, 180.0);
-    katachi_keep_bent(m, &inner, -180.0, -40.0);
-    katachi_choice_with(m, &c, &inner);
+    katachi_choose_bent(m, part, 40.0, &c);
     katachi_bevel_chosen(m, &c, width, steps, 0);
-    katachi_choice_drop(&inner);
     return katachi_choice_drop(&c);
 }
 

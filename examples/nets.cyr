@@ -1,0 +1,118 @@
+# nets.cyr — six shapes, and in front of each its skin: cut open and laid flat, as a net of paper is. The colors tell
+# which side of the shape a face is on.
+#
+# Build it:   cyrius build examples/nets.cyr build/nets
+# Use it:     build/nets build nets.glb --set stretch=1
+
+include "src/lib.cyr"
+
+const SIDES = 6;
+
+# Its parameters.
+fn declare(p: *KatachiParams) {
+    katachi_number(p, "bend", 180.0, 10.0, 180.0, "there is a seam where the surface bends by so many degrees");
+    katachi_number(p, "stretch", 1.2, 1.0, 4.0, "how many times as long as it is a length may get; 1 is paper");
+    return 0;
+}
+
+# Paints each face of `part` in the color of the side to which it looks most: the materials from 1 on.
+fn paint_sides(m: *KatachiMesh, part) {
+    var c: KatachiChoice;
+    for (var i = 0; i < SIDES; i = i + 1) {
+        var way: f64[3];
+        memset(&way, 0, 24);
+        way[i / 2] = 1.0 - 2.0 * f64_from(i % 2);
+        katachi_choose_faces(m, part, &c);
+        katachi_keep_looking(m, &c, way[0], way[1], way[2], 54.8);           # half of what is between two corners
+        katachi_paint_chosen(m, &c, 1 + i);
+        katachi_choice_drop(&c);
+    }
+    return 0;
+}
+
+# Unwraps `part`, and lays every face down on the ground where it is in the texture, from (x, z) on: its width.
+fn lay_down(m: *KatachiMesh, part, p: *KatachiParams, x: f64, z: f64): f64 {
+    var seams: KatachiChoice;
+    var uv: f64[2];
+    var ids: i64[256];
+    var wide: f64 = 0.0;
+    katachi_choose_bent(m, part, katachi_param(p, "bend"), &seams);
+    katachi_unwrap(m, &seams, katachi_param(p, "stretch"), 1.0, 0);
+    katachi_choice_drop(&seams);
+    for (var i = 1; i <= SIDES; i = i + 1) {
+        var net = 0;
+        for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+            if (katachi_face_material(m, part, k) != i) { continue; }
+            if (net == 0) { net = katachi_part(m, "net"); }
+            var n = katachi_face_corners(m, part, k);
+            for (var j = 0; j < n; j = j + 1) {
+                katachi_face_uv(m, part, k, j, &uv);
+                if (uv[0] > wide) { wide = uv[0]; }
+                ids[j] = katachi_vertex(m, x + uv[0], 0.0, z + uv[1]);
+            }
+            katachi_face(m, &ids, n);
+            for (var j = 0; j < n; j = j + 1) { katachi_face_uv(m, part, k, j, &uv); katachi_uv(m, j, uv[0], uv[1]); }
+        }
+        if (net > 0) { katachi_paint(m, net, i); }
+    }
+    return wide;
+}
+
+# A vase, turned from its outline.
+fn vase(m: *KatachiMesh) {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 0.2, 0.0);
+    katachi_to(&o, 0.36, 0.3);
+    katachi_to(&o, 0.36, 0.55);
+    katachi_to(&o, 0.2, 0.85);
+    katachi_to(&o, 0.15, 1.0);
+    katachi_to(&o, 0.0, 1.0);
+    var part = katachi_lathe(m, "vase", &o, 24);
+    katachi_path_drop(&o);
+    return part;
+}
+
+# A pebble: a box without a sharp edge, made round.
+fn pebble(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    var part = katachi_box(m, "pebble", 1.0, 0.7, 0.6);
+    katachi_choose_edges(m, part, &c);
+    katachi_soften_chosen(m, &c);
+    katachi_choice_drop(&c);
+    katachi_subdivide(m, part, 2);
+    return part;
+}
+
+# All of it.
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var colors: i64[6];
+    colors[0] = 0xD95B43;
+    colors[1] = 0x3E7CB1;
+    colors[2] = 0xF2C14E;
+    colors[3] = 0x6A4C93;
+    colors[4] = 0x81B29A;
+    colors[5] = 0xE8E1D3;
+    for (var i = 0; i < SIDES; i = i + 1) { katachi_two_sided(m, katachi_material(m, "paper", colors[i], 0.0, 0.8)); }
+    var x: f64 = 0.0;
+    for (var i = 0; i < 6; i = i + 1) {
+        var part = 0;
+        if (i == 0) { part = katachi_box(m, "box", 0.7, 0.9, 0.5); }
+        if (i == 1) { part = katachi_cylinder(m, "can", 0.3, 0.9, 24); }
+        if (i == 2) { part = katachi_cone(m, "cone", 0.4, 0.0, 0.9, 24); }
+        if (i == 3) { part = katachi_sphere(m, "ball", 0.45, 24, 12); }
+        if (i == 4) { part = pebble(m); }
+        if (i == 5) { part = vase(m); }
+        paint_sides(m, part);
+        var wide: f64 = lay_down(m, part, p, x, 0.4);
+        var high: f64 = 0.45;
+        if (i == 5) { high = 0.0; }
+        katachi_move(m, part, x + wide / 2.0, high, -0.3);
+        x = x + wide + 0.3;
+    }
+    return katachi_move(m, KATACHI_ALL, -(x - 0.3) / 2.0, 0.0, 0.0);
+}
+
+var r = katachi_main("nets", &declare, &build);
+sys_exit_group(r);

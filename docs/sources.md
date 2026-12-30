@@ -17,6 +17,12 @@ The methods that katachi's code will follow. A function names its source in its 
 | Subdivision | Catmull, Clark (1978), *Recursively generated B-spline surfaces on arbitrary topological meshes*, Computer-Aided Design 10(6) | M4 |
 | Sharp edges in a subdivision | Hoppe et al. (1994), *Piecewise smooth surface reconstruction*, SIGGRAPH 94 | M4 |
 | Where a subdivided vertex comes to rest, in the tests | Halstead, Kass, DeRose (1993), *Efficient, fair interpolation using Catmull-Clark surfaces*, SIGGRAPH 93 | M4 |
+| A flat picture that keeps the angles | Springborn, Schröder, Pinkall (2008), *Conformal equivalence of triangle meshes*, ACM TOG 27(3) | M5 |
+| Why the rim has one scale | Milnor (1969), *A problem in cartography*, American Mathematical Monthly 76(10), with Chebyshev's result | M5 |
+| Seams to the place that is stretched most | Gu, Gortler, Hoppe (2002), *Geometry images*, ACM TOG 21(3) | M5 |
+| Seams through a handle | Erickson, Whittlesey (2005), *Greedy optimal homotopy and homology generators*, SODA 2005 | M5 |
+| The shortest way along edges | Dijkstra (1959), *A note on two problems in connexion with graphs*, Numerische Mathematik 1 | M5 |
+| The equations of a flat picture | Hestenes, Stiefel (1952), *Methods of conjugate gradients for solving linear systems*, Journal of Research of the National Bureau of Standards 49(6); Gustafsson (1978), *A class of first order factorization methods*, BIT 18(2) | M5 |
 | Reducing triangles | Garland, Heckbert (1997), *Surface simplification using quadric error metrics*, SIGGRAPH 97 | M5 |
 | Meshing solids with sharp edges | Ju, Losasso, Schaefer, Warren (2002), *Dual contouring of Hermite data*, ACM TOG 21(3) | M6 |
 
