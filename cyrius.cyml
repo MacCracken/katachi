@@ -95,6 +95,7 @@ modules = [
     "src/run.cyr",
     "src/field.cyr",
     "src/distance.cyr",
+    "src/mesher.cyr",
 ]
 
 [deps]

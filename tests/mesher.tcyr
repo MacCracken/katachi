@@ -1,0 +1,414 @@
+# mesher.tcyr — solids in cells: that the mesh is closed whatever the solid is, that no cell is missed, and that it
+# comes to the solid the closer the smaller the cells are.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+include "tests/solids.cyr"
+
+# What is wrong with the model: every edge has two faces when nothing is. measure() would compare each edge with every
+# other one, which is too slow here.
+fn wrongs(m: *KatachiMesh) {
+    var r: KatachiReport;
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return -1; }
+    var n = katachi_problems(&r, KATACHI_ALL);
+    katachi_report_drop(&r);
+    return n;
+}
+
+# Vertices less edges and with faces of the first part, all of whose edges have two faces: 2 for each piece, less 2 for
+# each hole through it.
+fn euler(m: *KatachiMesh) {
+    var corners: *KatachiBuf = _katachi_corners(m);
+    return katachi_part_vertices(m, 1) - corners.len / 2 + katachi_part_faces(m, 1);
+}
+
+# Checks the first part of `m`: every edge has two faces, nothing is wrong with it, and it has `holes` holes through it.
+fn whole(m: *KatachiMesh, holes, what: cstring) {
+    return assert(katachi_error(m) == KATACHI_ERR_NONE && wrongs(m) == 0 && euler(m) == 2 - 2 * holes, what);
+}
+
+# How much is in the first part: the pyramids over its triangles, up to the origin.
+fn volume(m: *KatachiMesh): f64 {
+    var sum: f64 = 0.0;
+    var p: f64[9];
+    var n: f64[3];
+    for (var i = 0; i < katachi_part_faces(m, 1); i = i + 1) {
+        for (var j = 2; j < katachi_face_corners(m, 1, i); j = j + 1) {
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, 0), &p);
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, j - 1), &p + 24);
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, j), &p + 48);
+            hvec3d_cross(&n, &p + 24, &p + 48);
+            sum = sum + p[0] * n[0] + p[1] * n[1] + p[2] * n[2];
+        }
+    }
+    return sum / 6.0;
+}
+
+# Meshes solid `i` in cells of 1 m, whose corners are at whole numbers from -8 to 8: vertices less edges and with faces.
+fn on_corners(s: *KatachiSolid, i) {
+    var w: KatachiMesher;
+    var d: KatachiDraft;
+    memset(&w, 0, sizeof(KatachiMesher));
+    memset(&d, 0, sizeof(KatachiDraft));
+    _katachi_mesher_begin(&w, s, i, 1.0);
+    w.low[0] = -8.0;
+    w.low[1] = -8.0;
+    w.low[2] = -8.0;
+    w.top = 16;
+    _katachi_mesher_run(&w, &d);
+    var vertices: *KatachiBuf = _katachi_draft_vertices(&d);
+    var corners: *KatachiBuf = _katachi_draft_corners(&d);
+    var out = vertices.len - corners.len / 2 + _katachi_draft_count(&d);
+    if (w.bad != KATACHI_ERR_NONE) { out = -1000; }
+    _katachi_mesher_end(&w);
+    _katachi_draft_drop(&d);
+    return out;
+}
+
+# Single solids, and what comes out of them.
+fn single(m: *KatachiMesh, s: *KatachiSolid) {
+    test_group("one solid each");
+    var ball = katachi_solid_sphere(s, 1.0);
+    assert_eq(katachi_solid_mesh(m, "ball", s, ball, 0.2), 1, "it is a part");
+    whole(m, 0, "a ball");
+    katachi_drop(m);
+    var ring = katachi_solid_torus(s, 1.0, 0.3);
+    katachi_solid_mesh(m, "ring", s, ring, 0.15);
+    whole(m, 1, "a ring has a hole");
+    katachi_drop(m);
+    var hollow = katachi_solid_hollow(s, katachi_solid_sphere(s, 1.0), 0.3);
+    katachi_solid_mesh(m, "bubble", s, hollow, 0.1);
+    whole(m, -1, "a hollow ball is two pieces");
+    var wall: f64 = 4.0 / 3.0 * 3.141592653589793 * (1.0 - 0.343);
+    assert(f64_abs(volume(m) - wall) < 0.03, "...has the volume of its wall");
+    katachi_drop(m);
+
+    test_group("a thin rod across the cells");
+    var parts = 0;
+    var rods = 0;
+    for (var i = 0; i < 28; i = i + 1) {             # it is 2.8 to 2 cells thick
+        katachi_solid_drop(s);
+        var rod = katachi_solid_capsule(s, 0.1, 2.0);
+        katachi_solid_turn(s, rod, KATACHI_Z, 45.0);
+        if (i % 2 == 1) { katachi_solid_turn(s, rod, KATACHI_X, 35.0); }
+        katachi_solid_mesh(m, "rod", s, rod, 0.072 + 0.001 * f64_from(i));
+        parts = parts + euler(m) / 2;
+        rods = rods + 1;
+        if (wrongs(m) != 0) { parts = -1000; }
+        katachi_drop(m);
+    }
+    assert_eq(parts, rods, "stays in one piece");
+    var holes = 0;
+    for (var i = 0; i < 28; i = i + 1) {             # the same as a hole in a block
+        katachi_solid_drop(s);
+        var rod = katachi_solid_capsule(s, 0.1, 4.0);
+        katachi_solid_turn(s, rod, KATACHI_Z, 45.0);
+        rod = katachi_solid_cut(s, katachi_solid_box(s, 1.0, 1.0, 1.0), rod, 0.0);
+        katachi_solid_mesh(m, "x", s, rod, 0.072 + 0.001 * f64_from(i));
+        holes = holes + 1 - euler(m) / 2;
+        katachi_drop(m);
+    }
+    assert_eq(holes, 28, "...and as a hole it goes through");
+    # Corner to corner, and too thin for the corners beside it: whether it holds together is up to the middles of the
+    # sides. A mesh of squares has twice as many edges as faces.
+    katachi_solid_drop(s);
+    var thin = katachi_solid_capsule(s, 0.4, 5.0);
+    katachi_solid_turn(s, thin, KATACHI_Z, 45.0);
+    var bored = katachi_solid_cut(s, katachi_solid_box(s, 2.5, 2.5, 2.5), katachi_solid_copy(s, thin), 0.0);
+    assert_eq(on_corners(s, thin), 2, "a rod from corner to corner is one piece");
+    assert_eq(on_corners(s, bored), 0, "...and as a hole it goes through");
+    katachi_solid_drop(s);
+    ball = katachi_solid_sphere(s, 1.0);
+
+    test_group("where it stands");
+    katachi_box(m, "first", 1.0, 1.0, 1.0);
+    katachi_solid_move(s, ball, 5.0, 0.0, 0.0);
+    assert_eq(katachi_solid_mesh(m, "second", s, ball, 0.2), 2, "it comes after what is there");
+    var low: f64 = 100.0;
+    for (var i = 0; i < katachi_part_vertices(m, 2); i = i + 1) {
+        var p: f64[3];
+        katachi_vertex_place(m, 2, i, &p);
+        low = f64_min(low, p[0]);
+    }
+    assert(low > 3.98 && low < 4.05, "...where the solid is");
+    assert_eq(katachi_part_vertices(m, 1), 8, "...and the first part is as it was");
+    katachi_drop(m);
+
+    test_group("the smaller the cells");
+    var last: f64 = 1.0;
+    ball = katachi_solid_sphere(s, 1.0);
+    for (var n = 5; n <= 40; n = 2 * n) {
+        katachi_solid_mesh(m, "ball", s, ball, 1.0 / f64_from(n));
+        var off: f64 = 1.0 - volume(m) / (4.0 / 3.0 * 3.141592653589793);
+        assert(off > 0.0 && off < last / 3.0, "half as large, and a ball is off by less than a third");
+        last = off;
+        katachi_drop(m);
+    }
+    return assert(last < 0.002, "...until it is two thousandths");
+}
+
+# Every cell of the grid is asked here, and there only where the surface can be.
+fn nothing_missed(s: *KatachiSolid) {
+    test_group("no cell is missed");
+    var missed = 0;
+    var found = 0;
+    var asked = 0;
+    for (var round = 0; round < 24; round = round + 1) {
+        katachi_solid_drop(s);
+        var all = random_solid(s, 4);
+        var w: KatachiMesher;
+        var d: KatachiDraft;
+        memset(&w, 0, sizeof(KatachiMesher));
+        memset(&d, 0, sizeof(KatachiDraft));
+        _katachi_mesher_begin(&w, s, all, between(0.1, 0.3));
+        if (w.bad == KATACHI_ERR_NONE) { _katachi_cells_in(&w, 0, 0, 0, w.top); }
+        var cells: *KatachiBuf = _katachi_mesher_cells(&w);
+        var values: *KatachiBuf = _katachi_mesher_values(&w);
+        found = found + cells.len;
+        asked = asked + values.len;
+        var n = w.top + 1;                           # the corners along a side, and each asked once
+        var within: *i64 = _katachi_i64s(_katachi_words(n * n * n));
+        for (var i = 0; i < n * n * n; i = i + 1) {
+            within[i] = _katachi_grid_ask(&w, f64_from(i % n), f64_from(i / n % n), f64_from(i / n / n)) < 0.0;
+        }
+        for (var i = 0; i < n * n * n; i = i + 1) {
+            var x = i % n;
+            var y = i / n % n;
+            var z = i / n / n;
+            if (x == w.top || y == w.top || z == w.top) { continue; }
+            var inside = 0;
+            for (var c = 0; c < 8; c = c + 1) {
+                inside = inside + within[i + (c & 1) + n * ((c >> 1) & 1) + n * n * (c >> 2)];
+            }
+            if (inside == 0 || inside == 8) { continue; }
+            var cell = _katachi_index_get(_katachi_mesher_of_cell(&w), _katachi_grid_key(x, y, z));
+            if (cell < 0) { missed = missed + 1; }
+        }
+        fl_free(within);
+        _katachi_mesher_end(&w);
+    }
+    assert(found > 5000, "in 24 solids there are more than 5,000 cells with a surface in them");
+    assert_eq(missed, 0, "...and none was skipped");
+
+    test_group("empty space costs nothing");
+    var few = 0;
+    for (var n = 32; n <= 128; n = 4 * n) {
+        katachi_solid_drop(s);
+        var w: KatachiMesher;
+        memset(&w, 0, sizeof(KatachiMesher));
+        _katachi_mesher_begin(&w, s, katachi_solid_sphere(s, 1.0), 2.0 / f64_from(n));
+        _katachi_cells_in(&w, 0, 0, 0, w.top);
+        var values: *KatachiBuf = _katachi_mesher_values(&w);
+        if (n == 32) { few = values.len; }
+        else { assert(values.len < 18 * few, "64 times as many corners, and 16 times as many near the ball"); }
+        _katachi_mesher_end(&w);
+    }
+    return 0;
+}
+
+# Solids of five shapes each, in cells that are much too large for them, so that every case comes up.
+fn closed(m: *KatachiMesh, s: *KatachiSolid) {
+    test_group("closed, whatever it is");
+    var wrong = 0;
+    var made = 0;
+    var split = 0;
+    for (var round = 0; round < 200; round = round + 1) {
+        katachi_solid_drop(s);
+        katachi_drop(m);
+        var all = random_solid(s, 5);
+        katachi_solid_mesh(m, "x", s, all, between(0.15, 0.4));
+        if (katachi_error(m) != KATACHI_ERR_NONE) {
+            if (katachi_error(m) != KATACHI_ERR_SOLID) { wrong = wrong + 1; }       # nothing is left of it
+            continue;
+        }
+        if (wrongs(m) != 0) { wrong = wrong + 1; }
+        if (euler(m) > 2) { split = split + 1; }
+        made = made + 1;
+    }
+    assert(made > 150 && split > 10, "more than 150 solids, and more than 10 that are in several pieces");
+    return assert_eq(wrong, 0, "every edge has two faces, and no face passes through another one");
+}
+
+# Pure noise instead of a solid: every corner is inside or outside as it comes, and so are the middles of the sides. No
+# solid is as bad as that, and all cases are in it, in all combinations.
+fn noise(m: *KatachiMesh, s: *KatachiSolid) {
+    test_group("closed, even for noise");
+    var open = 0;
+    var faces = 0;
+    var once = 0;                                    # how many cells were cut, and how many more than once
+    var more = 0;
+    katachi_solid_drop(s);
+    katachi_drop(m);
+    var ball = katachi_solid_sphere(s, 1.0);
+    for (var round = 0; round < 12; round = round + 1) {
+        var w: KatachiMesher;
+        var d: KatachiDraft;
+        var inside: i64[4096];                       # the corners of 15 cells along each side, 1 for inside
+        memset(&w, 0, sizeof(KatachiMesher));
+        memset(&d, 0, sizeof(KatachiDraft));
+        memset(&inside, 0, 32768);
+        _katachi_mesher_begin(&w, s, ball, 0.15);
+        var share: f64 = 0.1 + 0.07 * f64_from(round);
+        for (var i = 0; i < 4096; i = i + 1) {
+            var x = i & 15;
+            var y = (i >> 4) & 15;
+            var z = i >> 8;
+            if (x == 0 || y == 0 || z == 0 || x == 15 || y == 15 || z == 15) { continue; }
+            inside[i] = between(0.0, 1.0) < share;
+        }
+        for (var i = 0; i < 4096; i = i + 1) {
+            var c: KatachiCell;
+            memset(&c, 0, sizeof(KatachiCell));
+            c.x = i & 15;
+            c.y = (i >> 4) & 15;
+            c.z = i >> 8;
+            if (c.x == 15 || c.y == 15 || c.z == 15) { continue; }
+            for (var k = 0; k < 8; k = k + 1) {
+                c.inside = c.inside | (inside[i + (k & 1) + 16 * ((k >> 1) & 1) + 256 * (k >> 2)] << k);
+            }
+            if (c.inside != 0 && c.inside != 255) { _katachi_keep_cell(&w, &c); }
+        }
+        var cells: *KatachiBuf = _katachi_mesher_cells(&w);
+        for (var i = 0; i < cells.len; i = i + 1) { noisy_edges(&w, i); }
+        for (var i = 0; i < cells.len; i = i + 1) {  # both cells at a side have to agree about its middle
+            var c: *KatachiCell = _katachi_cell_at(&w, i);
+            for (var f = 0; f < 6; f = f + 1) {
+                var at = c.x + 16 * c.y + 256 * c.z + ((f & 1) << (4 * (f / 2)));
+                var way = ((at * 2654435761) >> (12 + f / 2)) & 1;
+                if (_katachi_side_twice(c.inside, f) == 1) { c.pairs = c.pairs | (way << f); }
+            }
+            _katachi_cell_first_pieces(c);
+        }
+        _katachi_mesher_faces(&w, &d);
+        var part = katachi_part(m, "noise");
+        _katachi_draft_put(m, part, &d);
+        var r: KatachiReport;
+        var sound: i64[4];
+        memset(&r, 0, sizeof(KatachiReport));
+        _katachi_check_edges(m, &r, &sound);
+        open = open + katachi_problems(&r, KATACHI_ALL) + (w.bad != KATACHI_ERR_NONE);
+        katachi_report_drop(&r);
+        faces = faces + katachi_part_faces(m, 1);
+        for (var i = 0; i < cells.len; i = i + 1) {
+            var c: *KatachiCell = _katachi_cell_at(&w, i);
+            once = once + (c.cuts != 0);
+            more = more + ((c.cuts & (c.cuts - 1)) != 0);
+        }
+        _katachi_mesher_end(&w);
+        _katachi_draft_drop(&d);
+        katachi_drop(m);
+    }
+    assert(faces > 50000 && once > 500 && more > 20, "50,000 faces, 500 cells that were cut, and 20 more than once");
+    assert_eq(open, 0, "every edge has two faces, which agree about the outside");
+    return katachi_solid_drop(s);
+}
+
+# Notes the crossed edges of cell `i` where no solid is: each in the middle of its edge.
+fn noisy_edges(w: *KatachiMesher, i) {
+    var c: *KatachiCell = _katachi_cell_at(w, i);
+    for (var e = 0; e < 12; e = e + 1) {
+        if (_katachi_edge_crossed(c.inside, e) == 0) { continue; }
+        var o: *KatachiCrossed = _katachi_new_crossed(w, c, e);
+        if (o == 0) { continue; }
+        o.px = _katachi_grid_place(w, 0, f64_from(o.x));
+        o.py = _katachi_grid_place(w, 1, f64_from(o.y));
+        o.pz = _katachi_grid_place(w, 2, f64_from(o.z));
+        o.nx = f64_from((o.axis == 0) * (2 * o.up - 1));
+        o.ny = f64_from((o.axis == 1) * (2 * o.up - 1));
+        o.nz = f64_from((o.axis == 2) * (2 * o.up - 1));
+        o.px = o.px + f64_abs(o.nx) * w.size / 2.0;
+        o.py = o.py + f64_abs(o.ny) * w.size / 2.0;
+        o.pz = o.pz + f64_abs(o.nz) * w.size / 2.0;
+        o.leaf = 1;
+    }
+    return 0;
+}
+
+# Materials, and what can't be done.
+fn rest(m: *KatachiMesh, s: *KatachiSolid) {
+    test_group("materials");
+    katachi_solid_drop(s);
+    katachi_drop(m);
+    var iron = katachi_material(m, "iron", 0x404040, 1.0, 0.5);
+    var brass = katachi_material(m, "brass", 0xC0A020, 1.0, 0.3);
+    var a = katachi_solid_box(s, 1.0, 1.0, 1.0);
+    var b = katachi_solid_sphere(s, 0.5);
+    katachi_solid_move(s, b, 1.0, 0.0, 0.0);
+    katachi_solid_paint(s, a, iron);
+    katachi_solid_paint(s, b, brass);
+    katachi_solid_mesh(m, "x", s, katachi_solid_join(s, a, b, 0.0), 0.1);
+    var off = 0;
+    for (var i = 0; i < katachi_part_faces(m, 1); i = i + 1) {
+        var p: f64[3];
+        katachi_face_middle(m, 1, i, &p);
+        if (p[0] < 0.45 && katachi_face_material(m, 1, i) != iron) { off = off + 1; }
+        if (p[0] > 0.6 && katachi_face_material(m, 1, i) != brass) { off = off + 1; }
+    }
+    assert_eq(off, 0, "each face has that of its shape");
+
+    test_group("what can't be done");
+    refuse(m, s, 0, 0.1, KATACHI_ERR_SOLID, "there is no such solid");
+    a = katachi_solid_sphere(s, 1.0);
+    refuse(m, s, a, 0.0, KATACHI_ERR_SIZE, "cells without a size");
+    a = katachi_solid_sphere(s, 1.0);
+    refuse(m, s, a, 0.0001, KATACHI_ERR_COUNT, "20,000 cells along a side");
+    a = katachi_solid_box(s, 1.0, 1.0, 1.0);
+    b = katachi_solid_box(s, 1.0, 1.0, 1.0);
+    katachi_solid_move(s, b, 5.0, 0.0, 0.0);
+    refuse(m, s, katachi_solid_common(s, a, b, 0.0), 0.1, KATACHI_ERR_SOLID, "nothing is left of it");
+    katachi_solid_sphere(s, -1.0);
+    refuse(m, s, 1, 0.1, KATACHI_ERR_SIZE, "the solid's own error is handed on");
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    katachi_drop(m);
+    a = katachi_solid_cut(s, katachi_solid_sphere(s, 1.0), katachi_solid_box(s, 3.0, 0.5, 0.5), 0.1);
+    while (steps < 600) {
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var part = katachi_solid_mesh(m, "x", s, a, 0.12);           # so fine that the tables grow
+        fl_fail_after(-1);
+        if (part != 0) { break; }
+        if (katachi_error(m) != KATACHI_ERR_MEMORY || katachi_parts(m) != 0) { clean = 0; }
+        katachi_drop(m);
+        if (fl_live_count() != held) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 20 && steps < 600, "refused at many steps, and then it went through");
+    assert_eq(clean, 1, "each time with the error, no part, and nothing left allocated");
+    return whole(m, 1, "...and what came of it is whole");
+}
+
+# Checks that a mesh is refused with `code`, and no part is left.
+fn refuse(m: *KatachiMesh, s: *KatachiSolid, i, cell: f64, code, what: cstring) {
+    katachi_drop(m);
+    var part = katachi_solid_mesh(m, "x", s, i, cell);
+    assert(part == 0 && katachi_error(m) == code && katachi_parts(m) == 0, what);
+    katachi_drop(m);
+    return katachi_solid_drop(s);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var s: KatachiSolid;
+    katachi_init(&m);
+    katachi_solid_init(&s);
+    single(&m, &s);
+    nothing_missed(&s);
+    closed(&m, &s);
+    noise(&m, &s);
+    rest(&m, &s);
+    katachi_solid_drop(&s);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before + 1, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -5,6 +5,7 @@ include "src/lib.cyr"
 include "src/lib_solid.cyr"
 include "tests/measure.cyr"
 include "tests/helpers.cyr"
+include "tests/solids.cyr"
 
 const NEAR = 0.000000000001;
 
@@ -28,47 +29,8 @@ fn place(p: *f64, far: f64) {
 # Checks that `got` is `want`, or no farther from it than `off`.
 fn assert_far(got: f64, want: f64, off: f64, what: cstring) { return assert(f64_abs(got - want) <= off, what); }
 
-# A whole number from 0 to n - 1.
-fn below(n) { return f64_to(between(0.0, f64_from(n))); }
-
 # How far the place `p` is from solid `i`.
 fn away(s: *KatachiSolid, i, p: *f64): f64 { return katachi_solid_distance(s, i, p[0], p[1], p[2]); }
-
-# One of every shape, of sizes between 0.2 and 1.
-fn any(s: *KatachiSolid, k) {
-    if (k == 0) { return katachi_solid_sphere(s, between(0.2, 1.0)); }
-    if (k == 1) { return katachi_solid_box(s, between(0.2, 1.0), between(0.2, 1.0), between(0.2, 1.0)); }
-    if (k == 2) { return katachi_solid_capsule(s, between(0.2, 0.4), between(0.9, 1.6)); }
-    if (k == 3) { return katachi_solid_torus(s, between(0.5, 1.0), between(0.1, 0.4)); }
-    if (k == 4) { return katachi_solid_cylinder(s, between(0.2, 1.0), between(0.2, 1.0)); }
-    if (k == 5) { return katachi_solid_cone(s, between(0.2, 1.0), between(0.2, 1.0), between(0.2, 1.0)); }
-    if (k == 6) { return katachi_solid_cone(s, 0.0, between(0.2, 1.0), between(0.2, 1.0)); }
-    var o: KatachiPath;
-    var made = 0;
-    katachi_path_init(&o);
-    if (k == 7) {                                    # an L with a hole in it
-        katachi_to(&o, 0.0, 0.0);
-        katachi_to(&o, 1.0, 0.0);
-        katachi_to(&o, 1.0, 0.4);
-        katachi_to(&o, 0.4, 0.4);
-        katachi_to(&o, 0.4, between(0.6, 1.2));
-        katachi_to(&o, 0.0, 1.0);
-        katachi_hole(&o);
-        katachi_circle(&o, 0.2, 0.2, 0.1, 5);
-        made = katachi_solid_extrude(s, &o, between(0.2, 1.0));
-    }
-    if (k == 8) {                                    # a bowl on a foot, which has a waist
-        katachi_to(&o, 0.0, 0.0);
-        katachi_to(&o, 0.5, 0.0);
-        katachi_to(&o, 0.2, between(0.1, 0.4));
-        katachi_to(&o, 1.0, 1.0);
-        katachi_to(&o, 0.9, 1.0);
-        katachi_to(&o, 0.0, 0.5);
-        made = katachi_solid_lathe(s, &o);
-    }
-    katachi_path_drop(&o);
-    return made;
-}
 
 # Shapes, one by one.
 fn shapes(s: *KatachiSolid) {

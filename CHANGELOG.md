@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **solids** — shapes that are joined, cut and blended before there is a mesh: balls, boxes, rods, rings, cylinders, cones, and outlines with a depth or turned around Y. `katachi_solid_join`, `_cut` and
   `_common` take two and the width of a blend, `_grow` and `_hollow` one. Everything can still be moved after it was combined, and `katachi_solid_distance` tells how far any place is from it
   ([ADR 0024](docs/adr/0024-a-solid-knows-which-surface-decides.md)). They are in a bundle of their own, `dist/katachi-solid.cyr`, which a project lists instead of `dist/katachi.cyr`.
+- **solids** — `katachi_solid_mesh` makes a part of one, in cells of a given size. Only the cells near the surface are looked at, and every edge has exactly two faces, whatever the solid is
+  ([ADR 0025](docs/adr/0025-a-solid-becomes-a-closed-mesh.md)).
 
 ### Changed
 - There is a new error, `KATACHI_ERR_SOLID`, for a solid that isn't there or is part of another one already.

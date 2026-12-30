@@ -1,0 +1,835 @@
+# mesher.cyr — turning a solid into a part with faces.
+#
+#     katachi_solid_mesh(m, "bracket", &s, bracket, 0.002);         # in cells of 2 mm
+#
+# Space is divided into cells. The surface passes between two corners of a cell when one is inside of the solid and the
+# other isn't, and it crosses the edge between them. Each piece of the surface in a cell gets one vertex, and each edge
+# that is crossed gets one face, which joins the vertices of the four cells around it: this is the dual of marching
+# cubes, after Nielson (2004), Dual marching cubes. The faces are cut into triangles, as few of them are flat.
+#
+# It is closed, and exactly two faces meet at every edge, because of how the pieces are found. On each side of a cell
+# the crossed edges are joined in pairs, and both cells that share the side pair them alike, so what goes around in a
+# cell is a piece. When all four edges of a side are crossed there are two ways to pair them, and the middle of the
+# side decides: whether it is inside. Then the same two pieces can meet twice at that side, as those above and below a
+# thin rod do, and four faces would meet at one edge. So one of the two is cut across and gets two vertices. There is
+# always something on both sides of the cut: two pairs on one side of a cell never follow each other in a piece.
+#
+# Space is not looked at everywhere. A cube whose middle is farther from the solid than from its own corners has no
+# surface in it, whether it is inside or outside. Only what is left is halved, until it is a cell.
+
+const KATACHI_MAX_CELLS = 1024;                      # along the longest side of a solid
+const _KATACHI_ACROSS_CUBE = 0.8660254037844387;     # from the middle of a cube to a corner, and a hair more
+const _KATACHI_CLOSE = 0.0000000001;                 # as good as the same
+const _KATACHI_SLIVER = 0.000001;                    # a triangle this thin, as a share of its sides, has no direction
+
+# A table from whole numbers to whole numbers. bad: 1 when memory was refused.
+struct KatachiIndex { slots: *i64; room; len; bad; }
+
+# Begins one. Its slots are pairs of a key plus 1 and what belongs to it.
+fn _katachi_index(t: *KatachiIndex): i64 {
+    t.room = 1024;
+    t.len = 0;
+    t.slots = _katachi_i64s(_katachi_words(2 * t.room));
+    t.bad = t.slots == 0;
+    return 0;
+}
+
+# Frees it.
+fn _katachi_index_drop(t: *KatachiIndex): i64 {
+    if (t.slots != 0) { fl_free(t.slots); }
+    t.slots = 0;
+    return 0;
+}
+
+# The slot where `key` is, or would be. A key has three numbers of 20 bits (see _katachi_grid_key), and only the upper
+# bits of the product depend on all of them.
+fn _katachi_index_at(t: *KatachiIndex, key): i64 {
+    var at = ((key * 0x9E3779B97F4A7C15) >> 40) & (t.room - 1);
+    while (t.slots[2 * at] != 0 && t.slots[2 * at] != key + 1) { at = (at + 1) & (t.room - 1); }
+    return 2 * at;
+}
+
+# What belongs to `key`, or -1.
+fn _katachi_index_get(t: *KatachiIndex, key): i64 {
+    if (t.bad == 1) { return -1; }
+    var at = _katachi_index_at(t, key);
+    if (t.slots[at] == 0) { return -1; }
+    return t.slots[at + 1];
+}
+
+# Puts `value` there, in place of what was.
+fn _katachi_index_put(t: *KatachiIndex, key, value): i64 {
+    if (t.bad == 1) { return 0; }
+    if (2 * t.len >= t.room) {
+        var old: *i64 = t.slots;
+        var had = t.room;
+        t.slots = _katachi_i64s(_katachi_words(4 * had));
+        if (t.slots == 0) {
+            t.slots = old;
+            t.bad = 1;
+            return 0;
+        }
+        t.room = 2 * had;
+        for (var i = 0; i < 2 * had; i = i + 2) {
+            if (old[i] == 0) { continue; }
+            var to = _katachi_index_at(t, old[i] - 1);
+            t.slots[to] = old[i];
+            t.slots[to + 1] = old[i + 1];
+        }
+        fl_free(old);
+    }
+    var at = _katachi_index_at(t, key);
+    if (t.slots[at] == 0) { t.len = t.len + 1; }
+    t.slots[at] = key + 1;
+    t.slots[at + 1] = value;
+    return 0;
+}
+
+# ── cells ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A cell that the surface passes through. Corner c of its eight is at x + (c & 1), y + (c >> 1 & 1), z + (c >> 2).
+# inside: a bit for each corner. pairs: a bit for each side, 2 for each axis: which way its edges are paired when all
+# four are crossed. pieces: for each of its twelve edges 3 bits, which piece of the surface crosses it, as long as
+# nothing is cut. cuts: a bit for each side where one piece had to be cut in two. many: how many pieces there are.
+# first: the vertex of the first one.
+struct KatachiCell { x; y; z; inside; pairs; pieces; cuts; many; first; }
+
+# Where the surface crosses an edge of the grid, and how it looks there. axis: along which the edge goes. up: 1 when its
+# lower end is inside. leaf: the shape whose surface it is.
+struct KatachiCrossed {
+    px: f64; py: f64; pz: f64; nx: f64; ny: f64; nz: f64; x; y; z; axis; up; sheet; leaf;
+}
+
+# The mesher at work. low: the corner where the grid begins. size: of a cell. top: how many cells the grid is wide, a
+# power of 2. corners: the distance at each corner that was asked, in `values`. of_cell, of_edge: the cells and the
+# crossed edges by their places. joined: the pairs of vertices with a line between them. bad: an error code.
+struct KatachiMesher {
+    space: KatachiSpace; cells: KatachiBuf; edges: KatachiBuf; values: KatachiBuf; corners: KatachiIndex;
+    of_cell: KatachiIndex; of_edge: KatachiIndex; joined: KatachiIndex; low: f64[3]; size: f64; solid; top; bad;
+}
+
+fn _katachi_mesher_space(w: *KatachiMesher): *KatachiSpace { var p = w; return p + offsetof(KatachiMesher, space); }
+fn _katachi_mesher_cells(w: *KatachiMesher): *KatachiBuf { var p = w; return p + offsetof(KatachiMesher, cells); }
+fn _katachi_mesher_edges(w: *KatachiMesher): *KatachiBuf { var p = w; return p + offsetof(KatachiMesher, edges); }
+fn _katachi_mesher_values(w: *KatachiMesher): *KatachiBuf { var p = w; return p + offsetof(KatachiMesher, values); }
+fn _katachi_mesher_corners(w: *KatachiMesher): *KatachiIndex {
+    var p = w;
+    return p + offsetof(KatachiMesher, corners);
+}
+fn _katachi_mesher_of_cell(w: *KatachiMesher): *KatachiIndex {
+    var p = w;
+    return p + offsetof(KatachiMesher, of_cell);
+}
+fn _katachi_mesher_of_edge(w: *KatachiMesher): *KatachiIndex {
+    var p = w;
+    return p + offsetof(KatachiMesher, of_edge);
+}
+fn _katachi_mesher_joined(w: *KatachiMesher): *KatachiIndex {
+    var p = w;
+    return p + offsetof(KatachiMesher, joined);
+}
+
+# Cell `i`, and crossed edge `i`, from 0.
+fn _katachi_cell_at(w: *KatachiMesher, i): *KatachiCell {
+    var b: *KatachiBuf = _katachi_mesher_cells(w);
+    return b.ptr + i * sizeof(KatachiCell);
+}
+fn _katachi_crossed_at(w: *KatachiMesher, i): *KatachiCrossed {
+    var b: *KatachiBuf = _katachi_mesher_edges(w);
+    return b.ptr + i * sizeof(KatachiCrossed);
+}
+
+# One number for a place in the grid.
+fn _katachi_grid_key(x, y, z): i64 { return x | (y << 20) | (z << 40); }
+
+# The place in space along axis k that is `i` cells from where the grid begins.
+fn _katachi_grid_place(w: *KatachiMesher, k, i: f64): f64 { return w.low[k] + i * w.size; }
+
+# The distance at a place in the grid, which may be between its corners.
+fn _katachi_grid_ask(w: *KatachiMesher, x: f64, y: f64, z: f64): f64 {
+    var l: KatachiProbe;
+    _katachi_probe(_katachi_mesher_space(w), w.solid, _katachi_grid_place(w, 0, x), _katachi_grid_place(w, 1, y),
+      _katachi_grid_place(w, 2, z), _KATACHI_NO_SHEET, &l);
+    return l.d;
+}
+
+# The distance at a corner of the grid, asked once.
+fn _katachi_grid_corner(w: *KatachiMesher, x, y, z): f64 {
+    var key = _katachi_grid_key(x, y, z);
+    var t: *KatachiIndex = _katachi_mesher_corners(w);
+    var b: *KatachiBuf = _katachi_mesher_values(w);
+    var values: *f64 = _katachi_f64s(b.ptr);
+    var at = _katachi_index_get(t, key);
+    if (at >= 0) { return values[at]; }
+    var d: f64 = _katachi_grid_ask(w, f64_from(x), f64_from(y), f64_from(z));
+    if (_katachi_buf_add(b, 1, 8) == 0) {
+        w.bad = KATACHI_ERR_MEMORY;
+        return d;
+    }
+    values = _katachi_f64s(b.ptr);
+    values[b.len - 1] = d;
+    _katachi_index_put(t, key, b.len - 1);
+    return d;
+}
+
+# Looks for cells in the cube of `n` cells from (x, y, z) on, and keeps those that the surface passes through.
+fn _katachi_cells_in(w: *KatachiMesher, x, y, z, n): i64 {
+    if (w.bad != KATACHI_ERR_NONE) { return 0; }
+    var half: f64 = f64_from(n) / 2.0;
+    var d: f64 = _katachi_grid_ask(w, f64_from(x) + half, f64_from(y) + half, f64_from(z) + half);
+    if (f64_abs(d) > f64_from(n) * w.size * _KATACHI_ACROSS_CUBE * 1.000000001) { return 0; }
+    if (n > 1) {
+        n = n / 2;
+        for (var c = 0; c < 8; c = c + 1) {
+            _katachi_cells_in(w, x + n * (c & 1), y + n * ((c >> 1) & 1), z + n * (c >> 2), n);
+        }
+        return 0;
+    }
+    var inside = 0;
+    for (var c = 0; c < 8; c = c + 1) {
+        var e: f64 = _katachi_grid_corner(w, x + (c & 1), y + ((c >> 1) & 1), z + (c >> 2));
+        if (e < 0.0) { inside = inside | (1 << c); }
+    }
+    if (inside == 0 || inside == 255) { return 0; }
+    var o: KatachiCell;
+    memset(&o, 0, sizeof(KatachiCell));
+    o.x = x;
+    o.y = y;
+    o.z = z;
+    o.inside = inside;
+    return _katachi_keep_cell(w, &o);
+}
+
+# Keeps a cell.
+fn _katachi_keep_cell(w: *KatachiMesher, c: *KatachiCell): i64 {
+    var b: *KatachiBuf = _katachi_mesher_cells(w);
+    if (_katachi_buf_add(b, 1, sizeof(KatachiCell)) == 0) {
+        w.bad = KATACHI_ERR_MEMORY;
+        return 0;
+    }
+    memcpy(_katachi_cell_at(w, b.len - 1), c, sizeof(KatachiCell));
+    return _katachi_index_put(_katachi_mesher_of_cell(w), _katachi_grid_key(c.x, c.y, c.z), b.len - 1);
+}
+
+# ── crossed edges ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Edge e of the twelve of a cell goes along axis e / 4. Its first end is 1 further along the next axis when e & 1, and
+# along the one after that when e & 2. This is the corner where it begins; the other end is 1 further along its axis.
+fn _katachi_edge_from(e): i64 {
+    var a = e / 4;
+    return ((e & 1) << ((a + 1) % 3)) | (((e >> 1) & 1) << ((a + 2) % 3));
+}
+
+# One number for edge `e` of cell `c`, whichever of its four cells it is asked for.
+fn _katachi_edge_key(c: *KatachiCell, e): i64 {
+    var from = _katachi_edge_from(e);
+    return _katachi_grid_key(c.x + (from & 1), c.y + ((from >> 1) & 1), c.z + (from >> 2)) | ((e / 4) << 60);
+}
+
+# 1 when edge `e` of a cell with these corners `inside` is crossed.
+fn _katachi_edge_crossed(inside, e): i64 {
+    var from = _katachi_edge_from(e);
+    return ((inside >> from) & 1) != ((inside >> (from | (1 << (e / 4)))) & 1);
+}
+
+# Finds the place where the surface crosses the edge `o`, whose ends are `da` and `db` away from it, one of them
+# inside: by the straight line between two places, one on each side, and when one of them stays, by a line that is bent
+# towards it (the Illinois method: Dowell, Jarratt 1971). Until it is found to a millionth of a millionth of a cell.
+fn _katachi_edge_cross(w: *KatachiMesher, o: *KatachiCrossed, da: f64, db: f64): i64 {
+    var p: f64[3];
+    var a: f64 = 0.0;
+    var b: f64 = 1.0;
+    var t: f64 = 0.0;
+    var l: KatachiProbe;
+    var kept = 0;                                    # 1 when the first place stayed the last time, -1 for the second
+    p[0] = f64_from(o.x);
+    p[1] = f64_from(o.y);
+    p[2] = f64_from(o.z);
+    var from: f64 = p[o.axis];
+    if (db == 0.0) { a = 1.0; }                      # it is there: a place on the surface isn't inside
+    if (da == 0.0) { b = 0.0; }
+    for (var i = 0; i < 60 && b - a > 0.000000000001; i = i + 1) {
+        t = a + (b - a) * da / (da - db);
+        if (!(t > a && t < b)) { t = (a + b) / 2.0; }
+        p[o.axis] = from + t;
+        var d: f64 = _katachi_grid_ask(w, p[0], p[1], p[2]);
+        if (d == 0.0) {
+            a = t;
+            b = t;
+        } elif ((d < 0.0) == (da < 0.0)) {
+            a = t;
+            da = d;
+            if (kept == -1) { db = db / 2.0; }
+            kept = -1;
+        } else {
+            b = t;
+            db = d;
+            if (kept == 1) { da = da / 2.0; }
+            kept = 1;
+        }
+    }
+    t = (a + b) / 2.0;
+    p[o.axis] = from + t;
+    o.px = _katachi_grid_place(w, 0, p[0]);
+    o.py = _katachi_grid_place(w, 1, p[1]);
+    o.pz = _katachi_grid_place(w, 2, p[2]);
+    _katachi_probe(_katachi_mesher_space(w), w.solid, o.px, o.py, o.pz, -1, &l);
+    o.nx = l.x;
+    o.ny = l.y;
+    o.nz = l.z;
+    o.sheet = l.sheet;
+    o.leaf = l.leaf;
+    return 0;
+}
+
+# Notes the crossed edge `e` of cell `c`: where it is, or 0 when another cell had it, or memory is refused.
+fn _katachi_new_crossed(w: *KatachiMesher, c: *KatachiCell, e): *KatachiCrossed {
+    var t: *KatachiIndex = _katachi_mesher_of_edge(w);
+    var b: *KatachiBuf = _katachi_mesher_edges(w);
+    var from = _katachi_edge_from(e);
+    var key = _katachi_edge_key(c, e);
+    if (_katachi_index_get(t, key) >= 0) { return 0; }
+    if (_katachi_buf_add(b, 1, sizeof(KatachiCrossed)) == 0) {
+        w.bad = KATACHI_ERR_MEMORY;
+        return 0;
+    }
+    _katachi_index_put(t, key, b.len - 1);
+    var o: *KatachiCrossed = _katachi_crossed_at(w, b.len - 1);
+    o.x = c.x + (from & 1);
+    o.y = c.y + ((from >> 1) & 1);
+    o.z = c.z + (from >> 2);
+    o.axis = e / 4;
+    o.up = (c.inside >> from) & 1;
+    return o;
+}
+
+# Finds the crossed edges of cell `i` that no other cell had.
+fn _katachi_cell_edges(w: *KatachiMesher, i): i64 {
+    var c: *KatachiCell = _katachi_cell_at(w, i);
+    for (var e = 0; e < 12 && w.bad == KATACHI_ERR_NONE; e = e + 1) {
+        if (_katachi_edge_crossed(c.inside, e) == 0) { continue; }
+        var o: *KatachiCrossed = _katachi_new_crossed(w, c, e);
+        if (o == 0) { continue; }
+        var to = _katachi_edge_from(e) | (1 << (e / 4));
+        var da: f64 = _katachi_grid_corner(w, o.x, o.y, o.z);
+        var db: f64 = _katachi_grid_corner(w, c.x + (to & 1), c.y + ((to >> 1) & 1), c.z + (to >> 2));
+        _katachi_edge_cross(w, o, da, db);
+    }
+    return 0;
+}
+
+# ── pieces ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Edge j of the four around side f of a cell, one after the other: the first begins where the two other axes do.
+fn _katachi_side_edge(f, j): i64 {
+    var a = f / 2;
+    var b = (a + 1) % 3;
+    var c = (a + 2) % 3;
+    if (j == 0) { return 4 * b + 2 * (f & 1); }
+    if (j == 1) { return 4 * c + (f & 1) + 2; }
+    if (j == 2) { return 4 * b + 1 + 2 * (f & 1); }
+    return 4 * c + (f & 1);
+}
+
+# 1 when all four edges of side f are crossed.
+fn _katachi_side_twice(inside, f): i64 {
+    for (var j = 0; j < 4; j = j + 1) {
+        if (_katachi_edge_crossed(inside, _katachi_side_edge(f, j)) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Which of the two sides of its cell that meet at edge `e` side f is: 0 for that along the next axis, else 1.
+fn _katachi_edge_turn(e, f): i64 { return (e / 4 + 1) % 3 != f / 2; }
+
+# The piece that crosses edge `e` of a cell without cuts.
+fn _katachi_piece_at(c: *KatachiCell, e): i64 { return (c.pieces >> (3 * e)) & 7; }
+
+# The pieces of a cell while they are found. A line leads over a side from one crossed edge to another: from, to; and
+# over which of the two sides of these, 0 or 1: from_turn, to_turn. of_edge: for each edge its two lines. A piece is a
+# ring of lines: ring, 16 words for each, and long, how many. Each line begins there where the one before it ends. Less
+# than 0 is a cut, which two pieces share, each in its own direction.
+struct KatachiPieces {
+    from: i64[12]; to: i64[12]; from_turn: i64[12]; to_turn: i64[12]; of_edge: i64[24]; ring: i64[128]; long: i64[8];
+    lines; many; cuts;
+}
+
+# Draws the lines on the sides of cell `c`, as its edges are paired.
+fn _katachi_pieces_lines(p: *KatachiPieces, c: *KatachiCell): i64 {
+    for (var f = 0; f < 6; f = f + 1) {
+        var e: i64[4];
+        var n = 0;
+        for (var j = 0; j < 4; j = j + 1) {
+            var g = _katachi_side_edge(f, j);
+            if (_katachi_edge_crossed(c.inside, g) == 1) {
+                e[n] = g;
+                n = n + 1;
+            }
+        }
+        var shift = 0;                               # the first with the second, or with the last
+        if (n == 4 && ((c.pairs >> f) & 1) == 0) { shift = 1; }
+        for (var j = 0; j < n; j = j + 2) {
+            var i = p.lines;
+            p.from[i] = e[(j + shift) % n];
+            p.to[i] = e[(j + shift + 1) % n];
+            p.from_turn[i] = _katachi_edge_turn(p.from[i], f);
+            p.to_turn[i] = _katachi_edge_turn(p.to[i], f);
+            p.of_edge[2 * p.from[i] + p.from_turn[i]] = i;
+            p.of_edge[2 * p.to[i] + p.to_turn[i]] = i;
+            p.lines = i + 1;
+        }
+    }
+    return 0;
+}
+
+# Follows the lines around: each goes on from the edge where it ends, over the other side there.
+fn _katachi_pieces_rings(p: *KatachiPieces): i64 {
+    var used = 0;
+    for (var i = 0; i < p.lines; i = i + 1) {
+        if (((used >> i) & 1) == 1) { continue; }
+        var n = 0;
+        var at = i;
+        var e = p.to[i];
+        var turn = p.to_turn[i];
+        while (((used >> at) & 1) == 0) {
+            used = used | (1 << at);
+            p.ring[16 * p.many + n] = at;
+            n = n + 1;
+            at = p.of_edge[2 * e + 1 - turn];
+            if (p.from[at] != e) {                   # turned around, so that it begins here
+                p.to[at] = p.from[at];
+                p.to_turn[at] = p.from_turn[at];
+                p.from[at] = e;
+            }
+            e = p.to[at];
+            turn = p.to_turn[at];
+        }
+        p.long[p.many] = n;
+        p.many = p.many + 1;
+    }
+    return 0;
+}
+
+# The piece and the place in it of the line that leads over side f from the edge j of its four.
+fn _katachi_pieces_find(p: *KatachiPieces, f, j): (i64, i64) {
+    var e = _katachi_side_edge(f, j);
+    var line = p.of_edge[2 * e + _katachi_edge_turn(e, f)];
+    for (var k = 0; k < p.many; k = k + 1) {
+        for (var i = 0; i < p.long[k]; i = i + 1) { if (p.ring[16 * k + i] == line) { return (k, i); } }
+    }
+    return (-1, -1);
+}
+
+# Cuts the piece whose two lines are on side f, when it is one: half of what is between them goes with either one.
+fn _katachi_pieces_cut(p: *KatachiPieces, f): i64 {
+    var k, i = _katachi_pieces_find(p, f, 0);
+    var o, j = _katachi_pieces_find(p, f, 2);
+    if (k != o) { return 0; }
+    var n = p.long[k];
+    var between = (j - i + n) % n - 1;               # from the first to the second, and from there to the first again
+    var behind = n - 2 - between;
+    var was: i64[16];
+    for (var q = 0; q < n; q = q + 1) { was[q] = p.ring[16 * k + (i - behind / 2 + q + n) % n]; }
+    var keep = behind / 2 + 1 + (between + 1) / 2;   # these stay, and the others are the new piece
+    var one = 16 * k;
+    var two = 16 * p.many;
+    for (var q = 0; q < keep; q = q + 1) { p.ring[one + q] = was[q]; }
+    for (var q = keep; q < n; q = q + 1) { p.ring[two + q - keep] = was[q]; }
+    p.cuts = p.cuts + 1;
+    p.ring[one + keep] = -p.cuts;
+    p.ring[two + n - keep] = -p.cuts;
+    p.long[k] = keep + 1;
+    p.long[p.many] = n - keep + 1;
+    p.many = p.many + 1;
+    return 0;
+}
+
+# Finds the pieces of cell `c` from how its edges are paired and where it is cut.
+fn _katachi_pieces(p: *KatachiPieces, c: *KatachiCell): i64 {
+    memset(p, 0, sizeof(KatachiPieces));
+    _katachi_pieces_lines(p, c);
+    _katachi_pieces_rings(p);
+    for (var f = 0; f < 6; f = f + 1) { if (((c.cuts >> f) & 1) == 1) { _katachi_pieces_cut(p, f); } }
+    c.many = p.many;
+    return 0;
+}
+
+# The pieces around the edge `e` of a cell, at `out`, from the one that leads over its side `turn` to that which leads
+# over the other one: how many. There are more than one when it was cut at this edge, and then one goes on where the
+# other one ends: with the same cut, and from there in the same direction.
+fn _katachi_pieces_around(p: *KatachiPieces, e, turn, out: *i64): i64 {
+    var item = p.of_edge[2 * e + turn];
+    var step = 1;                                    # to the next line of the ring, or to the one before it
+    if (p.from[item] == e) { step = -1; }
+    var last = -1;
+    var n = 0;
+    while (n < 8) {
+        for (var k = 0; k < p.many; k = k + 1) {
+            if (k == last) { continue; }
+            for (var i = 0; i < p.long[k]; i = i + 1) {
+                if (p.ring[16 * k + i] != item) { continue; }
+                out[n] = k;
+                n = n + 1;
+                item = p.ring[16 * k + (i + step + p.long[k]) % p.long[k]];
+                if (item >= 0) { return n; }
+                last = k;
+                k = 8;
+                break;
+            }
+        }
+    }
+    return n;
+}
+
+# Decides how the edges of the sides of cell `i` are paired whose edges are all crossed: 1 for a pair around each of the
+# corners 1 and 3 of the side, else around 0 and 2. When the middle is inside, the corners outside are cut off.
+fn _katachi_cell_pairs(w: *KatachiMesher, i): i64 {
+    var c: *KatachiCell = _katachi_cell_at(w, i);
+    for (var f = 0; f < 6; f = f + 1) {
+        if (_katachi_side_twice(c.inside, f) == 0) { continue; }
+        var a = f / 2;
+        var p: f64[3];
+        p[0] = f64_from(c.x) + 0.5;
+        p[1] = f64_from(c.y) + 0.5;
+        p[2] = f64_from(c.z) + 0.5;
+        p[a] = p[a] - 0.5 + f64_from(f & 1);
+        var middle: f64 = _katachi_grid_ask(w, p[0], p[1], p[2]);
+        var first = (c.inside >> ((f & 1) << a)) & 1;
+        if ((middle < 0.0) == first) { c.pairs = c.pairs | (1 << f); }
+    }
+    return _katachi_cell_first_pieces(c);
+}
+
+# Finds the pieces of cell `c` from how its edges are paired, before anything is cut.
+fn _katachi_cell_first_pieces(c: *KatachiCell): i64 {
+    var q: KatachiPieces;
+    _katachi_pieces(&q, c);
+    for (var e = 0; e < 12; e = e + 1) {
+        var k: i64[8];
+        if (_katachi_edge_crossed(c.inside, e) == 0) { continue; }
+        _katachi_pieces_around(&q, e, 0, &k);
+        c.pieces = c.pieces | (k[0] << (3 * e));
+    }
+    return 0;
+}
+
+# The cell beside `c` along axis a, one further, or one back.
+fn _katachi_cell_beside(w: *KatachiMesher, c: *KatachiCell, a, step): i64 {
+    var x = c.x;
+    var y = c.y;
+    var z = c.z;
+    if (a == 0) { x = x + step; }
+    if (a == 1) { y = y + step; }
+    if (a == 2) { z = z + step; }
+    return _katachi_index_get(_katachi_mesher_of_cell(w), _katachi_grid_key(x, y, z));
+}
+
+# 1 when both lines on side f of cell `c` are in one piece.
+fn _katachi_side_same(c: *KatachiCell, f): i64 {
+    return _katachi_piece_at(c, _katachi_side_edge(f, 0)) == _katachi_piece_at(c, _katachi_side_edge(f, 2));
+}
+
+# Where the same two pieces meet twice at the side of cell `i` along an axis, cuts that of this cell.
+fn _katachi_cell_twice(w: *KatachiMesher, i): i64 {
+    var c: *KatachiCell = _katachi_cell_at(w, i);
+    for (var a = 0; a < 3; a = a + 1) {
+        var f = 2 * a + 1;
+        if (_katachi_side_twice(c.inside, f) == 0) { continue; }
+        var o: *KatachiCell = _katachi_cell_at(w, _katachi_cell_beside(w, c, a, 1));
+        if (_katachi_side_same(c, f) == 1 && _katachi_side_same(o, f - 1) == 1) { c.cuts = c.cuts | (1 << f); }
+    }
+    return 0;
+}
+
+# ── faces ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The vertices around the crossed edge `o`, one after the other as seen from outside, at `v`: how many. There is one for
+# each of the four cells, and more where the piece was cut at this edge. From one cell to the next the way leads over
+# the side that both share.
+fn _katachi_edge_vertices(w: *KatachiMesher, o: *KatachiCrossed, v: *i64): i64 {
+    var a = o.axis;
+    var n = 0;
+    for (var j = 0; j < 4; j = j + 1) {
+        var k = j;
+        if (o.up == 0) { k = 3 - j; }
+        var back = k == 1 || k == 2;                 # one back along the next axis
+        var down = k >= 2;                           # and along the one after it
+        var at: i64[3];
+        at[0] = o.x;
+        at[1] = o.y;
+        at[2] = o.z;
+        at[(a + 1) % 3] = at[(a + 1) % 3] - back;
+        at[(a + 2) % 3] = at[(a + 2) % 3] - down;
+        var i = _katachi_index_get(_katachi_mesher_of_cell(w), _katachi_grid_key(at[0], at[1], at[2]));
+        var c: *KatachiCell = _katachi_cell_at(w, i);
+        var e = 4 * a + back + 2 * down;
+        var turn = (k + 1) % 2;                      # over which side it comes in; it goes out over the other one
+        if (o.up == 0) { turn = 1 - turn; }
+        if (c.cuts == 0) {
+            v[n] = c.first + _katachi_piece_at(c, e);
+            n = n + 1;
+            continue;
+        }
+        var q: KatachiPieces;
+        var around: i64[8];
+        _katachi_pieces(&q, c);
+        var more = _katachi_pieces_around(&q, e, turn, &around);
+        for (var i = 0; i < more; i = i + 1) { v[n + i] = c.first + around[i]; }
+        n = n + more;
+    }
+    return n;
+}
+
+# Puts a vertex for each piece of cell `i` into the draft: in the middle of the places where the piece crosses the
+# edges.
+fn _katachi_cell_vertices(w: *KatachiMesher, i, d: *KatachiDraft): i64 {
+    var c: *KatachiCell = _katachi_cell_at(w, i);
+    var had: *KatachiBuf = _katachi_draft_vertices(d);
+    var q: KatachiPieces;
+    var sums: f64[24];                               # for each piece, and how many places it has
+    var many: i64[8];
+    memset(&sums, 0, 192);
+    memset(&many, 0, 64);
+    c.first = had.len;
+    if (c.cuts != 0) { _katachi_pieces(&q, c); }
+    for (var e = 0; e < 12; e = e + 1) {
+        if (_katachi_edge_crossed(c.inside, e) == 0) { continue; }
+        var o: *KatachiCrossed = _katachi_cell_crossed(w, c, e);
+        var around: i64[8];
+        var n = 1;
+        if (c.cuts == 0) { around[0] = _katachi_piece_at(c, e); }
+        else { n = _katachi_pieces_around(&q, e, 0, &around); }
+        for (var j = 0; j < n; j = j + 1) {
+            var k = around[j];
+            sums[3 * k] = sums[3 * k] + o.px;
+            sums[3 * k + 1] = sums[3 * k + 1] + o.py;
+            sums[3 * k + 2] = sums[3 * k + 2] + o.pz;
+            many[k] = many[k] + 1;
+        }
+    }
+    for (var k = 0; k < c.many; k = k + 1) {
+        var n: f64 = f64_from(many[k]);
+        _katachi_draft_vertex(d, sums[3 * k] / n, sums[3 * k + 1] / n, sums[3 * k + 2] / n, 0);
+    }
+    return 0;
+}
+
+# The crossed edge `e` of cell `c`.
+fn _katachi_cell_crossed(w: *KatachiMesher, c: *KatachiCell, e): *KatachiCrossed {
+    return _katachi_crossed_at(w, _katachi_index_get(_katachi_mesher_of_edge(w), _katachi_edge_key(c, e)));
+}
+
+# How well the triangle p, q, r looks the way `n` does: the cosine between them, or -1 for one without an area.
+fn _katachi_triangle_well(p: *f64, q: *f64, r: *f64, n: *f64): f64 {
+    var u: f64[3];
+    var v: f64[3];
+    var x: f64[3];
+    hvec3d_sub(&u, q, p);
+    hvec3d_sub(&v, r, p);
+    hvec3d_cross(&x, &u, &v);
+    var long: f64 = hvec3d_length(&x);
+    var side: f64 = f64_max(hvec3d_length(&u), hvec3d_length(&v));
+    if (!(long > side * side * _KATACHI_SLIVER)) { return -1.0; }
+    return _katachi_dot(&x, n) / long;
+}
+
+# The same for the worst of the triangles from the place `p` to the sides of the ring of `n` vertices at `v`.
+fn _katachi_middle_well(d: *KatachiDraft, p: *f64, v: *i64, n, looks: *f64): f64 {
+    var worst: f64 = 1.0;
+    for (var j = 0; j < n; j = j + 1) {
+        var a: *f64 = _katachi_draft_vertex_at(d, v[j]);
+        worst = f64_min(worst, _katachi_triangle_well(p, a, _katachi_draft_vertex_at(d, v[(j + 1) % n]), looks));
+    }
+    return worst;
+}
+
+# One number for two vertices.
+fn _katachi_two_key(a, b): i64 {
+    if (a > b) { return b | (a << 30); }
+    return a | (b << 30);
+}
+
+# Notes the sides of all faces: which vertices are joined already.
+fn _katachi_joined_sides(w: *KatachiMesher): i64 {
+    var edges: *KatachiBuf = _katachi_mesher_edges(w);
+    var t: *KatachiIndex = _katachi_mesher_joined(w);
+    for (var i = 0; i < edges.len; i = i + 1) {
+        var v: i64[32];
+        var n = _katachi_edge_vertices(w, _katachi_crossed_at(w, i), &v);
+        for (var j = 0; j < n; j = j + 1) { _katachi_index_put(t, _katachi_two_key(v[j], v[(j + 1) % n]), 1); }
+    }
+    return 0;
+}
+
+# The corner of the ring of `n` vertices at `v` from which it is best cut into triangles, a fan: where the one that
+# looks least the way `looks` does still does so the most. How well that is goes to `well`. A line may only be drawn
+# between two vertices that nothing else joins, or four faces would meet there. -1 when there is no such corner.
+fn _katachi_ring_fan(w: *KatachiMesher, d: *KatachiDraft, v: *i64, n, looks: *f64, well: *f64): i64 {
+    var t: *KatachiIndex = _katachi_mesher_joined(w);
+    var best = -1;
+    well[0] = -2.0;
+    for (var i = 0; i < n; i = i + 1) {
+        var worst: f64 = 1.0;
+        for (var j = 1; j < n - 1 && worst > -2.0; j = j + 1) {
+            var a: *f64 = _katachi_draft_vertex_at(d, v[(i + j) % n]);
+            var b: *f64 = _katachi_draft_vertex_at(d, v[(i + j + 1) % n]);
+            worst = f64_min(worst, _katachi_triangle_well(_katachi_draft_vertex_at(d, v[i]), a, b, looks));
+            if (j == 1) { continue; }
+            if (_katachi_index_get(t, _katachi_two_key(v[i], v[(i + j) % n])) >= 0) { worst = -2.0; }
+        }
+        if (worst > well[0] + _KATACHI_CLOSE) {
+            well[0] = worst;
+            best = i;
+        }
+    }
+    return best;
+}
+
+# Puts a triangle into the draft.
+fn _katachi_put_triangle(d: *KatachiDraft, material, a, b, c): i64 {
+    _katachi_draft_face(d, material);
+    _katachi_draft_corner(d, a, 0, 0.0, 0.0);
+    _katachi_draft_corner(d, b, 0, 0.0, 0.0);
+    return _katachi_draft_corner(d, c, 0, 0.0, 0.0);
+}
+
+# Puts the face of the crossed edge `i` into the draft, in triangles: a fan from one of its corners. When that would
+# turn one of them away from the surface, a vertex in the middle can be better: where the surface crosses the edge, or
+# halfway between the corners.
+fn _katachi_edge_face(w: *KatachiMesher, i, d: *KatachiDraft): i64 {
+    var o: *KatachiCrossed = _katachi_crossed_at(w, i);
+    var v: i64[32];
+    var looks: f64[3];
+    var well: f64[1];
+    var s: *KatachiSpace = _katachi_mesher_space(w);
+    var leaf: *KatachiNode = _katachi_solid_node(s.solid, o.leaf);
+    var n = _katachi_edge_vertices(w, o, &v);
+    hvec3d_set(&looks, o.nx, o.ny, o.nz);
+    var from = _katachi_ring_fan(w, d, &v, n, &looks, &well);
+    if (well[0] <= 0.0) {
+        var p: f64[6];
+        hvec3d_set(&p, o.px, o.py, o.pz);
+        hvec3d_set(&p + 24, 0.0, 0.0, 0.0);
+        for (var j = 0; j < n; j = j + 1) { hvec3d_add(&p + 24, &p + 24, _katachi_draft_vertex_at(d, v[j])); }
+        hvec3d_div(&p + 24, &p + 24, f64_from(n));
+        var a: f64 = _katachi_middle_well(d, &p, &v, n, &looks);
+        var b: f64 = _katachi_middle_well(d, &p + 24, &v, n, &looks);
+        if (b > a) {
+            memcpy(&p, &p + 24, 24);
+            a = b;
+        }
+        if (a > well[0]) {
+            var middle = _katachi_draft_vertex(d, p[0], p[1], p[2], 0);
+            for (var j = 0; j < n; j = j + 1) { _katachi_put_triangle(d, leaf.material, middle, v[j], v[(j + 1) % n]); }
+            return 0;
+        }
+    }
+    for (var j = 1; j < n - 1; j = j + 1) {
+        _katachi_put_triangle(d, leaf.material, v[from], v[(from + j) % n], v[(from + j + 1) % n]);
+        if (j > 1) { _katachi_index_put(_katachi_mesher_joined(w), _katachi_two_key(v[from], v[(from + j) % n]), 1); }
+    }
+    return 0;
+}
+
+# ── the mesh ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Lays the grid around the solid: 1, or 0 with an error noted when the cells are too large or too small. It goes a cell
+# farther than the solid on each side, and lies evenly around it.
+fn _katachi_mesher_grid(w: *KatachiMesher, s: *KatachiSolid, i, size: f64): i64 {
+    var b: *f64 = _katachi_solid_frame(s, i) + 13;
+    var most = 0;
+    w.solid = i;
+    w.size = size;
+    for (var k = 0; k < 3; k = k + 1) {
+        var many: f64 = (b[k + 3] - b[k]) / size;
+        if (!(many <= f64_from(KATACHI_MAX_CELLS))) {
+            w.bad = KATACHI_ERR_COUNT;
+            return 0;
+        }
+        var n = f64_to(many) + 3;
+        if (many == f64_from(f64_to(many))) { n = n - 1; }
+        w.low[k] = (b[k] + b[k + 3]) / 2.0 - f64_from(n) / 2.0 * size;
+        if (n > most) { most = n; }
+    }
+    w.top = 1;
+    while (w.top < most) { w.top = 2 * w.top; }
+    return 1;
+}
+
+# Gets ready to mesh solid `i` of `s` in cells of this size. `w` is zeroed, and to be ended either way.
+fn _katachi_mesher_begin(w: *KatachiMesher, s: *KatachiSolid, i, size: f64): i64 {
+    _katachi_solid_ready(s);
+    _katachi_space(_katachi_mesher_space(w), s);
+    _katachi_index(_katachi_mesher_corners(w));
+    _katachi_index(_katachi_mesher_of_cell(w));
+    _katachi_index(_katachi_mesher_of_edge(w));
+    _katachi_index(_katachi_mesher_joined(w));
+    return _katachi_mesher_grid(w, s, i, size);
+}
+
+# Frees what the mesher holds.
+fn _katachi_mesher_end(w: *KatachiMesher): i64 {
+    _katachi_index_drop(_katachi_mesher_corners(w));
+    _katachi_index_drop(_katachi_mesher_of_cell(w));
+    _katachi_index_drop(_katachi_mesher_of_edge(w));
+    _katachi_index_drop(_katachi_mesher_joined(w));
+    _katachi_space_drop(_katachi_mesher_space(w));
+    katachi_buf_drop(_katachi_mesher_cells(w));
+    katachi_buf_drop(_katachi_mesher_edges(w));
+    return katachi_buf_drop(_katachi_mesher_values(w));
+}
+
+# Finds the cells of the solid, its crossed edges and its pieces, and puts vertices and faces into the draft.
+fn _katachi_mesher_run(w: *KatachiMesher, d: *KatachiDraft): i64 {
+    var cells: *KatachiBuf = _katachi_mesher_cells(w);
+    _katachi_cells_in(w, 0, 0, 0, w.top);
+    for (var i = 0; i < cells.len && w.bad == KATACHI_ERR_NONE; i = i + 1) { _katachi_cell_edges(w, i); }
+    var a: *KatachiIndex = _katachi_mesher_corners(w);
+    var b: *KatachiIndex = _katachi_mesher_of_cell(w);
+    var c: *KatachiIndex = _katachi_mesher_of_edge(w);
+    var s: *KatachiSpace = _katachi_mesher_space(w);
+    if (a.bad + b.bad + c.bad + s.bad > 0) { w.bad = KATACHI_ERR_MEMORY; }
+    if (w.bad == KATACHI_ERR_NONE && cells.len == 0) { w.bad = KATACHI_ERR_SOLID; }
+    if (w.bad != KATACHI_ERR_NONE) { return 0; }
+    for (var i = 0; i < cells.len; i = i + 1) { _katachi_cell_pairs(w, i); }
+    return _katachi_mesher_faces(w, d);
+}
+
+# Puts vertices and faces into the draft, when all cells have their pieces.
+fn _katachi_mesher_faces(w: *KatachiMesher, d: *KatachiDraft): i64 {
+    var cells: *KatachiBuf = _katachi_mesher_cells(w);
+    var edges: *KatachiBuf = _katachi_mesher_edges(w);
+    for (var i = 0; i < cells.len; i = i + 1) { _katachi_cell_twice(w, i); }
+    for (var i = 0; i < cells.len; i = i + 1) { _katachi_cell_vertices(w, i, d); }
+    _katachi_joined_sides(w);
+    for (var i = 0; i < edges.len; i = i + 1) { _katachi_edge_face(w, i, d); }
+    var j: *KatachiIndex = _katachi_mesher_joined(w);
+    if (j.bad == 1) { w.bad = KATACHI_ERR_MEMORY; }
+    if (d.bad != KATACHI_ERR_NONE) { w.bad = d.bad; }
+    return 0;
+}
+
+# Makes solid `i` of `s` a new part, where it stands: its number, or 0. `cell` is how large the cells are in metres.
+# What is at least twice as thick holds together; what is thinner can break up or be missed. KATACHI_ERR_COUNT when
+# there would be more than KATACHI_MAX_CELLS along one side, and KATACHI_ERR_SOLID when there is no such solid, or
+# nothing is left of it.
+fn katachi_solid_mesh(m: *KatachiMesh, name: cstring, s: *KatachiSolid, i, cell: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (_katachi_length(m, cell) == 0) { return 0; }
+    if (_katachi_solid_known(s, i) == 0) {
+        _katachi_fail(m, s.error, 0, -1);
+        return 0;
+    }
+    var part = katachi_part(m, name);
+    if (part == 0) { return 0; }
+    var w: KatachiMesher;
+    var d: KatachiDraft;
+    memset(&w, 0, sizeof(KatachiMesher));
+    memset(&d, 0, sizeof(KatachiDraft));
+    _katachi_mesher_begin(&w, s, i, cell);
+    if (w.bad == KATACHI_ERR_NONE) { _katachi_mesher_run(&w, &d); }
+    if (w.bad == KATACHI_ERR_NONE) { _katachi_draft_put(m, part, &d); } else { _katachi_fail(m, w.bad, 0, -1); }
+    _katachi_mesher_end(&w);
+    _katachi_draft_drop(&d);
+    return _katachi_shape(m, part);
+}
