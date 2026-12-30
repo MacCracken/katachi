@@ -295,6 +295,36 @@ fn bracket(name: cstring, what, cell: f64, rounds) {
     return 0;
 }
 
+# Times looking at a ball: 0 to 2 pick a face, an edge or a vertex, 100 times a round, 3 gets ready for it.
+fn look_at(name: cstring, what, segments, rings, rounds) {
+    var m: KatachiMesh;
+    var p: KatachiPicker;
+    var s: KatachiSight;
+    var hit: KatachiHit;
+    var eye: f64[3];
+    var way: f64[3];
+    katachi_init(&m);
+    ball(&m, segments, rings);
+    katachi_picker(&m, &p);
+    hvec3d_set(&eye, 0.0, 0.0, 4.0);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        if (what == 3) { katachi_picker_drop(&p); }
+        bench_start(b);
+        if (what == 3) { katachi_picker(&m, &p); }
+        for (var k = 0; k < 100 && what < 3; k = k + 1) {
+            hvec3d_set(&way, f64_from(k % 10) * 0.05 - 0.22, f64_from(k / 10) * 0.05 - 0.22, -1.0);
+            katachi_sight(&s, &eye, &way, 0.0, 0.005);
+            katachi_pick(&p, &s, what, &hit);
+        }
+        bench_stop(b);
+    }
+    bench_report(b);
+    katachi_picker_drop(&p);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -337,6 +367,10 @@ fn main(): i64 {
     pack("pieces_1k_pack", 32, 32, 1);
     reduce("ball_1k_reduce", 32, 32, 5);
     reduce("ball_16k_reduce", 128, 128, 1);
+    look_at("ball_10k_100_faces", 0, 100, 100, 20);
+    look_at("ball_10k_100_edges", 1, 100, 100, 5);
+    look_at("ball_10k_100_vertices", 2, 100, 100, 5);
+    look_at("ball_10k_picker", 3, 100, 100, 5);
     bracket("bracket_100k_asked", 0, 0.0, 3);
     bracket("bracket_4k_mesh", 1, 0.004, 5);
     bracket("bracket_62k_mesh", 1, 0.001, 1);

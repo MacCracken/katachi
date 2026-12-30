@@ -49,6 +49,7 @@ modules = [
     "src/tree.cyr",
     "src/bake.cyr",
     "src/walls.cyr",
+    "src/pick.cyr",
     "src/params.cyr",
     "src/run.cyr",
 ]
@@ -91,6 +92,7 @@ modules = [
     "src/tree.cyr",
     "src/bake.cyr",
     "src/walls.cyr",
+    "src/pick.cyr",
     "src/params.cyr",
     "src/run.cyr",
     "src/field.cyr",

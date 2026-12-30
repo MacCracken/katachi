@@ -38,6 +38,8 @@ The methods that katachi's code will follow. A function names its source in its 
 | A corner put among triangles | Bowyer (1981), *Computing Dirichlet tessellations*, and Watson (1981), *Computing the n-dimensional Delaunay tessellation*, The Computer Journal 24(2) | M6 |
 | Where a surface crosses a line | Dowell, Jarratt (1971), *A modified regula falsi method for computing the root of an equation*, BIT 11 | M6 |
 
+Picking an edge needs no source: a straight edge is seen straight, so the nearest place is that of a line in the picture.
+
 An inset needs none to decide whether it is right: when every rim has the way around of its face, and every smaller face is an outline that goes that way around, they cover the old face exactly once.
 
 A sweep needs no source: its way is made of straight lines, and each point of the outline goes straight on until the plane that halves the bend. That

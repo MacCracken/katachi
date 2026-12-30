@@ -47,3 +47,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0024](0024-a-solid-knows-which-surface-decides.md) | A solid is made of distances, and knows which surface decides | — |
 | [0025](0025-a-solid-becomes-a-closed-mesh.md) | A solid becomes a closed mesh, whatever it is | — |
 | [0026](0026-edges-are-where-two-sheets-meet.md) | An edge is where two sheets meet, and is computed | — |
+| [0027](0027-an-edge-is-picked-as-it-is-seen.md) | An edge is picked as it is seen: near the line, and not hidden | — |

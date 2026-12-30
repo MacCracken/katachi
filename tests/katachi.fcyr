@@ -815,6 +815,54 @@ fn carries(m: *KatachiMesh, out: *KatachiBuf, a): i64 {
     return sr_load_gltf_meshes(out.ptr, out.len, a, &gm) == 0;
 }
 
+var looks = 0;
+
+# Looks at the model from three random places, for its faces, edges and vertices. What the tree of boxes finds has to be
+# what looking at every triangle finds: 1, or 0.
+fn picked(m: *KatachiMesh): i64 {
+    var p: KatachiPicker;
+    var s: KatachiSight;
+    var hit: KatachiHit;
+    var best: KatachiHit;
+    var eye: f64[3];
+    var way: f64[3];
+    if (katachi_picker(m, &p) != KATACHI_ERR_NONE) { return 0; }
+    var tree: *KatachiTree = _katachi_picker_tree(&p);
+    var right = 1;
+    for (var i = 0; i < 3 && right == 1; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            eye[k] = size() - size();
+            way[k] = -eye[k] + (size() - size()) / 4.0;
+        }
+        if (katachi_sight(&s, &eye, &way, size() / 10.0, size() / 30.0) == 0) { continue; }
+        looks = looks + 1;
+        for (var what = KATACHI_FACE; what <= KATACHI_VERTEX; what = what + 1) {
+            var got = katachi_pick(&p, &s, what, &hit);
+            memset(&best, 0, sizeof(KatachiHit));
+            best.face = -1;
+            best.off = 2.0;
+            for (var t = 0; t < tree.triangles; t = t + 1) {
+                if (what != KATACHI_FACE) {
+                    _katachi_try(&p, &s, what, t, &best);
+                    continue;
+                }
+                var here: f64 = _katachi_meets(tree.place + 9 * t, &eye, _katachi_gaze(&s));
+                if (here < 0.0 || (best.face >= 0 && here >= best.far)) { continue; }
+                if (_katachi_sine(tree.place + 9 * t, _katachi_gaze(&s)) < tree.flat) { continue; }
+                best.face = tree.face[t];
+                best.far = here;
+            }
+            if (got != (best.face >= 0)) { right = 0; }
+            if (got == 1 && right == 1) {
+                right = f64_eq(hit.far, best.far) && katachi_face_corners(m, hit.part, hit.face) > hit.corner;
+                if (what != KATACHI_FACE) { right = right && f64_eq(hit.off, best.off) && hit.off <= 1.0; }
+            }
+        }
+    }
+    katachi_picker_drop(&p);
+    return right;
+}
+
 # Runs the rounds: 0, or 1 at the first broken promise.
 fn main() {
     alloc_init();
@@ -849,6 +897,10 @@ fn main() {
         }
         if (m.error == KATACHI_ERR_NONE && readable(&m) == 0) {
             println("fuzz: a model whose edges don't fit together");
+            return 1;
+        }
+        if (picked(&m) == 0) {
+            println("fuzz: a line of sight that meets something else");
             return 1;
         }
         if (below(3) == 0 && m.error == KATACHI_ERR_NONE) {
@@ -935,6 +987,8 @@ fn main() {
     print(" reduced, ", 10);
     fmt_int(lit);
     print(" lit, ", 6);
+    fmt_int(looks);
+    print(" looks at them, ", 16);
     fmt_int(watched);
     print(" compared under stricter rules, ", 31);
     fmt_int(unedited);

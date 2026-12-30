@@ -99,6 +99,7 @@ katachi makes shapes, and is meant to be the library under a frontend for modeli
 - [Plan](docs/development/plan.md): scope, design and measurements
 - [Decisions](docs/adr/README.md) and [notes on the code](docs/architecture/README.md)
 - [Writing a model](docs/guides/writing-a-model.md) and [looking at a model](docs/guides/looking-at-a-model.md)
+- [Writing a program around katachi](docs/guides/writing-a-frontend.md): a window that shows models and changes them
 - [Getting started](docs/guides/getting-started.md) for work on katachi itself
 
 ## Build

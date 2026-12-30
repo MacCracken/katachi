@@ -89,7 +89,7 @@ The window itself is the first step of the frontend, in a repository of its own.
 
 *Done when* the frontend's first window turns a model, changes it with a slider and marks the face under the mouse.
 
-- [ ] **7.1 Picking**: which face, edge or vertex a line of sight meets first.
+- [x] **7.1 Picking** (2026-12-30): which face, edge or vertex a line of sight meets first ([ADR 0027](../adr/0027-an-edge-is-picked-as-it-is-seen.md)).
 - [ ] **7.2 Edits as a list** that can be saved, run again, and taken back with muharrir. Before it, a decision: is a model from the window a program, a
       list of edits, or both ([ADR 0001](../adr/0001-models-are-programs.md))?
 - [ ] **7.3 Small changes stay fast**: a slider on a model of 10,000 faces answers within a frame or two. Measured first.

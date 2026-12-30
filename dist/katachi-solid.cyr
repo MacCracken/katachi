@@ -3384,6 +3384,76 @@ fn katachi_choose_bent(m: *KatachiMesh, part, degrees: f64, c: *KatachiChoice): 
     return m.error;
 }
 
+# Begins a choice of faces (`edges` 0) or edges (1) of `part` with nothing in it: for those that somebody picks one by
+# one. An error code.
+fn katachi_choose_none(m: *KatachiMesh, part, edges, c: *KatachiChoice): i64 {
+    _katachi_choice_new(m, part, edges == 1, c);
+    return m.error;
+}
+
+# The first name of the edge that starts at corner `corner` of the face, which is there: a face and a corner.
+fn _katachi_edge_name(m: *KatachiMesh, part, face, corner): (i64, i64) {
+    var f: *KatachiFace = _katachi_face_of(m, part, face);
+    var a = _katachi_corner_vertex(m, f.first + corner);
+    var b = _katachi_corner_vertex(m, _katachi_next(f, f.first + corner));
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var k = p.first_face;
+    var g: *KatachiFace = _katachi_face_at(m, k);
+    for (var i = g.first; i < f.first; i = i + 1) {
+        if (i == g.first + g.count) {
+            k = k + 1;
+            g = _katachi_face_at(m, k);
+        }
+        var x = _katachi_corner_vertex(m, i);
+        if (x != a && x != b) { continue; }
+        var y = _katachi_corner_vertex(m, _katachi_next(g, i));
+        if ((x == a && y == b) || (x == b && y == a)) { return (k - p.first_face, i - g.first); }
+    }
+    return (face, corner);
+}
+
+# Where a face, or the edge that starts at that corner of it, is in the choice or would have to be, and its word there:
+# or -1 and an error noted when the part has none.
+fn _katachi_choice_place(m: *KatachiMesh, c: *KatachiChoice, face, corner): (i64, i64) {
+    if (_katachi_choice_ok(m, c, -1) == 0) { return (-1, 0); }
+    if (c.edges == 0) { corner = 0; }
+    if (corner < 0 || corner >= katachi_face_corners(m, c.part, face)) {
+        _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
+        return (-1, 0);
+    }
+    if (c.edges == 1) { face, corner = _katachi_edge_name(m, c.part, face, corner); }
+    var b: *KatachiBuf = _katachi_chosen(c);
+    var word = (face << 32) + corner;
+    var i = 0;
+    while (i < b.len && load64(b.ptr + 8 * i) < word) { i = i + 1; }
+    return (i, word);
+}
+
+# Adds face `face` to the choice, or the edge that starts at its corner `corner`, by whichever of its two names. One
+# that is in it already stays in it once. An error code.
+fn katachi_choice_add(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
+    var i, word = _katachi_choice_place(m, c, face, corner);
+    if (i < 0) { return m.error; }
+    var b: *KatachiBuf = _katachi_chosen(c);
+    if (i < b.len) { if (load64(b.ptr + 8 * i) == word) { return KATACHI_ERR_NONE; } }
+    if (_katachi_buf_room(b, b.len + 1, 8) == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    _katachi_gap_at(b, i, 1, 8);
+    store64(b.ptr + 8 * i, word);
+    return KATACHI_ERR_NONE;
+}
+
+# Takes that face or edge out of the choice again. One that isn't in it is no error. An error code.
+fn katachi_choice_take(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
+    var i, word = _katachi_choice_place(m, c, face, corner);
+    if (i < 0) { return m.error; }
+    var b: *KatachiBuf = _katachi_chosen(c);
+    if (i == b.len) { return KATACHI_ERR_NONE; }
+    if (load64(b.ptr + 8 * i) != word) { return KATACHI_ERR_NONE; }
+    memmove(b.ptr + 8 * i, b.ptr + 8 * i + 8, 8 * (b.len - i - 1));
+    b.len = b.len - 1;
+    return KATACHI_ERR_NONE;
+}
+
 # 1 when no face before `face` has the edge that starts at its corner `corner`.
 fn _katachi_first_name(m: *KatachiMesh, l: *KatachiLinks, part, face, corner): i64 {
     var many = katachi_edge_faces(l, face, corner);
@@ -12252,9 +12322,9 @@ const _KATACHI_LEAF = 4;                             # so many triangles aren't 
 # place: 9 f64 for each triangle, its three corners. face: which face of the mesh it is a piece of. order: the
 # triangles, box by box. For each box, in the order in which they are entered: bounds, 6 f64, the lowest and the
 # highest corner; from and to, its triangles in `order`; and skip, the number of the next box when this one is of no
-# interest.
+# interest. flat: a triangle that a ray meets at an angle with a smaller sine isn't met: 0 for those it runs along.
 struct KatachiTree {
-    pool: KatachiPool; triangles; boxes;
+    pool: KatachiPool; triangles; boxes; flat: f64;
     place: *f64; face: *i64; order: *i64; bounds: *f64; from: *i64; to: *i64; skip: *i64;
 }
 
@@ -12403,6 +12473,22 @@ fn _katachi_meets(p: *f64, o: *f64, d: *f64): f64 {
     return (bx * qx + by * qy + bz * qz) / det;
 }
 
+# The sine of the angle between the triangle at `p` and the direction `d`, of length 1: 0 for a triangle without area.
+fn _katachi_sine(p: *f64, d: *f64): f64 {
+    var ax: f64 = p[3] - p[0];
+    var ay: f64 = p[4] - p[1];
+    var az: f64 = p[5] - p[2];
+    var bx: f64 = p[6] - p[0];
+    var by: f64 = p[7] - p[1];
+    var bz: f64 = p[8] - p[2];
+    var nx: f64 = ay * bz - az * by;
+    var ny: f64 = az * bx - ax * bz;
+    var nz: f64 = ax * by - ay * bx;
+    var long: f64 = f64_sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(long > 0.0)) { return 0.0; }
+    return f64_abs(nx * d[0] + ny * d[1] + nz * d[2]) / long;
+}
+
 # The first triangle that the ray from `o` along `d`, of length 1, meets less than `far` away: its number, or -1. How
 # far away it is goes to `at`, unless that is 0: then any triangle will do, and that is quicker.
 fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i64 {
@@ -12437,6 +12523,7 @@ fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i6
             for (var i = t.from[box]; i < t.to[box]; i = i + 1) {
                 var here: f64 = _katachi_meets(t.place + 9 * t.order[i], o, d);
                 if (here < 0.0 || here >= far) { continue; }
+                if (t.flat > 0.0) { if (_katachi_sine(t.place + 9 * t.order[i], d) < t.flat) { continue; } }
                 found = t.order[i];
                 if (at == 0) { return found; }
                 far = here;
@@ -13066,6 +13153,342 @@ fn _katachi_check_walls(m: *KatachiMesh, r: *KatachiReport, cut: *i64, part): i6
     }
     _katachi_pool_drop(_katachi_tree_pool(&t));
     return ok;
+}
+
+# --- pick.cyr ---
+
+# pick.cyr — what a line of sight meets first: the face, the edge or the vertex under the mouse.
+#
+#     var p: KatachiPicker;
+#     katachi_picker(m, &p);                                       # once for each state of the mesh
+#     var s: KatachiSight;
+#     katachi_sight(&s, &eye, &way, 0.0, 0.004);                   # 4 mm to all sides for each metre from the eye
+#     var hit: KatachiHit;
+#     if (katachi_pick(&p, &s, KATACHI_FACE, &hit) == 1) { ... }   # hit.part and hit.face
+#     katachi_picker_drop(&p);
+#
+# A face is hit where the line goes through it. Nobody can hit an edge or a vertex with a line, so those count that lie
+# near enough: within a circle around the line, whose size on the screen stays the same. The nearest one to the middle
+# of that circle is taken, as it looks from there, if nothing hides it.
+#
+# A picker has all it needs of the mesh, which may change or go meanwhile. What it answers is about the mesh as it was.
+
+# What can be picked.
+enum KatachiPickable {
+    KATACHI_FACE = 0;
+    KATACHI_EDGE = 1;
+    KATACHI_VERTEX = 2;
+}
+
+# A line of sight. eye: where it begins, and way: where it goes, with the length 1, 3 f64 each. across and up: two
+# directions square to it and to each other. wide: how far an edge or a vertex may lie beside it where it begins, and
+# spread: how much farther with each metre, both in metres.
+#
+# An eye in one point has a `wide` of 0. A view in which all lines of sight are parallel has a `spread` of 0.
+struct KatachiSight { eye: f64[3]; way: f64[3]; across: f64[3]; up: f64[3]; wide: f64; spread: f64; }
+
+# What a line of sight meets. what: a KatachiPickable. part, and face in it: the first one that has the edge or the
+# vertex, where that is asked for. corner: the corner of the face where the edge starts, or that has the vertex; -1 for
+# a face. vertex: the number of the vertex in its part, or -1. at: the place on the face or the edge, 3 f64. far: how
+# far from the eye that is along the line. off: how far beside the line, from 0 in the middle of the circle to 1 at its
+# rim. behind: 1 when it is a face and seen from its back.
+struct KatachiHit { what; part; face; corner; vertex; behind; at: f64[3]; far: f64; off: f64; }
+
+# tree: the triangles. corner: for each of a triangle's three, the number of the corner in its face, and vertex: that of
+# the vertex in its part. part, face, count: for each face of the mesh, its part, its number there, and how many corners
+# it has. size: of the whole model, from the one end to the other.
+struct KatachiPicker {
+    pool: KatachiPool; tree: KatachiTree; corner: *i64; vertex: *i64; part: *i64; face: *i64; count: *i64; size: f64;
+}
+
+fn _katachi_picker_pool(p: *KatachiPicker): *KatachiPool { var a = p; return a + offsetof(KatachiPicker, pool); }
+fn _katachi_picker_tree(p: *KatachiPicker): *KatachiTree { var a = p; return a + offsetof(KatachiPicker, tree); }
+
+fn _katachi_sight_eye(s: *KatachiSight): *f64 { var p = s; return p + offsetof(KatachiSight, eye); }
+fn _katachi_gaze(s: *KatachiSight): *f64 { var p = s; return p + offsetof(KatachiSight, way); }
+fn _katachi_beside_x(s: *KatachiSight): *f64 { var p = s; return p + offsetof(KatachiSight, across); }
+fn _katachi_beside_y(s: *KatachiSight): *f64 { var p = s; return p + offsetof(KatachiSight, up); }
+fn _katachi_hit_place(h: *KatachiHit): *f64 { var p = h; return p + offsetof(KatachiHit, at); }
+
+# Makes `s` the line of sight from `eye` in the direction `way`, 3 f64 each, the second of any length: 1, or 0 when
+# these are no place and no direction, or `wide` or `spread` is below 0. With both of them 0 only faces can be hit.
+fn katachi_sight(s: *KatachiSight, eye: *f64, way: *f64, wide: f64, spread: f64): i64 {
+    memset(s, 0, sizeof(KatachiSight));
+    for (var k = 0; k < 3; k = k + 1) { if (_katachi_near(eye[k]) == 0 || _katachi_near(way[k]) == 0) { return 0; } }
+    if (!(wide >= 0.0 && spread >= 0.0) || _katachi_near(wide) == 0 || _katachi_near(spread) == 0) { return 0; }
+    if (hvec3d_try_normalize(_katachi_gaze(s), way) == 0) { return 0; }
+    memcpy(_katachi_sight_eye(s), eye, 24);
+    _katachi_beside_it(_katachi_gaze(s), _katachi_beside_x(s), _katachi_beside_y(s));
+    s.wide = wide;
+    s.spread = spread;
+    return 1;
+}
+
+# Frees what the picker holds and leaves it empty: nothing can be hit then.
+fn katachi_picker_drop(p: *KatachiPicker): i64 {
+    _katachi_pool_drop(_katachi_tree_pool(_katachi_picker_tree(p)));
+    _katachi_pool_drop(_katachi_picker_pool(p));
+    return memset(p, 0, sizeof(KatachiPicker));
+}
+
+# Gets the new record `p` ready for picking in `m`, to be freed with katachi_picker_drop. KATACHI_ERR_NONE, or
+# KATACHI_ERR_MEMORY, which the mesh doesn't note, with an empty picker. Any mesh will do, one with mistakes as well.
+fn katachi_picker(m: *KatachiMesh, p: *KatachiPicker): i64 {
+    memset(p, 0, sizeof(KatachiPicker));
+    var pool: *KatachiPool = _katachi_picker_pool(p);
+    var many = katachi_triangles(m, KATACHI_ALL);
+    var faces = katachi_faces(m);
+    p.corner = _katachi_take(pool, 3 * many);
+    p.vertex = _katachi_take(pool, 3 * many);
+    p.part = _katachi_take(pool, faces);
+    p.face = _katachi_take(pool, faces);
+    p.count = _katachi_take(pool, faces);
+    var ok = pool.bad == 0;
+    for (var k = 0; k < faces && ok == 1; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        var own: *KatachiPart = _katachi_part_at(m, f.part);
+        p.part[k] = f.part;
+        p.face[k] = k - own.first_face;
+        p.count[k] = f.count;
+        # The corners of the triangles are counted through the mesh first, as the tree wants them.
+        var to: *i64 = p.corner + 3 * _katachi_first_triangle(f, k);
+        var normal: f64[3];
+        hvec3d_set(&normal, 0.0, 0.0, 0.0);
+        _katachi_face_normal(m, f, &normal);
+        if (_katachi_cut_one(m, f, &normal, to) == KATACHI_ERR_NONE) { continue; }
+        # A face that can't be cut, as it has no area or crosses itself, can still be picked: any triangles will do.
+        for (var i = 0; i < f.count - 2; i = i + 1) {
+            _katachi_triple(to + 3 * i, f.first, f.first + i + 1, f.first + i + 2);
+        }
+    }
+    var tree: *KatachiTree = _katachi_picker_tree(p);
+    if (ok == 1) { ok = _katachi_tree(m, p.corner, KATACHI_ALL, tree); }
+    if (ok == 0) {
+        katachi_picker_drop(p);
+        return KATACHI_ERR_MEMORY;
+    }
+    for (var i = 0; i < 3 * many; i = i + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, tree.face[i / 3]);
+        var own: *KatachiPart = _katachi_part_at(m, f.part);
+        p.vertex[i] = _katachi_corner_vertex(m, p.corner[i]) - own.first_vertex;
+        p.corner[i] = p.corner[i] - f.first;
+    }
+    # What is seen exactly from its edge is neither hit nor hides anything. Rounding makes that a very small angle.
+    tree.flat = 0.000000001;
+    if (tree.boxes > 0) { p.size = hvec3d_distance(tree.bounds, tree.bounds + 3); }
+    return KATACHI_ERR_NONE;
+}
+
+# ── near the line ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Where the place `q` is seen: at out[0] and out[1] how far across and up from the line, both as parts of what is
+# allowed there; at out[2] how much that is, in metres; and at out[3] how far away along the line. 1, or 0 when that is
+# behind the eye or nothing is allowed there.
+fn _katachi_seen_at(s: *KatachiSight, q: *f64, out: *f64): i64 {
+    var d: f64[3];
+    var eye: *f64 = _katachi_sight_eye(s);
+    for (var k = 0; k < 3; k = k + 1) { d[k] = q[k] - eye[k]; }
+    out[3] = _katachi_dot(&d, _katachi_gaze(s));
+    out[2] = s.wide + s.spread * out[3];
+    if (out[3] < 0.0 || !(out[2] > 0.0)) { return 0; }
+    out[0] = _katachi_dot(&d, _katachi_beside_x(s)) / out[2];
+    out[1] = _katachi_dot(&d, _katachi_beside_y(s)) / out[2];
+    return 1;
+}
+
+# 1 when a triangle hides the place `q`, which is seen as `at` says, from the eye.
+fn _katachi_hidden(p: *KatachiPicker, s: *KatachiSight, q: *f64, at: *f64): i64 {
+    var from: f64[3];
+    var d: f64[3];
+    var eye: *f64 = _katachi_sight_eye(s);
+    var x: *f64 = _katachi_beside_x(s);
+    var y: *f64 = _katachi_beside_y(s);
+    # The eye itself, or its place for this one of several parallel lines.
+    for (var k = 0; k < 3; k = k + 1) { from[k] = eye[k] + s.wide * (at[0] * x[k] + at[1] * y[k]); }
+    for (var k = 0; k < 3; k = k + 1) { d[k] = q[k] - from[k]; }
+    var far: f64 = hvec3d_length(&d);
+    # The faces that meet at the place itself hide nothing.
+    var short: f64 = far - 0.000000001 * (p.size + far);
+    if (!(short > 0.0)) { return 0; }
+    for (var k = 0; k < 3; k = k + 1) { d[k] = d[k] / far; }
+    return _katachi_first_hit(_katachi_picker_tree(p), &from, &d, short, 0) >= 0;
+}
+
+# The place on the edge from `a` to `b` that is seen nearest to the middle, at `q`, and how it is seen, at `at`: 1, or 0
+# when all of it is outside of the circle.
+fn _katachi_near_edge(s: *KatachiSight, a: *f64, b: *f64, least: f64, q: *f64, at: *f64): i64 {
+    var from: f64[3];
+    var to: f64[3];
+    var u: f64[4];
+    var v: f64[4];
+    var d: f64[3];
+    memcpy(&from, a, 24);
+    memcpy(&to, b, 24);
+    # What lies behind the eye is cut off, and a hair before it.
+    var eye: *f64 = _katachi_sight_eye(s);
+    for (var k = 0; k < 3; k = k + 1) { d[k] = a[k] - eye[k]; }
+    var here: f64 = _katachi_dot(&d, _katachi_gaze(s)) - least;
+    for (var k = 0; k < 3; k = k + 1) { d[k] = b[k] - eye[k]; }
+    var there: f64 = _katachi_dot(&d, _katachi_gaze(s)) - least;
+    if (here < 0.0 && there < 0.0) { return 0; }
+    for (var k = 0; k < 3; k = k + 1) {
+        if (here < 0.0) { from[k] = b[k] + (a[k] - b[k]) * (there / (there - here)); }
+        if (there < 0.0) { to[k] = a[k] + (b[k] - a[k]) * (here / (here - there)); }
+    }
+    if (_katachi_seen_at(s, &from, &u) == 0 || _katachi_seen_at(s, &to, &v) == 0) { return 0; }
+    # A straight edge is seen straight, so the nearest place is looked for in the picture. That it is `t` of the way
+    # there means another part of the way in space, where the farther half is seen shorter.
+    var x: f64 = v[0] - u[0];
+    var y: f64 = v[1] - u[1];
+    var long: f64 = x * x + y * y;
+    var t: f64 = 0.0;
+    if (long > 0.0) { t = -(u[0] * x + u[1] * y) / long; }
+    if (!(t > 0.0)) { t = 0.0; }
+    if (t > 1.0) { t = 1.0; }
+    x = u[0] + t * x;
+    y = u[1] + t * y;
+    if (x * x + y * y > 1.0) { return 0; }
+    t = t * u[2] / (t * u[2] + (1.0 - t) * v[2]);
+    for (var k = 0; k < 3; k = k + 1) { q[k] = from[k] + t * (to[k] - from[k]); }
+    return _katachi_seen_at(s, q, at);
+}
+
+# 1 when a box may have something within the circle around the line.
+fn _katachi_box_near(b: *f64, s: *KatachiSight): i64 {
+    var eye: *f64 = _katachi_sight_eye(s);
+    var way: *f64 = _katachi_gaze(s);
+    var most: f64 = 0.0;                             # how far along the line its farthest corner is
+    for (var k = 0; k < 3; k = k + 1) {
+        var x: f64 = (b[k] - eye[k]) * way[k];
+        var y: f64 = (b[3 + k] - eye[k]) * way[k];
+        if (y > x) { most = most + y; } else { most = most + x; }
+    }
+    if (most < 0.0) { return 0; }
+    var more: f64 = (s.wide + s.spread * most) * 1.000000001;
+    var near: f64 = 0.0;
+    var end: f64 = most + more;
+    for (var k = 0; k < 3; k = k + 1) {
+        var low: f64 = b[k] - more - eye[k];
+        var high: f64 = b[3 + k] + more - eye[k];
+        if (way[k] == 0.0) {
+            if (low > 0.0 || high < 0.0) { return 0; }
+            continue;
+        }
+        var x: f64 = low / way[k];
+        var y: f64 = high / way[k];
+        if (x > y) {
+            var z: f64 = x;
+            x = y;
+            y = z;
+        }
+        if (x > near) { near = x; }
+        if (y < end) { end = y; }
+    }
+    return near <= end * 1.000000001 + 0.000000000001;
+}
+
+# 1 when what is seen `off` from the middle and `far` away is to be taken before the best so far. How near the middle
+# is counted in steps of a thousand-millionth of the circle, so that an edge and another one straight behind it are the
+# same there, and the order in which they are looked at never matters.
+fn _katachi_better(hit: *KatachiHit, off: f64, far: f64, face, corner): i64 {
+    var here = f64_to(off * 1000000000.0 + 0.5);
+    var best = f64_to(hit.off * 1000000000.0 + 0.5);
+    if (here != best) { return here < best; }
+    if (far != hit.far) { return far < hit.far; }
+    return face < hit.face || (face == hit.face && corner < hit.corner);
+}
+
+# Looks at the edges or vertices of triangle `i`, and makes the best of them the hit when it is better than that.
+fn _katachi_try(p: *KatachiPicker, s: *KatachiSight, what, i, hit: *KatachiHit): i64 {
+    var tree: *KatachiTree = _katachi_picker_tree(p);
+    var hair: f64 = 0.000000001 * p.size;
+    var place: *f64 = tree.place + 9 * i;
+    var face = tree.face[i];
+    for (var k = 0; k < 3; k = k + 1) {
+        var j = (k + 1) % 3;
+        var corner = p.corner[3 * i + k];
+        var at: f64[4];
+        var q: f64[3];
+        if (what == KATACHI_VERTEX) {
+            memcpy(&q, place + 3 * k, 24);
+            if (_katachi_seen_at(s, &q, &at) == 0) { continue; }
+        } else {
+            if (p.corner[3 * i + j] != (corner + 1) % p.count[face]) { continue; }          # a line through a face
+            # From the lower number to the higher, so that both faces of an edge give the same place.
+            var low = k;
+            if (p.vertex[3 * i + j] < p.vertex[3 * i + k]) { low = j; }
+            if (_katachi_near_edge(s, place + 3 * low, place + 3 * (k + j - low), hair, &q, &at) == 0) { continue; }
+        }
+        var off: f64 = f64_sqrt(at[0] * at[0] + at[1] * at[1]);
+        if (off > 1.0 || _katachi_better(hit, off, at[3], face, corner) == 0) { continue; }
+        if (_katachi_hidden(p, s, &q, &at) == 1) { continue; }
+        hit.off = off;
+        hit.far = at[3];
+        hit.face = face;
+        hit.corner = corner;
+        hit.vertex = p.vertex[3 * i + k];
+        memcpy(_katachi_hit_place(hit), &q, 24);
+    }
+    return 0;
+}
+
+# What the line of sight meets first of the kind `what`, a KatachiPickable, at `hit`: 1, or 0 when it is nothing.
+fn katachi_pick(p: *KatachiPicker, s: *KatachiSight, what, hit: *KatachiHit): i64 {
+    memset(hit, 0, sizeof(KatachiHit));
+    hit.what = what;
+    hit.face = -1;
+    hit.corner = -1;
+    hit.vertex = -1;
+    var tree: *KatachiTree = _katachi_picker_tree(p);
+    if (tree.boxes == 0 || what < KATACHI_FACE || what > KATACHI_VERTEX) { return 0; }
+    if (what == KATACHI_FACE) {
+        var far: f64[1];
+        var i = _katachi_first_hit(tree, _katachi_sight_eye(s), _katachi_gaze(s), _KATACHI_ENDLESS, &far);
+        if (i < 0) { return 0; }
+        hit.face = tree.face[i];
+        hit.far = far[0];
+        var at: *f64 = _katachi_hit_place(hit);
+        var eye: *f64 = _katachi_sight_eye(s);
+        var way: *f64 = _katachi_gaze(s);
+        for (var k = 0; k < 3; k = k + 1) { at[k] = eye[k] + far[0] * way[k]; }
+        hit.behind = _katachi_looks_away(tree.place + 9 * i, way);
+    } else {
+        hit.off = 2.0;                               # more than anything that counts
+        var box = 0;
+        while (box < tree.boxes) {
+            if (_katachi_box_near(tree.bounds + 6 * box, s) == 0) {
+                box = tree.skip[box];
+                continue;
+            }
+            if (tree.to[box] - tree.from[box] > _KATACHI_LEAF) {
+                box = box + 1;
+                continue;
+            }
+            for (var i = tree.from[box]; i < tree.to[box]; i = i + 1) {
+                _katachi_try(p, s, what, tree.order[i], hit);
+            }
+            box = tree.skip[box];
+        }
+        if (hit.face < 0) {
+            hit.off = 0.0;
+            return 0;
+        }
+        if (what == KATACHI_EDGE) { hit.vertex = -1; }
+    }
+    hit.part = p.part[hit.face];
+    hit.face = p.face[hit.face];
+    return 1;
+}
+
+# 1 when the triangle at `p` looks the same way as `d`.
+fn _katachi_looks_away(p: *f64, d: *f64): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var n: f64[3];
+    hvec3d_sub(&a, p + 3, p);
+    hvec3d_sub(&b, p + 6, p);
+    hvec3d_cross(&n, &a, &b);
+    return _katachi_dot(&n, d) > 0.0;
 }
 
 # --- params.cyr ---

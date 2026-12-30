@@ -9,9 +9,9 @@ const _KATACHI_LEAF = 4;                             # so many triangles aren't 
 # place: 9 f64 for each triangle, its three corners. face: which face of the mesh it is a piece of. order: the
 # triangles, box by box. For each box, in the order in which they are entered: bounds, 6 f64, the lowest and the
 # highest corner; from and to, its triangles in `order`; and skip, the number of the next box when this one is of no
-# interest.
+# interest. flat: a triangle that a ray meets at an angle with a smaller sine isn't met: 0 for those it runs along.
 struct KatachiTree {
-    pool: KatachiPool; triangles; boxes;
+    pool: KatachiPool; triangles; boxes; flat: f64;
     place: *f64; face: *i64; order: *i64; bounds: *f64; from: *i64; to: *i64; skip: *i64;
 }
 
@@ -160,6 +160,22 @@ fn _katachi_meets(p: *f64, o: *f64, d: *f64): f64 {
     return (bx * qx + by * qy + bz * qz) / det;
 }
 
+# The sine of the angle between the triangle at `p` and the direction `d`, of length 1: 0 for a triangle without area.
+fn _katachi_sine(p: *f64, d: *f64): f64 {
+    var ax: f64 = p[3] - p[0];
+    var ay: f64 = p[4] - p[1];
+    var az: f64 = p[5] - p[2];
+    var bx: f64 = p[6] - p[0];
+    var by: f64 = p[7] - p[1];
+    var bz: f64 = p[8] - p[2];
+    var nx: f64 = ay * bz - az * by;
+    var ny: f64 = az * bx - ax * bz;
+    var nz: f64 = ax * by - ay * bx;
+    var long: f64 = f64_sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(long > 0.0)) { return 0.0; }
+    return f64_abs(nx * d[0] + ny * d[1] + nz * d[2]) / long;
+}
+
 # The first triangle that the ray from `o` along `d`, of length 1, meets less than `far` away: its number, or -1. How
 # far away it is goes to `at`, unless that is 0: then any triangle will do, and that is quicker.
 fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i64 {
@@ -194,6 +210,7 @@ fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i6
             for (var i = t.from[box]; i < t.to[box]; i = i + 1) {
                 var here: f64 = _katachi_meets(t.place + 9 * t.order[i], o, d);
                 if (here < 0.0 || here >= far) { continue; }
+                if (t.flat > 0.0) { if (_katachi_sine(t.place + 9 * t.order[i], d) < t.flat) { continue; } }
                 found = t.order[i];
                 if (at == 0) { return found; }
                 far = here;

@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **pick** — `katachi_pick` tells which face, edge or vertex a line of sight meets first, for marking what is under the mouse: 9 µs for a face and 0.1 ms for an edge on 10,000 faces. An edge counts when it is
+  near enough on the screen and nothing hides it ([ADR 0027](docs/adr/0027-an-edge-is-picked-as-it-is-seen.md)).
+- **choose** — `katachi_choose_none`, `katachi_choice_add` and `katachi_choice_take`, for faces and edges that somebody clicks on.
+- [Writing a program around katachi](docs/guides/writing-a-frontend.md), a guide for the other side of the library.
+
 ## [0.4.0] - 2026-12-30
 
 Solids: shapes that are joined, cut and blended before there are any faces. Models that 0.3.0 made have the same bytes.

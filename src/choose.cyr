@@ -121,6 +121,76 @@ fn katachi_choose_bent(m: *KatachiMesh, part, degrees: f64, c: *KatachiChoice): 
     return m.error;
 }
 
+# Begins a choice of faces (`edges` 0) or edges (1) of `part` with nothing in it: for those that somebody picks one by
+# one. An error code.
+fn katachi_choose_none(m: *KatachiMesh, part, edges, c: *KatachiChoice): i64 {
+    _katachi_choice_new(m, part, edges == 1, c);
+    return m.error;
+}
+
+# The first name of the edge that starts at corner `corner` of the face, which is there: a face and a corner.
+fn _katachi_edge_name(m: *KatachiMesh, part, face, corner): (i64, i64) {
+    var f: *KatachiFace = _katachi_face_of(m, part, face);
+    var a = _katachi_corner_vertex(m, f.first + corner);
+    var b = _katachi_corner_vertex(m, _katachi_next(f, f.first + corner));
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var k = p.first_face;
+    var g: *KatachiFace = _katachi_face_at(m, k);
+    for (var i = g.first; i < f.first; i = i + 1) {
+        if (i == g.first + g.count) {
+            k = k + 1;
+            g = _katachi_face_at(m, k);
+        }
+        var x = _katachi_corner_vertex(m, i);
+        if (x != a && x != b) { continue; }
+        var y = _katachi_corner_vertex(m, _katachi_next(g, i));
+        if ((x == a && y == b) || (x == b && y == a)) { return (k - p.first_face, i - g.first); }
+    }
+    return (face, corner);
+}
+
+# Where a face, or the edge that starts at that corner of it, is in the choice or would have to be, and its word there:
+# or -1 and an error noted when the part has none.
+fn _katachi_choice_place(m: *KatachiMesh, c: *KatachiChoice, face, corner): (i64, i64) {
+    if (_katachi_choice_ok(m, c, -1) == 0) { return (-1, 0); }
+    if (c.edges == 0) { corner = 0; }
+    if (corner < 0 || corner >= katachi_face_corners(m, c.part, face)) {
+        _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
+        return (-1, 0);
+    }
+    if (c.edges == 1) { face, corner = _katachi_edge_name(m, c.part, face, corner); }
+    var b: *KatachiBuf = _katachi_chosen(c);
+    var word = (face << 32) + corner;
+    var i = 0;
+    while (i < b.len && load64(b.ptr + 8 * i) < word) { i = i + 1; }
+    return (i, word);
+}
+
+# Adds face `face` to the choice, or the edge that starts at its corner `corner`, by whichever of its two names. One
+# that is in it already stays in it once. An error code.
+fn katachi_choice_add(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
+    var i, word = _katachi_choice_place(m, c, face, corner);
+    if (i < 0) { return m.error; }
+    var b: *KatachiBuf = _katachi_chosen(c);
+    if (i < b.len) { if (load64(b.ptr + 8 * i) == word) { return KATACHI_ERR_NONE; } }
+    if (_katachi_buf_room(b, b.len + 1, 8) == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    _katachi_gap_at(b, i, 1, 8);
+    store64(b.ptr + 8 * i, word);
+    return KATACHI_ERR_NONE;
+}
+
+# Takes that face or edge out of the choice again. One that isn't in it is no error. An error code.
+fn katachi_choice_take(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
+    var i, word = _katachi_choice_place(m, c, face, corner);
+    if (i < 0) { return m.error; }
+    var b: *KatachiBuf = _katachi_chosen(c);
+    if (i == b.len) { return KATACHI_ERR_NONE; }
+    if (load64(b.ptr + 8 * i) != word) { return KATACHI_ERR_NONE; }
+    memmove(b.ptr + 8 * i, b.ptr + 8 * i + 8, 8 * (b.len - i - 1));
+    b.len = b.len - 1;
+    return KATACHI_ERR_NONE;
+}
+
 # 1 when no face before `face` has the edge that starts at its corner `corner`.
 fn _katachi_first_name(m: *KatachiMesh, l: *KatachiLinks, part, face, corner): i64 {
     var many = katachi_edge_faces(l, face, corner);

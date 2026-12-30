@@ -126,6 +126,7 @@ katachi_choice_drop(&lid);
 | `katachi_choose_faces(m, part, &c)`, `katachi_choose_edges(m, part, &c)` | all of them |
 | `katachi_choose_bent(m, part, degrees, &c)` | the edges where the surface bends by so many degrees or more, outward or inward |
 | `katachi_choose_border(m, &faces, &c)` | the edges that have one of these faces on one side only |
+| `katachi_choose_none(m, part, edges, &c)` | nothing: `katachi_choice_add(m, &c, face, corner)` and `katachi_choice_take` put in and out what somebody clicked on |
 
 | Keeps | |
 |---|---|

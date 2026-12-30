@@ -1,0 +1,343 @@
+# pick.tcyr — what a line of sight meets. On a body without dents that follows from the planes of its faces, and how far
+# an edge is seen beside the line from the angle between them. Neither looks at a triangle.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# A ball as seen by the test: `planes` has the normal of each face and how far it is from the origin.
+struct Body { faces; planes: *f64; }
+
+# The planes of the faces of part 1 of `m`, by its corners.
+fn body(m: *KatachiMesh, b: *Body) {
+    b.faces = katachi_part_faces(m, 1);
+    b.planes = _katachi_f64s(fl_alloc(b.faces * 32));
+    for (var k = 0; k < b.faces; k = k + 1) {
+        var p: f64[9];
+        var n: *f64 = b.planes + 4 * k;
+        for (var i = 0; i < 3; i = i + 1) { katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p + 24 * i); }
+        var ax: f64 = p[3] - p[0]; var ay: f64 = p[4] - p[1]; var az: f64 = p[5] - p[2];
+        var bx: f64 = p[6] - p[0]; var by: f64 = p[7] - p[1]; var bz: f64 = p[8] - p[2];
+        n[0] = ay * bz - az * by;
+        n[1] = az * bx - ax * bz;
+        n[2] = ax * by - ay * bx;
+        var long: f64 = f64_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        for (var j = 0; j < 3; j = j + 1) { n[j] = n[j] / long; }
+        n[3] = n[0] * p[0] + n[1] * p[1] + n[2] * p[2];
+    }
+    return 0;
+}
+
+# The face by which a line from outside enters the body, and how far away: the last plane that it passes from the front,
+# if that is before the first one that it passes from the back. -1 when it misses it.
+fn enters(b: *Body, o: *f64, d: *f64, far: *f64): i64 {
+    var last: f64 = -1000000.0;
+    var first: f64 = 1000000.0;
+    var face = -1;
+    for (var k = 0; k < b.faces; k = k + 1) {
+        var n: *f64 = b.planes + 4 * k;
+        var by: f64 = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+        var t: f64 = (n[3] - n[0] * o[0] - n[1] * o[1] - n[2] * o[2]) / by;
+        if (by < 0.0 && t > last) { last = t; face = k; }
+        if (by > 0.0 && t < first) { first = t; }
+    }
+    far[0] = last;
+    if (last > first) { return -1; }
+    return face;
+}
+
+# 1 when face `k` of the body looks towards a place outside, or against the direction of parallel lines.
+fn faces_it(b: *Body, k, s: *KatachiSight): i64 {
+    var n: *f64 = b.planes + 4 * k;
+    var o: *f64 = _katachi_sight_eye(s);
+    var d: *f64 = _katachi_gaze(s);
+    if (s.spread == 0.0) { return n[0] * d[0] + n[1] * d[1] + n[2] * d[2] < 0.0; }
+    return n[0] * o[0] + n[1] * o[1] + n[2] * o[2] > n[3];
+}
+
+# How far beside the line the place `t` of the way from vertex `a` to vertex `b` is seen, as a part of what is allowed.
+fn beside(m: *KatachiMesh, s: *KatachiSight, a, b, t: f64): f64 {
+    var p: f64[3];
+    var q: f64[3];
+    var v: f64[3];
+    katachi_vertex_place(m, 1, a, &p);
+    katachi_vertex_place(m, 1, b, &q);
+    var o: *f64 = _katachi_sight_eye(s);
+    var d: *f64 = _katachi_gaze(s);
+    for (var k = 0; k < 3; k = k + 1) { v[k] = p[k] + t * (q[k] - p[k]) - o[k]; }
+    var along: f64 = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+    var all: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) { all = all + (v[k] - along * d[k]) * (v[k] - along * d[k]); }
+    return f64_sqrt(all) / (s.wide + s.spread * along);
+}
+
+# The least of that along the edge: it falls towards one place and rises behind it, so thirds find it.
+fn nearest(m: *KatachiMesh, s: *KatachiSight, a, b): f64 {
+    var low: f64 = 0.0;
+    var high: f64 = 1.0;
+    for (var i = 0; i < 90; i = i + 1) {
+        var x: f64 = low + (high - low) / 3.0;
+        var y: f64 = high - (high - low) / 3.0;
+        if (beside(m, s, a, b, x) < beside(m, s, a, b, y)) { high = y; } else { low = x; }
+    }
+    return beside(m, s, a, b, low);
+}
+
+# The least of all edges, or vertices, that belong to a face which can be seen.
+fn least(m: *KatachiMesh, b: *Body, s: *KatachiSight, what): f64 {
+    var best: f64 = 1000.0;
+    for (var k = 0; k < b.faces; k = k + 1) {
+        if (faces_it(b, k, s) == 0) { continue; }
+        var n = katachi_face_corners(m, 1, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var x = katachi_face_vertex(m, 1, k, i);
+            var here: f64 = 0.0;
+            if (what == KATACHI_VERTEX) { here = beside(m, s, x, x, 0.0); }
+            else { here = nearest(m, s, x, katachi_face_vertex(m, 1, k, (i + 1) % n)); }
+            if (here < best) { best = here; }
+        }
+    }
+    return best;
+}
+
+# Random lines at a ball from all sides, each one asked for faces, edges and vertices.
+fn at_a_ball(parallel) {
+    var m: KatachiMesh;
+    var b: Body;
+    var p: KatachiPicker;
+    var s: KatachiSight;
+    var hit: KatachiHit;
+    var o: f64[3];
+    var d: f64[3];
+    var far: f64[1];
+    katachi_init(&m);
+    katachi_sphere(&m, "ball", 1.0, 14, 9);
+    katachi_turn(&m, 1, KATACHI_X, 31.0);
+    katachi_turn(&m, 1, KATACHI_Z, 17.0);
+    body(&m, &b);
+    assert_eq(katachi_picker(&m, &p), KATACHI_ERR_NONE, "a picker for a ball");
+    var wrong = 0;
+    var met = 0;
+    var off_edges = 0;
+    var off_vertices = 0;
+    var edges = 0;
+    var vertices = 0;
+    for (var i = 0; i < 400; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) { d[k] = between(-1.0, 1.0); }
+        var long: f64 = f64_sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (long < 0.1) { continue; }
+        for (var k = 0; k < 3; k = k + 1) { o[k] = -3.0 * d[k] / long + between(-0.7, 0.7); }
+        if (parallel == 1) { katachi_sight(&s, &o, &d, 0.1, 0.0); } else { katachi_sight(&s, &o, &d, 0.0, 0.05); }
+        var want = enters(&b, &o, _katachi_gaze(&s), &far);
+        var got = katachi_pick(&p, &s, KATACHI_FACE, &hit);
+        if (got != (want >= 0)) { wrong = wrong + 1; }
+        if (got == 1) {
+            met = met + 1;
+            var out: f64 = f64_abs(hit.far - far[0]);
+            if (hit.face != want || hit.part != 1 || hit.behind != 0 || out > 0.000000000001) { wrong = wrong + 1; }
+        }
+        for (var what = KATACHI_EDGE; what <= KATACHI_VERTEX; what = what + 1) {
+            var near: f64 = least(&m, &b, &s, what);
+            got = katachi_pick(&p, &s, what, &hit);
+            var bad = got != (near <= 1.0);
+            if (got == 1) {
+                # What it names is seen as far beside the line as it says, and nothing is seen nearer.
+                var x = katachi_face_vertex(&m, hit.part, hit.face, hit.corner);
+                var next = (hit.corner + 1) % katachi_face_corners(&m, 1, hit.face);
+                var y = katachi_face_vertex(&m, hit.part, hit.face, next);
+                if (what == KATACHI_VERTEX) { y = x; }
+                if (f64_abs(hit.off - near) > 0.000001) { bad = 1; }
+                if (f64_abs(nearest(&m, &s, x, y) - near) > 0.000001) { bad = 1; }
+                if (what == KATACHI_VERTEX && hit.vertex != x) { bad = 1; }
+            }
+            if (what == KATACHI_EDGE) { edges = edges + got; off_edges = off_edges + bad; }
+            else { vertices = vertices + got; off_vertices = off_vertices + bad; }
+        }
+    }
+    assert(met > 200 && edges > 150 && vertices > 40, "enough of 400 lines meet something");
+    assert_eq(wrong, 0, "every face is the one by which the line enters the ball, as far away");
+    assert_eq(off_edges, 0, "every edge is the nearest one that can be seen");
+    assert_eq(off_vertices, 0, "every vertex too");
+    katachi_picker_drop(&p);
+    fl_free(b.planes);
+    return katachi_drop(&m);
+}
+
+# A sight from (x, y, z) along -Z, with `wide` to all sides.
+fn ahead(s: *KatachiSight, x: f64, y: f64, z: f64, wide: f64): i64 {
+    var o: f64[3];
+    var d: f64[3];
+    hvec3d_set(&o, x, y, z);
+    hvec3d_set(&d, 0.0, 0.0, -1.0);
+    return katachi_sight(s, &o, &d, wide, 0.0);
+}
+
+# What is hidden, open, doubled or broken.
+fn special() {
+    var m: KatachiMesh;
+    var p: KatachiPicker;
+    var s: KatachiSight;
+    var hit: KatachiHit;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    katachi_hole(&o);
+    katachi_circle(&o, 0.0, 0.0, 0.5, 24);
+    var plate_ = katachi_extrude(&m, "plate", &o, 0.2);
+    katachi_path_drop(&o);
+    var box = katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_move(&m, box, 0.0, 0.0, -2.0);
+
+    test_group("a hole, and what is behind it");
+    katachi_picker(&m, &p);
+    ahead(&s, 0.75, 0.0, 5.0, 0.0);
+    assert_eq(katachi_pick(&p, &s, KATACHI_FACE, &hit), 1, "beside the hole");
+    assert_eq(hit.part, plate_, "...the plate is met");
+    assert_eq(f64_eq(hit.far, 4.9), 1, "...at 4.9 metres, where its front is");
+    ahead(&s, 0.1, 0.1, 5.0, 0.0);
+    katachi_pick(&p, &s, KATACHI_FACE, &hit);
+    assert_eq(hit.part * 10 + hit.behind, box * 10, "through the hole it is the box behind");
+    assert_eq(f64_eq(hit.far, 6.5), 1, "...at 6.5 metres");
+    ahead(&s, 1.5, 0.0, 5.0, 0.0);
+    assert_eq(katachi_pick(&p, &s, KATACHI_FACE, &hit) + hit.part + hit.face, -1, "beside both nothing");
+    ahead(&s, 0.1, 0.1, -2.0, 0.0);
+    katachi_pick(&p, &s, KATACHI_FACE, &hit);
+    assert_eq(hit.part * 10 + hit.behind, box * 10 + 1, "from inside of the box, its back");
+
+    test_group("edges that are hidden");
+    ahead(&s, 0.45, 0.52, 5.0, 0.05);                # two centimetres above the upper edge of the box, behind the plate
+    katachi_pick(&p, &s, KATACHI_EDGE, &hit);
+    assert_neq(hit.part, box, "the plate hides the edge of the box");
+    ahead(&s, 0.0, 0.42, 5.0, 0.05);
+    assert_eq(katachi_pick(&p, &s, KATACHI_EDGE, &hit), 0, "in the hole there is none near enough");
+    ahead(&s, 0.0, 0.46, 5.0, 0.05);
+    katachi_pick(&p, &s, KATACHI_EDGE, &hit);
+    assert_eq(hit.part, plate_, "at its rim there is the rim");
+    assert_eq(f64_eq(hit.far, 4.9), 1, "...the front one, not the one behind it");
+    var plain: KatachiMesh;
+    katachi_init(&plain);
+    katachi_box(&plain, "box", 1.0, 1.0, 1.0);
+    var q: KatachiPicker;
+    katachi_picker(&plain, &q);
+    ahead(&s, 0.49, 0.1, 5.0, 0.05);
+    katachi_pick(&q, &s, KATACHI_EDGE, &hit);
+    assert_eq(f64_eq(hit.far, 4.5), 1, "a box seen straight on: its front edge, and not the one straight behind");
+    assert_close(hit.off, 0.2, 1000000, "...a fifth of the way to the rim of the circle");
+    ahead(&s, 0.5, 0.5, 5.0, 0.05);
+    katachi_pick(&q, &s, KATACHI_VERTEX, &hit);
+    var at: *f64 = _katachi_hit_place(&hit);
+    assert(at[0] == 0.5 && at[1] == 0.5 && at[2] == 0.5, "the front corner where the line runs along an edge");
+    ahead(&s, 0.3, 0.3, 5.0, 0.05);
+    assert_eq(katachi_pick(&q, &s, KATACHI_VERTEX, &hit), 0, "in the middle of a face there is no vertex");
+    ahead(&s, 0.0, 0.0, 5.0, 0.0);
+    assert_eq(katachi_pick(&q, &s, KATACHI_EDGE, &hit), 0, "a line without a width meets no edge");
+    ahead(&s, 0.0, 0.0, 5.0, 0.6);
+    katachi_pick(&q, &s, KATACHI_EDGE, &hit);
+    assert_eq(hit.face < katachi_part_faces(&plain, 1), 1, "four edges at the same distance: one of them");
+    ahead(&s, 0.1, 0.1, 0.0, 0.05);
+    assert_eq(katachi_pick(&q, &s, KATACHI_EDGE, &hit), 0, "what is behind the eye isn't seen");
+
+    test_group("a line through a face is no edge");
+    var e: f64[3];
+    var w: f64[3];
+    hvec3d_set(&e, 0.2, 0.2, 5.0);
+    hvec3d_set(&w, 0.0, 0.0, -2.0);
+    katachi_sight(&s, &e, &w, 0.1, 0.0);
+    assert_eq(katachi_pick(&q, &s, KATACHI_EDGE, &hit), 0, "the diagonal of a box's side");
+
+    test_group("the picker outlives the mesh");
+    katachi_drop(&plain);
+    ahead(&s, 0.1, 0.1, 5.0, 0.0);
+    assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 1, "after the mesh is gone");
+    katachi_picker_drop(&q);
+    assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 0, "...and not after the picker is");
+
+    test_group("meshes that aren't whole");
+    assert_eq(katachi_picker(&plain, &q), KATACHI_ERR_NONE, "an empty mesh");
+    assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 0, "...has nothing");
+    katachi_picker_drop(&q);
+    katachi_part(&plain, "line");
+    var ids: i64[4];
+    for (var i = 0; i < 4; i = i + 1) { ids[i] = katachi_vertex(&plain, f64_from(i), 0.0, 0.0); }
+    katachi_face(&plain, &ids, 4);
+    assert_eq(katachi_picker(&plain, &q), KATACHI_ERR_NONE, "a face without area");
+    assert_eq(katachi_error(&plain), KATACHI_ERR_NONE, "...is no error of the mesh");
+    ahead(&s, 1.0, 0.01, 5.0, 0.05);
+    assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 0, "...it can't be hit");
+    assert_eq(katachi_pick(&q, &s, KATACHI_EDGE, &hit), 1, "...but its edges can");
+    assert_eq(katachi_pick(&q, &s, KATACHI_VERTEX, &hit) * 10 + hit.vertex, 11, "...and its vertices");
+    assert_eq(katachi_pick(&q, &s, 3, &hit) + katachi_pick(&q, &s, -1, &hit), 0, "there is no fourth kind");
+    katachi_picker_drop(&q);
+
+    test_group("sights that are none");
+    hvec3d_set(&w, 0.0, 0.0, 0.0);
+    assert_eq(katachi_sight(&s, &e, &w, 0.1, 0.0), 0, "without a direction");
+    hvec3d_set(&w, 0.0, 0.0, 1.0);
+    assert_eq(katachi_sight(&s, &e, &w, -0.1, 0.0), 0, "with a width below 0");
+    assert_eq(katachi_sight(&s, &e, &w, 0.1, f64_nan_()), 0, "that is no number");
+    e[1] = f64_nan_();
+    assert_eq(katachi_sight(&s, &e, &w, 0.1, 0.1), 0, "from nowhere");
+
+    test_group("a click becomes a choice");
+    ahead(&s, 0.75, 0.0, 5.0, 0.0);
+    katachi_pick(&p, &s, KATACHI_FACE, &hit);
+    katachi_choose_none(&m, hit.part, 0, &c);
+    assert_eq(katachi_chosen(&c), 0, "nothing at first");
+    katachi_choice_add(&m, &c, hit.face, 0);
+    katachi_choice_add(&m, &c, 5, 0);
+    katachi_choice_add(&m, &c, 3, 7);
+    katachi_choice_add(&m, &c, 5, 0);
+    assert_eq(katachi_chosen(&c), 3, "each once");
+    var inside = _katachi_is_chosen(&c, hit.face, 0) + _katachi_is_chosen(&c, 3, 0) + _katachi_is_chosen(&c, 5, 0);
+    assert_eq(inside, 3, "...all in");
+    katachi_choice_take(&m, &c, 5, 0);
+    katachi_choice_take(&m, &c, 8, 0);
+    inside = _katachi_is_chosen(&c, 5, 0);
+    assert_eq(katachi_chosen(&c) * 10 + inside, 20, "one is taken out, and one that wasn't in it");
+    katachi_choice_drop(&c);
+    var l: KatachiLinks;
+    var all: KatachiChoice;
+    katachi_links(&m, box, &l);
+    katachi_choose_edges(&m, box, &all);
+    katachi_choose_none(&m, box, 1, &c);
+    for (var k = 5; k >= 0; k = k - 1) { for (var i = 3; i >= 0; i = i - 1) { katachi_choice_add(&m, &c, k, i); } }
+    assert_eq(katachi_chosen(&c), 12, "all edges of a box by both of their names");
+    katachi_choice_without(&m, &all, &c);
+    assert_eq(katachi_chosen(&all), 0, "...are kept by their first one");
+    var other, corner = katachi_across(&l, katachi_chosen_face(&c, 0), katachi_chosen_corner(&c, 0));
+    katachi_choice_take(&m, &c, other, corner);
+    assert_eq(katachi_chosen(&c), 11, "...and can be taken out by the other");
+    katachi_links_drop(&l);
+    katachi_choice_drop(&all);
+    assert_eq(katachi_choice_add(&m, &c, 6, 0), KATACHI_ERR_CHOICE, "a box has no seventh side");
+    assert_eq(katachi_chosen(&c), 11, "...and the choice is as it was");
+    katachi_choice_drop(&c);
+    katachi_picker_drop(&p);
+    katachi_drop(&plain);
+    return katachi_drop(&m);
+}
+
+# No number.
+fn f64_nan_(): f64 {
+    var zero: f64 = 0.0;
+    return zero / zero;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    test_group("from one eye");
+    at_a_ball(0);
+    test_group("in a parallel view");
+    at_a_ball(1);
+    special();
+    test_group("memory");
+    assert_eq(fl_live_count(), before, "all of it is given back");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);
