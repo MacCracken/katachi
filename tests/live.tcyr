@@ -176,6 +176,57 @@ fn below(n): i64 {
     return f64_to(x);
 }
 
+# What a hand does: moving, deleting, closing, joining. `n` and `late` are sliders as above.
+const HAND = "[[entries]]\nslider = \"n\"\nvalue = 8\nlow = 3\nhigh = 24\nwhole = true\n"
+    + "[[entries]]\nslider = \"late\"\nvalue = 0.1\nlow = 0.01\nhigh = 0.2\n"
+    + "[[entries]]\ndo = \"cylinder\"\nname = \"log\"\nradius = 0.5\nheight = 1\nsegments = \"n\"\n"
+    + "[[entries]]\ndo = \"choose_faces\"\npart = \"log\"\nname = \"top\"\n"
+    + "[[entries]]\ndo = \"keep_looking\"\nchoice = \"top\"\ny = 1\ndegrees = 1\n"
+    + "[[entries]]\ndo = \"choose_from\"\nfrom = \"top\"\nwhat = \"vertex\"\nname = \"rim\"\n"
+    + "[[entries]]\ndo = \"scale_chosen\"\nchoice = \"rim\"\nabout = \"middle\"\nx = \"1 - late\"\nz = 0.5\n"
+    + "[[entries]]\ndo = \"delete_chosen\"\nchoice = \"top\"\nmade = \"opening\"\n"
+    + "[[entries]]\ndo = \"move_chosen\"\nchoice = \"opening\"\ny = \"late\"\n"
+    + "[[entries]]\ndo = \"close_chosen\"\nchoice = \"opening\"\nmade = \"lid\"\n"
+    + "[[entries]]\ndo = \"turn_chosen\"\nchoice = \"lid\"\nabout = \"middle\"\naxis = \"y\"\ndegrees = 9\n"
+    + "[[entries]]\ndo = \"mirror\"\npart = \"log\"\naxis = \"y\"\nname = \"other\"\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"other\"\ny = -1\n"
+    + "[[entries]]\ndo = \"join\"\npart = \"log\"\nother = \"other\"\n"
+    + "[[entries]]\ndo = \"weld\"\npart = \"log\"\nnear = 0.0001\n"
+    + "[[entries]]\ndo = \"box\"\nname = \"crate\"\nwidth = 1\nheight = 1\ndepth = 1\n"
+    + "[[entries]]\ndo = \"delete\"\npart = \"crate\"\n";
+
+# The same for such a list: each of its steps is taken away and put back, and then come random changes.
+fn by_hand() {
+    var s: KatachiSteps;
+    var l: KatachiLive;
+    katachi_steps_init(&s);
+    test_group("what a hand has done");
+    assert_eq(cyml(&s, HAND), 0, "a list");
+    katachi_live_init(&l, &s);
+    assert_eq(katachi_live_update(&l), KATACHI_ERR_NONE, "that works");
+    var m: *KatachiMesh = katachi_live_mesh(&l);
+    # Two logs of 8 sides stand on each other: 3 rings of 8 vertices, 16 sides and 2 lids.
+    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 2418, "it is one body of two");
+    assert_eq(right(&l), 1, "like a new run");
+    var ok = 0;
+    var all = katachi_steps_count(&s);
+    for (var i = all - 1; i >= 0; i = i - 1) {
+        var c: KatachiChange;
+        katachi_change_remove(&c, &s, i, all - i);
+        katachi_change_apply(&c, &s);
+        katachi_live_update(&l);
+        ok = ok + right(&l);
+        katachi_change_reverse(&c, &s);
+        katachi_live_update(&l);
+        ok = ok + right(&l);
+        katachi_change_drop(&c);
+    }
+    assert_eq(ok, 2 * all, "back to each step, and forward again");
+    many(&s, &l);
+    katachi_live_drop(&l);
+    return katachi_steps_drop(&s);
+}
+
 # Runs the suite.
 fn main() {
     begin();
@@ -196,6 +247,7 @@ fn main() {
     many(&s, &l);
     katachi_live_drop(&l);
     katachi_steps_drop(&s);
+    by_hand();
     test_group("memory");
     assert_eq(fl_live_count(), before, "all of it is given back");
     return done();

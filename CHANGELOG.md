@@ -4,7 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-What a hand does in a window, and the names that stay.
+## [0.6.0] - 2026-12-30
+
+What a hand does in a window: what is chosen can be moved, turned, scaled and deleted, openings are closed and parts made one. And calls, arguments and files have the names now that they keep. Models that 0.5.0 made
+have the same bytes, once [their programs have the new names](docs/guides/moving-to-0.6.md).
 
 ### Breaking
 - **Many calls have new names.** `bash scripts/rename.sh FOLDER --write` renames them in a project, and [a guide](docs/guides/moving-to-0.6.md) lists them all with what no script can do. Models have the same bytes
@@ -25,6 +28,7 @@ What a hand does in a window, and the names that stay.
 - **join** — `katachi_join` makes two parts one, `katachi_weld` joins vertices that lie on each other and takes away what is between them, and `katachi_delete` takes a part away. The numbers of other parts stay
   ([ADR 0035](docs/adr/0035-a-part-that-went-away-leaves-its-number.md)).
 - **choose** — vertices can be chosen, by `katachi_choose_vertices`, by numbers or by clicks, and `katachi_choose_from` goes from faces to edges to vertices and back.
+- `examples/anvil.cyml`: an anvil from one box, in 47 steps that a hand could have made, with five sliders.
 - **material, image** — `katachi_material_at` and `katachi_image_at` read a material and a picture: what a window needs to draw them.
 - **params** — `katachi_param_at` reads a parameter or a slider by its number, with its range and its help, for a panel that shows them all.
 - **steps** — what `katachi_steps_explain` writes can be used as a text as it is: a 0 follows it.

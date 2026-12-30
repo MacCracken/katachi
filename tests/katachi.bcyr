@@ -354,6 +354,49 @@ fn show(name: cstring, what, rounds) {
     return 0;
 }
 
+# Times what a hand does to a ball: 0 moves its upper half, 1 deletes the faces around its pole, 2 closes that again, 3
+# joins it with its mirror image, and 4 welds the two, which share a pole.
+fn hand(name: cstring, what, segments, rings, rounds) {
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    var d: KatachiChoice;
+    var low: f64[3];
+    var high: f64[3];
+    katachi_init(&m);
+    hvec3d_set(&low, -9.0, 0.0, -9.0);
+    hvec3d_set(&high, 9.0, 9.0, 9.0);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        ball(&m, segments, rings);
+        katachi_choose_vertices(&m, 1, &c);
+        if (what == 0) { katachi_keep_within(&m, &c, &low, &high); }
+        else { katachi_keep_farthest(&m, &c, 0.0, 1.0, 0.0); }
+        katachi_choose_none(&m, 1, KATACHI_EDGE, &d);
+        if (what == 2) {
+            katachi_choice_drop(&d);
+            katachi_delete_chosen(&m, &c, &d);
+        }
+        if (what > 2) {
+            katachi_move(&m, 1, 0.0, 1.0, 0.0);
+            katachi_mirror(&m, 1, KATACHI_Y);
+        }
+        if (what == 4) { katachi_join(&m, 1, 2); }
+        bench_start(b);
+        if (what == 0) { katachi_move_chosen(&m, &c, 0.0, 0.1, 0.0); }
+        if (what == 1) { katachi_delete_chosen(&m, &c, 0); }
+        if (what == 2) { katachi_close_chosen(&m, &d, 0); }
+        if (what == 3) { katachi_join(&m, 1, 2); }
+        if (what == 4) { katachi_weld(&m, 1, 0.000001); }
+        bench_stop(b);
+        if (katachi_error(&m) != KATACHI_ERR_NONE) { println("the ball was not changed"); }
+        katachi_choice_drop(&c);
+        katachi_choice_drop(&d);
+    }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -385,6 +428,11 @@ fn main(): i64 {
     cut("ball_1k_cut", 0, 32, 32, 50);
     cut("ball_65k_cut", 0, 256, 256, 3);
     cut("plate_9_holes_cut", 1, 0, 0, 20);
+    hand("ball_10k_move", 0, 100, 100, 50);
+    hand("ball_10k_delete", 1, 100, 100, 50);
+    hand("ball_10k_close", 2, 100, 100, 50);
+    hand("ball_10k_join", 3, 100, 100, 50);
+    hand("ball_10k_weld", 4, 100, 100, 50);
     bevel("box_round_4", 0, 4, 100);
     bevel("disc_1k_round_4", 1, 4, 5);
     subdivide("box_4_levels", 4, 20);

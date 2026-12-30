@@ -147,7 +147,8 @@ for (var i = 0; i < katachi_chosen(&c); i = i + 1) {
 }
 ```
 
-It is no error when nothing is left. A choice names the same faces after an edit, too. Faces that were added later are not in it.
+It is no error when nothing is left. A choice names the same faces after an edit, too. Faces that were added later are not in it. Edges are named by a face and a corner of it, so a cut through that face
+changes what they mean. Vertices keep their numbers there: choose those with `katachi_choose_from`, or choose again.
 
 ## Moving what is chosen
 

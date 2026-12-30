@@ -1,0 +1,327 @@
+# An anvil from one box, made as a hand would make it in a window: cut, scaled, pushed, moved, cut open, mirrored and
+# joined. Each step can be taken back.
+name = "anvil"
+
+[[entries]]
+slider = "length"
+value = 0.28
+low = 0.2
+high = 0.5
+help = "how long its body is, without horn and heel, in metres"
+
+[[entries]]
+slider = "height"
+value = 0.26
+low = 0.15
+high = 0.4
+help = "how high it stands"
+
+[[entries]]
+slider = "width"
+value = 0.12
+low = 0.06
+high = 0.2
+help = "how wide its face is"
+
+[[entries]]
+slider = "waist"
+value = 0.6
+low = 0.4
+high = 0.9
+help = "how much of its size is left at the waist"
+
+[[entries]]
+slider = "horn"
+value = 0.2
+low = 0.1
+high = 0.35
+help = "how far the horn reaches"
+
+[[entries]]
+do = "material"
+name = "iron"
+rgb = 0x7C8088
+metal = 1
+rough = 0.42
+
+[[entries]]
+do = "box"
+name = "anvil"
+width = "length"
+height = "height"
+depth = "width / 2"
+---
+Half of it, in front of the plane z = 0. The other half is its mirror image.
+
+[[entries]]
+do = "move"
+part = "anvil"
+y = "height / 2"
+z = "width / 4"
+
+[[entries]]
+do = "choose_edges"
+part = "anvil"
+name = "uprights"
+---
+Its upright edges are taken off while it is still a box. Everything that is made of it later has them that way.
+
+[[entries]]
+do = "keep_running"
+choice = "uprights"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "uprights"
+z = 1
+
+[[entries]]
+do = "bevel_chosen"
+choice = "uprights"
+width = "width * 0.12"
+steps = 1
+
+[[entries]]
+do = "cut"
+part = "anvil"
+how = "divide"
+y = 1
+distance = "height * 0.14"
+---
+Four cuts divide its sides into foot, waist and head.
+
+[[entries]]
+do = "cut"
+part = "anvil"
+how = "divide"
+y = 1
+distance = "height * 0.32"
+
+[[entries]]
+do = "cut"
+part = "anvil"
+how = "divide"
+y = 1
+distance = "height * 0.54"
+
+[[entries]]
+do = "cut"
+part = "anvil"
+how = "divide"
+y = 1
+distance = "height * 0.72"
+
+[[entries]]
+do = "choose_vertices"
+part = "anvil"
+name = "waist"
+---
+What is between a quarter and two thirds of its height gets narrower. Seen from the origin, so that the middle stays where it is.
+
+[[entries]]
+do = "keep_within"
+choice = "waist"
+low = [-1, "height * 0.25", -1]
+high = [1, "height * 0.65", 1]
+
+[[entries]]
+do = "scale_chosen"
+choice = "waist"
+about = "origin"
+x = "waist"
+z = "waist"
+
+[[entries]]
+do = "choose_faces"
+part = "anvil"
+name = "end"
+---
+The horn is pushed out of the right end of the head in two steps, and gets thinner with each.
+
+[[entries]]
+do = "keep_looking"
+choice = "end"
+x = 1
+degrees = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "end"
+y = 1
+
+[[entries]]
+do = "extrude_chosen"
+choice = "end"
+how = "coat"
+distance = "horn * 0.5"
+
+[[entries]]
+do = "scale_chosen"
+choice = "end"
+about = "origin"
+z = 0.8
+
+[[entries]]
+do = "scale_chosen"
+choice = "end"
+about = "middle"
+y = 0.7
+
+[[entries]]
+do = "extrude_chosen"
+choice = "end"
+how = "coat"
+distance = "horn * 0.5"
+
+[[entries]]
+do = "scale_chosen"
+choice = "end"
+about = "origin"
+z = 0.25
+
+[[entries]]
+do = "scale_chosen"
+choice = "end"
+about = "middle"
+y = 0.25
+
+[[entries]]
+do = "move_chosen"
+choice = "end"
+y = "height * 0.04"
+---
+Its tip is nearly as high as the face.
+
+[[entries]]
+do = "choose_faces"
+part = "anvil"
+name = "heel"
+---
+The heel goes to the other side, and its lower edge is lifted.
+
+[[entries]]
+do = "keep_looking"
+choice = "heel"
+x = -1
+degrees = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "heel"
+y = 1
+
+[[entries]]
+do = "extrude_chosen"
+choice = "heel"
+how = "coat"
+distance = "length * 0.3"
+
+[[entries]]
+do = "choose_from"
+from = "heel"
+what = "vertex"
+name = "under the heel"
+
+[[entries]]
+do = "keep_farthest"
+choice = "under the heel"
+y = -1
+
+[[entries]]
+do = "move_chosen"
+choice = "under the heel"
+y = "height * 0.1"
+
+[[entries]]
+do = "choose_faces"
+part = "anvil"
+name = "inside"
+---
+What lies in the middle plane goes away, and the mirror image takes its place.
+
+[[entries]]
+do = "keep_looking"
+choice = "inside"
+z = -1
+degrees = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "inside"
+z = -1
+
+[[entries]]
+do = "delete_chosen"
+choice = "inside"
+
+[[entries]]
+do = "mirror"
+part = "anvil"
+axis = "z"
+name = "back half"
+
+[[entries]]
+do = "join"
+part = "anvil"
+other = "back half"
+
+[[entries]]
+do = "weld"
+part = "anvil"
+near = 1e-05
+
+[[entries]]
+do = "choose_faces"
+part = "anvil"
+name = "hole"
+---
+A square hole in the heel, for tools.
+
+[[entries]]
+do = "keep_looking"
+choice = "hole"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "hole"
+y = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "hole"
+x = -1
+
+[[entries]]
+do = "inset_chosen"
+choice = "hole"
+how = "coat"
+width = "min(length * 0.3, width * 0.76) * 0.28"
+---
+The rim goes by the smaller side of the heel, and what is left inside is made square.
+
+[[entries]]
+do = "scale_chosen"
+choice = "hole"
+about = "middle"
+x = "min(length * 0.3, width * 0.76) * 0.44 / (length * 0.3 - min(length * 0.3, width * 0.76) * 0.56)"
+z = "min(length * 0.3, width * 0.76) * 0.44 / (width * 0.76 - min(length * 0.3, width * 0.76) * 0.56)"
+
+[[entries]]
+do = "extrude_chosen"
+choice = "hole"
+how = "coat"
+distance = "-height * 0.12"
+
+[[entries]]
+do = "sharpen"
+part = "anvil"
+degrees = 30
+
+[[entries]]
+do = "paint"
+part = "anvil"
+material = "iron"

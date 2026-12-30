@@ -113,6 +113,7 @@ while read -r file; do
     [ -z "$write" ] || printf '%s' "${new%.}" > "$file" || exit 1
 done < <(files)
 if [ "$changed" = 0 ]; then echo "nothing to rename"; fi
+if [ "$changed" != 0 ] && [ -d dist ]; then echo "write the bundles in dist/ again afterwards: cyrius distlib"; fi
 
 # What a script can't decide: calls that take or return something else now, and the names of arguments in a program.
 {

@@ -8,7 +8,7 @@ bash scripts/rename.sh ../my-project             # says what it would change
 bash scripts/rename.sh ../my-project --write     # changes it
 ```
 
-The script renames in programs, in documents and in lists of steps, and leaves `lib/`, `dist/` and `build/` alone. At the end it names the places that somebody has to look at; they are
+The script renames in programs, in documents and in lists of steps, and leaves `lib/`, `dist/` and `build/` alone. A project with bundles of its own writes them again afterwards, with `cyrius distlib`. At the end it names the places that somebody has to look at; they are
 [below](#what-the-script-cant-do). It can be run twice.
 
 ## New names

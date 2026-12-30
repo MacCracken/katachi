@@ -37,7 +37,14 @@ const LIST = "name = \"mug\"\n\n[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 
     + "[[entries]]\ndo = \"paint_chosen\"\nchoice = \"rim\"\nmaterial = \"oak\"\n"
     + "[[entries]]\ndo = \"copy\"\npart = \"disc\"\nname = \"two\"\n"
     + "[[entries]]\ndo = \"loft\"\nname = \"l\"\noutlines = [\"round\", \"round\"]\nat = [0, 1]\n"
-    + "[[entries]]\ndo = \"move\"\npart = \"disc:2\"\ny = \"sin(pi / 6)\"\n";
+    + "[[entries]]\ndo = \"move\"\npart = \"disc:2\"\ny = \"sin(pi / 6)\"\n"
+    + "[[entries]]\ndo = \"choose_from\"\nfrom = \"front\"\nwhat = \"vertex\"\nname = \"corners\"\n"
+    + "[[entries]]\ndo = \"scale_chosen\"\nchoice = \"corners\"\nabout = \"middle\"\nx = 0.5\ny = \"w\"\n"
+    + "[[entries]]\ndo = \"delete_chosen\"\nchoice = \"front\"\nmade = \"opening\"\n"
+    + "[[entries]]\ndo = \"close_chosen\"\nchoice = \"opening\"\n"
+    + "[[entries]]\ndo = \"join\"\npart = \"disc\"\nother = \"two\"\n"
+    + "[[entries]]\ndo = \"weld\"\npart = \"disc\"\nnear = 0.01\n"
+    + "[[entries]]\ndo = \"delete\"\npart = \"l\"\n";
 
 # Damages the `len` bytes at p in one place or two. What it puts there is often something that a file has.
 fn damage(p, len, letters: cstring) {

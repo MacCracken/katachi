@@ -3,8 +3,8 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.5.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
-> New in 0.5.0: models as lists of steps, which need no compiler, a tool for them and for checking any `.glb`, and what a window needs to show and change a model.
+> **Status: 0.6.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
+> New in 0.6.0: chosen faces, edges and vertices can be moved, turned, scaled and deleted, openings closed, and parts made one. Many calls have new names: [moving to 0.6.0](docs/guides/moving-to-0.6.md).
 > [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
@@ -60,6 +60,10 @@ katachi new lamp
 ```
 
 ![A blue mug with a handle](docs/images/mug.png)
+
+This anvil was one box. Its 47 steps are what a hand would do in a window: cut, scaled, pushed, moved, cut open, mirrored and joined, with five sliders at the end of it ([examples/anvil.cyml](examples/anvil.cyml)).
+
+![An anvil with a horn, a narrow waist and a square hole](docs/images/anvil.png)
 
 [The tool](docs/guides/using-the-tool.md) has all of its commands. This is what a window will save: [writing a program around katachi](docs/guides/writing-a-frontend.md) is about sliders, clicks and taking things back.
 
