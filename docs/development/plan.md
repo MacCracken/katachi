@@ -5,7 +5,7 @@
 > done** too: a model of basic shapes is written as a glTF file that soorat loads and Khronos's validator accepts. **M2 is done**
 > as well: `katachi-view` turns any `.glb` into a sheet of pictures that shows its mistakes. **M3 is done**: outlines become solids, `check` names what is wrong, and cyrius-mine-cart
 > runs with its cart from [examples/cart.cyr](../../examples/cart.cyr). It is released as
-> 0.1.0. **M4 is done**, too: models are edited, and that is 0.2.0. So is **M5**, for games: places in a texture, levels of detail and baked light, and that is 0.3.0. The [roadmap](roadmap.md) has the order of work from here to 1.0.0.
+> 0.1.0. **M4 is done**, too: models are edited, and that is 0.2.0. So is **M5**, for games: places in a texture, levels of detail and baked light, and that is 0.3.0. And so is **M6**, solids, and that is 0.4.0. The [roadmap](roadmap.md) has the order of work from here to 1.0.0.
 
 **In one sentence:** a Cyrius library for writing 3D models as programs, with tools that check them, show them and export them as glTF.
 
@@ -157,7 +157,7 @@ Checked in the sources on 2026-12-27.
 | Filling a flat outline | hisab `triangulate_polygon`: exact decisions, one simple outline. katachi fills outlines with holes since M3 | — |
 | Mesh structure | hisab `halfedge_from_triangles`, neighbours, boundary test | triangles only, and it can't be edited |
 | Basic shapes | soorat: cube, sphere, plane, cylinder. katachi has these, cone and torus since M1, and rounds a box since M4 | — |
-| Solids | hisab: sphere, box and capsule distances; union, intersection, subtraction, smooth union | more shapes; turning a solid into a mesh |
+| Solids | hisab: sphere, box and capsule distances; union, intersection, subtraction, smooth union. katachi has more shapes, and makes a mesh of a solid, since M6 | — |
 | Repeatable math | the standard library's `ganita_f64_sin_cr` and the rest of that tier: correctly rounded, so equal on every target | — |
 | Undo, redo, save points | muharrir 0.24.1 | — |
 | glTF | soorat 2.1.0 reads it strictly; katachi writes it since M1 | — |
@@ -230,7 +230,7 @@ Each ends with the tests of §8, `cyrius audit`, benchmarks and the CHANGELOG. *
 | **M3 Real shapes** ✅ | outlines with holes; extrude, lathe, sweep and loft; mirror and repeat; simple UVs; all checks except `self_overlap` and `thin_part`; integer tables, in one order for a range of views ([ADR 0011](../adr/0011-rows-for-a-range-of-viewers.md)) | done, 2026-12-27: mine-cart runs with its cart from a model that shows at most 38 triangles at once, and `mine-cart --check` passes |
 | **M4 Editing** ✅ | inset, bevel, extrude a face, cut, bridge, Catmull-Clark subdivision with sharp edges | done, 2026-12-29: [a radio](../../examples/radio.cyr) with rounded edges, in which `check` finds nothing |
 | **M5 For games** ✅ | UV unwrapping and packing, baked vertex shading, levels of detail, the last two checks | one model with three levels of detail, its UVs without overlap |
-| **M6 Solids** | more distance shapes, a mesher that skips empty space and keeps sharp edges, reduction to a triangle budget | the bracket of §1.2 as a closed mesh within its budget |
+| **M6 Solids** ✅ | more distance shapes, a mesher that skips empty space and keeps sharp edges, reduction to a triangle budget | the bracket of §1.2 as a closed mesh within its budget |
 | **M7 Window** | the frontend's first step (§1.4), in its own repository: turn the model with the mouse, sliders for its parameters, reload on save | decided then, see below |
 
 **The window (M7).** soorat needs a Wayland surface and dhancha speaks AGNOS's own protocol. The likely way out is to render without a

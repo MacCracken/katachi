@@ -3,8 +3,8 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.3.0.** Shapes, solids from outlines, editing, materials and textures, parameters, checks, pictures, glTF export and integer tables work.
-> New in 0.3.0, for games: parts are laid flat and packed into a texture, reduced for levels of detail, and lit once for programs without lamps.
+> **Status: 0.4.0.** Shapes, solids from outlines, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
+> New in 0.4.0: solids that are joined, cut and blended, and become a mesh with exact edges.
 > [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
@@ -44,7 +44,7 @@ build/lamp build lamp.glb --set height=2       # write the model
 ```
 
 [Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, every basic shape, what outlines become, what
-pushing and insetting faces makes, a radio, six shapes laid flat, an urn in three levels of detail, and the mine cart.
+pushing and insetting faces makes, a radio, six shapes laid flat, an urn in three levels of detail, a bracket for a shaft, and the mine cart.
 
 ![A plate with holes, a vase, a pipe, a hull, steps and a disc with bolts](docs/images/solids.png)
 
@@ -54,6 +54,13 @@ This radio begins as boxes and cylinders. The rest is a few calls: its front is 
 edges are taken off round ([examples/radio.cyr](examples/radio.cyr)).
 
 ![A red portable radio with a handle, a speaker with slats, two knobs and an antenna](docs/images/radio.png)
+
+## Solids
+
+This bracket was never drawn face by face. A plate, a foot and a boss are joined and flow into each other, then a bore and four holes for screws are cut, and only then there is a mesh. Its edges are exact, and
+of 34,000 triangles 3,000 are left ([examples/bracket.cyr](examples/bracket.cyr)).
+
+![A blue bracket for a shaft, with a bore of bare metal and four holes for screws](docs/images/bracket.png)
 
 ## For games
 

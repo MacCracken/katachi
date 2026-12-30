@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+Solids: shapes that are joined, cut and blended before there are any faces. Models that 0.3.0 made have the same bytes.
+
 ### Added
 - **solids** — shapes that are joined, cut and blended before there is a mesh: balls, boxes, rods, rings, cylinders, cones, and outlines with a depth or turned around Y. `katachi_solid_join`, `_cut` and
   `_common` take two and the width of a blend, `_grow` and `_hollow` one. Everything can still be moved after it was combined, and `katachi_solid_distance` tells how far any place is from it

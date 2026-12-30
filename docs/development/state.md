@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.3.0**, of 2026-12-30. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.4.0**, of 2026-12-30, and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -22,7 +22,10 @@
   ([ADR 0017](../adr/0017-round-edges-leave-flat-faces-flat.md)), and coarse shapes are made round ([ADR 0018](../adr/0018-sharp-marks-hold-a-subdivision.md)). [The radio](../../examples/radio.cyr) is made
   only with these calls. **M5, for games, is done**, and that is 0.3.0: 5.1, unwrapping, 5.2, packing, 5.4, reduction, 5.5, baked light, and 5.6, the last two checks
   ([ADR 0019](../adr/0019-seams-are-cut-until-it-lies-flat.md), [0020](../adr/0020-one-picture-for-each-material.md), [0021](../adr/0021-a-reduction-takes-vertices-away.md),
-  [0022](../adr/0022-light-is-kept-at-the-corners.md) and [0023](../adr/0023-no-place-is-inside-twice.md)). [The urn](../../examples/urn.cyr) shows the first three. **Next: M6**, solids from distances ([roadmap](roadmap.md)).
+  [0022](../adr/0022-light-is-kept-at-the-corners.md) and [0023](../adr/0023-no-place-is-inside-twice.md)). [The urn](../../examples/urn.cyr) shows the first three. **M6, solids, is done**, and that is 0.4.0:
+  shapes as distances, a mesher whose meshes are closed whatever the solid is, and exact edges ([ADR 0024](../adr/0024-a-solid-knows-which-surface-decides.md),
+  [0025](../adr/0025-a-solid-becomes-a-closed-mesh.md) and [0026](../adr/0026-edges-are-where-two-sheets-meet.md)). [The bracket](../../examples/bracket.cyr) shows it. **Next: M7**, what the frontend needs
+  ([roadmap](roadmap.md)).
 - Not possible yet: moving a face along its neighbours, to where they have grown or shrunk with it. Pushing the top of a box in along its sides is refused; a cut with a lid makes it lower.
 - `check` finds every mistake that the plan names. A `.glb` can't be checked, only viewed.
 
@@ -32,17 +35,17 @@
 
 ## Source
 
-37 modules, 13,500 lines in `dist/katachi.cyr`. Eight examples. `katachi-view` has 6 modules, about 1,600 lines.
+41 modules: 37 in `dist/katachi.cyr`, 13,500 lines, and all in `dist/katachi-solid.cyr`, 16,700 lines. Nine examples. `katachi-view` has 6 modules, about 1,600 lines.
 
 ## Tests
 
-- 26 suites with 2,208 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
-- 18 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- 29 suites with 2,466 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
+- 20 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions, 200 parts laid flat, 120 textures packed, 300 reductions and 160 lightings, and 1,280 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
+- 3 fuzzers under poisoned memory: 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions, 200 parts laid flat, 120 textures packed, 300 reductions and 160 lightings, and 1,280 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
   files for `katachi-view`'s reader
-- 3 broken models that `check` must name and pictures must show, and 13 approved pictures, on a GPU or on Mesa's software driver
-- `bash scripts/gates.sh` runs all of it in one to two minutes. On GitHub each part has a machine of its own, a real one for aarch64 and for
+- 3 broken models that `check` must name and pictures must show, and 14 approved pictures, on a GPU or on Mesa's software driver
+- `bash scripts/gates.sh` runs all of it in a few minutes. On GitHub each part has a machine of its own, a real one for aarch64 and for
   Windows, and fails when something it needs is missing
 
 ## Speed
@@ -50,6 +53,9 @@
 `cyrius bench tests` on a Ryzen 7 5800H, 2026-12-27, on a quiet machine. A ball of 1,024 faces: made in 0.5 ms, written in 10 ms. One of 65,536
 faces: 43 ms and 650 ms, of which 470 ms are normals. From a saved change to the sheet of the stool: about 2.4 s, 1.6 s of it compiling, or 2.0 s to a
 single view. The sheet itself: 0.8 s on the GPU, 1.5 s without one.
+
+A solid, on 2026-12-30 with a load of 22: the plan's bracket in cells of 1 mm, 62,000 triangles, in 1.6 s; [the example](../../examples/bracket.cyr) of some 25 solids, 34,000 triangles, in 1.6 s, and as long
+again to reduce it to 3,000.
 
 What M3 added, on a machine with a load of 19, where the older rows take 1.2 to 1.9 times as long: a plate with 9 round holes 27 ms, a lathe of 65
 rings by 64 5 ms, a check of the ball of 1,024 faces 47 ms, a table of 246 triangles 450 ms. The cart's table takes 0.15 s, the whole command

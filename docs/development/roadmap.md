@@ -13,8 +13,8 @@
 | **0.1.2** | Reading and choosing | 4.1, and moving one vertex | 2026-12-29 |
 | **0.2.0** | Editing | M4 | 2026-12-29 |
 | **0.3.0** | For games | M5 | 2026-12-30 |
-| **0.4.0** | Solids | M6 | next |
-| **0.5.0** | Ready for the frontend | M7, katachi's half | |
+| **0.4.0** | Solids | M6 | 2026-12-30 |
+| **0.5.0** | Ready for the frontend | M7, katachi's half | next |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
@@ -72,7 +72,7 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
       model says what has to stay apart ([ADR 0023](../adr/0023-no-place-is-inside-twice.md)). It found round corners that passed through themselves, which are repaired.
 - [x] **Release 0.3.0** (2026-12-30). [The urn](../../examples/urn.cyr) is what it was done with.
 
-## 0.4.0 — Solids (M6)
+## 0.4.0 — Solids (M6) ✅
 
 *Done when* the bracket of the plan's §1.2 comes out closed, with sharp edges and within its number of triangles.
 
@@ -81,7 +81,7 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
 - [x] **6.2 The mesher** (2026-12-30), which skips empty space. Whatever the solid is, every edge of the mesh has exactly two faces ([ADR 0025](../adr/0025-a-solid-becomes-a-closed-mesh.md)).
 - [x] **6.3 Sharp edges** (2026-12-30) in what it makes: vertices lie on edges and corners to the last digits, on round ones as well ([ADR 0026](../adr/0026-edges-are-where-two-sheets-meet.md)). And
       reduction with 5.4: [the bracket](../../examples/bracket.cyr) goes from 34,000 triangles to 3,000.
-- [ ] **Release 0.4.0**
+- [x] **Release 0.4.0** (2026-12-30)
 
 ## 0.5.0 — Ready for the frontend (M7, katachi's half)
 
