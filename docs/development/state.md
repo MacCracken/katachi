@@ -88,7 +88,7 @@ A cut through the middle, with a lid and a load of 17: 7.082ms and 480.191ms on 
 
 What would help from them, noted for the maintainer:
 
-- **hisab**: `hvec3d_dot` and `hvec3d_cross` take 9 to 28 µs instead of 0.2 when two directions are square or parallel to each other, as they often are on made things. A third of a bevel's time goes there.
+- **hisab**: `hvec3d_dot` and `hvec3d_cross` take 9 to 28 µs instead of 0.2 when two directions are square or parallel to each other, as they often are on made things. A third of a bevel's time goes there. Repaired in hisab 3.6.2 with the same bits; katachi gets it when its pin moves.
 - **cyrius**: its dead-code elimination refuses programs with abaco up to 6.7.24, so they are built with `CYRIUS_DCE=0` and are 4 MB large.
 - **abaco**: a way to forget all variables. katachi empties the map behind `eval_vars` for that.
 
