@@ -60,7 +60,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
 
 - [x] **5.1 Unwrapping** (2026-12-29). Seams by hand or by angle, and more where they don't suffice: no length is off by more than the model allows, and with a limit of 1 a part comes out as its net of
       paper ([ADR 0019](../adr/0019-seams-are-cut-until-it-lies-flat.md)).
-- [ ] **5.2 Packing** the pieces into one texture.
+- [x] **5.2 Packing** (2026-12-29) the pieces of a material, or all, into one texture with a gap that is kept, and into the holes of others
+      ([ADR 0020](../adr/0020-one-picture-for-each-material.md)).
 - [x] **5.3 Images** (2026-12-28, ahead of the others, as hada needed a first user). A material names its color, normal and roughness maps, and the
       `.glb` holds them. The stool is made of oak that [hada](https://github.com/MacCracken/hada) computed.
 - [ ] **5.4 Reduction** to a number of triangles, and levels of detail made with it.

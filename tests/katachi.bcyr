@@ -220,6 +220,28 @@ fn lay(name: cstring, what, segments, rings, rounds) {
     return 0;
 }
 
+# Times `rounds` times packing a ball of `segments` by `rings` whose faces are all pieces of their own.
+fn pack(name: cstring, segments, rings, rounds) {
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        katachi_drop(&m);
+        katachi_sphere(&m, "ball", 1.0, segments, rings);
+        katachi_choose_edges(&m, 1, &c);
+        katachi_unwrap(&m, &c, 1.2, 1.0, 0);
+        bench_start(b);
+        katachi_pack(&m, KATACHI_ALL, 1024, 2, KATACHI_TURNED);
+        bench_stop(b);
+        katachi_choice_drop(&c);
+    }
+    if (katachi_error(&m) != KATACHI_ERR_NONE) { println("a texture was not packed"); }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -256,6 +278,8 @@ fn main(): i64 {
     lay("box_round_unwrap", 1, 0, 0, 20);
     lay("ball_1k_unwrap", 0, 32, 32, 10);
     lay("ball_16k_unwrap", 0, 128, 128, 1);
+    pack("pieces_128_pack", 16, 8, 5);
+    pack("pieces_1k_pack", 32, 32, 1);
     return 0;
 }
 

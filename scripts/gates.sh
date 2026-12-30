@@ -25,6 +25,7 @@ MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --s
     "shapes:build" "solids:build" "edits:build" "edits:build --set frame=0.15 --set teeth=24 --set steps=5"
     "radio:build" "radio:build --set width=0.4 --set round=0.014 --set steps=1 --set slats=4"
     "nets:build" "nets:build --set stretch=1" "nets:build --set bend=40 --set stretch=1.5"
+    "nets:build --set packed=1"
     "cart:build --set pose=1" "cart:table")
 
 have() { command -v "$1" > /dev/null; }

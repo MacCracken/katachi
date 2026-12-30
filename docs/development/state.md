@@ -20,8 +20,8 @@
 - **M4, editing, is done**, and that is 0.2.0. A mesh can be read, and faces and edges are chosen by what they are like ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). Chosen faces are
   pushed and inset ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)), parts are cut and openings joined ([ADR 0016](../adr/0016-cuts-and-bridges.md)), edges are taken off flat or round
   ([ADR 0017](../adr/0017-round-edges-leave-flat-faces-flat.md)), and coarse shapes are made round ([ADR 0018](../adr/0018-sharp-marks-hold-a-subdivision.md)). [The radio](../../examples/radio.cyr) is made
-  only with these calls. **M5, for games, is under way**: 5.1, unwrapping, is done ([ADR 0019](../adr/0019-seams-are-cut-until-it-lies-flat.md)). **Next: 5.2**, packing
-  ([roadmap](roadmap.md)).
+  only with these calls. **M5, for games, is under way**: 5.1, unwrapping, and 5.2, packing, are done
+  ([ADR 0019](../adr/0019-seams-are-cut-until-it-lies-flat.md), [ADR 0020](../adr/0020-one-picture-for-each-material.md)). **Next: 5.4**, reduction ([roadmap](roadmap.md)).
 - Not possible yet: moving a face along its neighbours, to where they have grown or shrunk with it. Pushing the top of a box in along its sides is refused; a cut with a lid makes it lower.
 - Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
@@ -31,14 +31,14 @@
 
 ## Source
 
-32 modules, 11,000 lines in `dist/katachi.cyr`. Seven examples. `katachi-view` has 6 modules, about 1,600 lines.
+33 modules, 11,600 lines in `dist/katachi.cyr`. Seven examples. `katachi-view` has 6 modules, about 1,600 lines.
 
 ## Tests
 
-- 22 suites with 1,813 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
-- 13 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- 23 suites with 1,870 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 14 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions and 225 parts laid flat done, and 1,230 refused on the way, and 6,000 damaged
+- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions, 240 parts laid flat and 170 textures packed, and 1,300 refused on the way, and 6,000 damaged
   files for `katachi-view`'s reader
 - 3 broken models that `check` must name and pictures must show, and 11 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in about a minute and a half. On GitHub, where it

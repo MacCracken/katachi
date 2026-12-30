@@ -1,0 +1,423 @@
+# pack.tcyr — the pieces of a texture side by side in one picture. The distance between any two of them is measured on
+# their outlines, point against edge, and what fits is compared with what could fit at best.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# How far point p is from the edge from a to b, 2 f64 each.
+fn apart(p: *f64, a: *f64, b: *f64): f64 {
+    var x: f64 = b[0] - a[0];
+    var y: f64 = b[1] - a[1];
+    var long: f64 = x * x + y * y;
+    var t: f64 = 0.0;
+    if (long > 0.0) { t = ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / long; }
+    if (t < 0.0) { t = 0.0; }
+    if (t > 1.0) { t = 1.0; }
+    x = a[0] + t * x - p[0];
+    y = a[1] + t * y - p[1];
+    return f64_sqrt(x * x + y * y);
+}
+
+# The least distance between faces of different pieces in the whole mesh, or to the rim of the picture, in its width.
+# `piece` has a word for each face, the piece it is of, or -1 for one that doesn't count.
+fn clearance(m: *KatachiMesh, piece: *i64): f64 {
+    var least: f64 = 1.0;
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        if (piece[k] < 0) { continue; }
+        for (var i = f.first; i < f.first + f.count; i = i + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var p: f64[2];
+            p[0] = c.u;
+            p[1] = c.v;
+            for (var j = 0; j < 2; j = j + 1) {
+                if (p[j] < least) { least = p[j]; }
+                if (1.0 - p[j] < least) { least = 1.0 - p[j]; }
+            }
+            for (var q = 0; q < katachi_faces(m); q = q + 1) {
+                var g: *KatachiFace = _katachi_face_at(m, q);
+                if (piece[q] < 0 || piece[q] == piece[k]) { continue; }
+                for (var j = g.first; j < g.first + g.count; j = j + 1) {
+                    var a: *KatachiCorner = _katachi_corner_at(m, j);
+                    var b: *KatachiCorner = _katachi_corner_at(m, _katachi_next(g, j));
+                    var x: f64[2];
+                    var y: f64[2];
+                    x[0] = a.u;
+                    x[1] = a.v;
+                    y[0] = b.u;
+                    y[1] = b.v;
+                    var here: f64 = apart(&p, &x, &y);
+                    if (here < least) { least = here; }
+                }
+            }
+        }
+    }
+    return least;
+}
+
+# How much of the picture the faces cover together.
+fn covered(m: *KatachiMesh): f64 {
+    var sum: f64 = 0.0;
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        var o: *KatachiCorner = _katachi_corner_at(m, f.first);
+        var twice: f64 = 0.0;
+        for (var i = f.first + 1; i < f.first + f.count - 1; i = i + 1) {
+            var a: *KatachiCorner = _katachi_corner_at(m, i);
+            var b: *KatachiCorner = _katachi_corner_at(m, i + 1);
+            twice = twice + (a.u - o.u) * (b.v - o.v) - (b.u - o.u) * (a.v - o.v);
+        }
+        sum = sum + f64_abs(twice) / 2.0;
+    }
+    return sum;
+}
+
+# Unwraps every part with a seam where it bends by `bend` degrees, one metre to one width.
+fn unwrap_all(m: *KatachiMesh, bend: f64) {
+    for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+        var c: KatachiChoice;
+        katachi_choose_bent(m, part, bend, &c);
+        katachi_unwrap(m, &c, 1.2, 1.0, 0);
+        katachi_choice_drop(&c);
+    }
+    return 0;
+}
+
+# A rectangle on the ground as a part of its own, which has its true size in the texture.
+fn tile(m: *KatachiMesh, wide: f64, deep: f64) {
+    var part = katachi_plane(m, "tile", wide, deep);
+    return katachi_uv_fit(m, part, 0, 0.0, 0.0, wide, deep);
+}
+
+# How well the room is used, against what is best.
+fn best(m: *KatachiMesh) {
+    var s: f64[2];
+    test_group("one square");
+    tile(m, 0.7, 0.7);
+    assert_eq(katachi_pack(m, KATACHI_ALL, 512, 8, KATACHI_UPRIGHT), KATACHI_ERR_NONE, "it is put into the picture");
+    # It can be 512 - 2 * 8 texels wide, and whole cells may cost one.
+    katachi_uv_scale(m, 1, 0, &s);
+    assert(0.7 / s[1] <= 496.0 / 512.0 && 0.7 / s[0] >= 495.0 / 512.0, "...as large as the gap leaves it");
+    test_group("four squares");
+    for (var i = 0; i < 3; i = i + 1) { tile(m, 0.7, 0.7); }
+    katachi_uv_fit(m, 1, 0, 0.0, 0.0, 0.7, 0.7);
+    katachi_pack(m, KATACHI_ALL, 512, 8, KATACHI_UPRIGHT);
+    katachi_uv_scale(m, 3, 0, &s);
+    assert(0.7 / s[1] <= 244.0 / 512.0 && 0.7 / s[0] >= 242.0 / 512.0, "two by two, with one more gap between them");
+    var piece: i64[4];
+    for (var i = 0; i < 4; i = i + 1) { piece[i] = i; }
+    var free: f64 = clearance(m, &piece);
+    assert(free >= 8.0 / 512.0 && free < 10.0 / 512.0, "...which is 8 texels wide");
+
+    test_group("two strips");
+    katachi_drop(m);
+    tile(m, 1.0, 0.45);
+    tile(m, 0.45, 1.0);
+    katachi_pack(m, KATACHI_ALL, 1024, 0, KATACHI_UPRIGHT);
+    katachi_uv_scale(m, 1, 0, &s);
+    var upright: f64 = 1.0 / s[1];
+    assert(upright < 0.7, "one lies and one stands: together they are 1.45 wide");
+    katachi_uv_fit(m, 1, 0, 0.0, 0.0, 1.0, 0.45);
+    katachi_uv_fit(m, 2, 0, 0.0, 0.0, 0.45, 1.0);
+    katachi_pack(m, KATACHI_ALL, 1024, 0, KATACHI_TURNED);
+    katachi_uv_scale(m, 1, 0, &s);
+    assert(1.0 / s[1] > 0.99, "when one may be turned, both fill the width");
+
+    test_group("a hole is used");
+    katachi_drop(m);
+    var c: KatachiChoice;
+    katachi_plane(m, "frame", 1.0, 1.0);
+    katachi_choose_faces(m, 1, &c);
+    katachi_inset_chosen(m, &c, KATACHI_COAT, 0.1, 0);
+    katachi_material(m, "rim", 0, 0.0, 0.5);
+    katachi_material(m, "panel", 0, 0.0, 0.5);
+    katachi_paint(m, 1, 1);
+    katachi_paint_chosen(m, &c, 2);                  # what is in the frame gets another texture
+    katachi_choice_drop(&c);
+    tile(m, 0.7, 0.7);
+    katachi_paint(m, 2, 1);
+    assert_eq(katachi_pack(m, 2, 1024, 4, KATACHI_UPRIGHT), KATACHI_ERR_NONE, "the panel alone");
+    katachi_uv_scale(m, 1, 0, &s);
+    assert(0.8 / s[1] > 0.98, "...fills a picture of its own, though the frame went on from it");
+    assert_eq(katachi_pack(m, 1, 1024, 4, KATACHI_UPRIGHT), KATACHI_ERR_NONE, "a frame, and a square that fits in");
+    katachi_uv_scale(m, 2, 0, &s);
+    assert(1.0 / s[1] > 0.98, "...lie in each other, so the frame fills the picture");
+    var both: i64[6];
+    memset(&both, 0, 48);
+    both[0] = -1;                                    # the panel, the four faces of the rim, and the square
+    both[5] = 1;
+    return assert(clearance(m, &both) >= 4.0 / 1024.0, "...with the gap between them");
+}
+
+# Plates with a grid on them, frames, rings and small tiles of random sizes, in pictures of several sizes and with
+# several gaps.
+fn at_random(m: *KatachiMesh) {
+    var piece: *i64 = _katachi_i64s(_katachi_words(512));
+    var near = 0;
+    var over = 0;
+    var sum: f64 = 0.0;
+    test_group("twenty random sets of plates, frames, rings and tiles");
+    for (var round = 0; round < 20; round = round + 1) {
+        katachi_drop(m);
+        for (var i = 0; i < 12; i = i + 1) {
+            var c: KatachiChoice;
+            var wide: f64 = between(0.1, 1.0);
+            var part = 0;
+            if (i % 4 == 0) {                        # a grid of 16 faces: its inner lines are no outline
+                part = katachi_plane(m, "plate", wide, between(0.3, 1.0));
+                katachi_subdivide(m, part, 2);
+            } elif (i % 4 == 1) {                    # a frame, whose panel is another piece
+                part = katachi_plane(m, "frame", wide, between(0.3, 1.0));
+                katachi_choose_faces(m, part, &c);
+                katachi_inset_chosen(m, &c, KATACHI_COAT, 0.03, 0);
+                katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.1, 0);
+                katachi_choice_drop(&c);
+            } elif (i % 4 == 2) {                    # a ring
+                part = katachi_cone(m, "ring", wide / 2.0, wide / 2.4, 0.01, 12);
+                katachi_cut(m, part, KATACHI_CUT_OPEN, 0.0, 1.0, 0.0, 0.003, 0);
+                katachi_cut(m, part, KATACHI_CUT_OPEN, 0.0, -1.0, 0.0, 0.003, 0);
+                katachi_uv_flat(m, part, KATACHI_ALL, KATACHI_Y);
+                katachi_uv_fit(m, part, KATACHI_ALL, 0.0, 0.0, wide, wide);
+            } else { tile(m, wide / 6.0, wide / 8.0); }
+            if (i % 4 < 2) {
+                katachi_choose_bent(m, part, 45.0, &c);
+                katachi_unwrap(m, &c, 1.2, 1.0, 0);
+                katachi_choice_drop(&c);
+            }
+        }
+        var texels = 128 << (round % 4);
+        var gap = round % 7 * texels / 256;
+        if (texels == 1024) { gap = 2 * (round % 3) + 1; }       # cells are two texels wide here, and gaps are not
+        if (katachi_pack(m, KATACHI_ALL, texels, gap, round / 4 % 2) != KATACHI_ERR_NONE) { over = over + 1000; }
+        pieces_of(m, piece);
+        if (clearance(m, piece) < f64_from(gap) / f64_from(texels) - 0.000000001) { near = near + 1; }
+        katachi_textured(m, KATACHI_ALL, 1);
+        over = over + found(m, KATACHI_UV_OVERLAP);
+        sum = sum + covered(m);
+    }
+    fl_free(piece);
+    assert_eq(over, 0, "none lies on another");
+    assert_eq(near, 0, "...or nearer than the gap");
+    # The best isn't known. A change after which they cover less should be looked at, here and with the five parts
+    # below.
+    return assert(sum / 20.0 > 0.485, "...and they cover about half of the picture, gaps, rings and all");
+}
+
+# Gives each face of the mesh the number of its piece at `piece`: faces that lie side by side in the texture as they do
+# on the part have the same. How many pieces there are.
+fn pieces_of(m: *KatachiMesh, piece: *i64): i64 {
+    var base = 0;
+    var many = 0;
+    for (var k = 0; k < katachi_faces(m); k = k + 1) { piece[k] = k; }
+    for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+        var l: KatachiLinks;
+        var a: f64[2];
+        var b: f64[2];
+        katachi_links(m, part, &l);
+        for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+            var n = katachi_face_corners(m, part, k);
+            for (var i = 0; i < n; i = i + 1) {
+                var other, at = katachi_across(&l, k, i);
+                if (other < 0) { continue; }
+                var same = 1;
+                for (var j = 0; j < 2; j = j + 1) {
+                    katachi_face_uv(m, part, k, (i + j) % n, &a);
+                    katachi_face_uv(m, part, other, (at + 1 - j) % katachi_face_corners(m, part, other), &b);
+                    if (f64_abs(a[0] - b[0]) + f64_abs(a[1] - b[1]) > 0.0000000001) { same = 0; }
+                }
+                if (same == 0) { continue; }
+                var x = base + k;
+                var y = base + other;
+                while (piece[x] != x) { x = piece[x]; }
+                while (piece[y] != y) { y = piece[y]; }
+                if (x < y) { piece[y] = x; } else { piece[x] = y; }
+            }
+        }
+        base = base + katachi_part_faces(m, part);
+        katachi_links_drop(&l);
+    }
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {           # the smallest number of each piece stands for it
+        many = many + (piece[k] == k);
+        while (piece[k] != piece[piece[k]]) { piece[k] = piece[piece[k]]; }
+    }
+    return many;
+}
+
+# A new mesh in `m` with five parts of different kinds, laid flat.
+fn things(m: *KatachiMesh) {
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 0.6, 0.3);
+    katachi_cylinder(m, "log", 0.2, 1.0, 12);
+    katachi_cone(m, "cone", 0.4, 0.1, 0.5, 10);
+    katachi_sphere(m, "ball", 0.3, 12, 6);
+    angle(m);
+    return unwrap_all(m, 60.0);
+}
+
+# Corner `i` of those that were kept in `b`.
+fn corner_in(b: *KatachiBuf, i): *KatachiCorner { return b.ptr + i * sizeof(KatachiCorner); }
+
+# The promises, on five parts together.
+fn promises(m: *KatachiMesh) {
+    var piece: *i64 = _katachi_i64s(_katachi_words(256));
+    var was: KatachiBuf;
+    for (var how = KATACHI_UPRIGHT; how <= KATACHI_TURNED; how = how + 1) {
+        if (how == KATACHI_UPRIGHT) { test_group("five parts in one picture, upright"); }
+        else { test_group("...and turned where that saves room"); }
+        things(m);
+        var before = pieces_of(m, piece);
+        var corners: *KatachiBuf = _katachi_corners(m);
+        katachi_buf_init(&was);
+        var kept = _katachi_buf_bytes(&was, corners.ptr, corners.len * sizeof(KatachiCorner));
+        assert_eq(kept, 1, "their places are kept");
+        assert_eq(katachi_pack(m, KATACHI_ALL, 256, 3, how), KATACHI_ERR_NONE, "they are packed");
+        assert_eq(pieces_of(m, piece), before, "...in as many pieces as before");
+        assert(clearance(m, piece) >= 3.0 / 256.0, "...with 3 texels between any two, and to the rim");
+        assert(covered(m) > 0.64, "...which cover about two thirds of the picture");
+        katachi_textured(m, KATACHI_ALL, 1);
+        assert_eq(found(m, KATACHI_UV_OVERLAP), 0, "...and none lies on another");
+        # Every edge of every face is as much longer or shorter than before, and runs the same way or a quarter, a half
+        # or three quarters of a turn off it. No face is mirrored: they all turn the same way around as before.
+        var factor: f64 = 0.0;
+        var right = 1;
+        var quarters = 0;
+        for (var k = 0; k < katachi_faces(m); k = k + 1) {
+            var f: *KatachiFace = _katachi_face_at(m, k);
+            for (var i = f.first; i < f.first + f.count; i = i + 1) {
+                var a: *KatachiCorner = _katachi_corner_at(m, i);
+                var b: *KatachiCorner = _katachi_corner_at(m, _katachi_next(f, i));
+                var c: *KatachiCorner = corner_in(&was, i);
+                var d: *KatachiCorner = corner_in(&was, _katachi_next(f, i));
+                var x: f64 = b.u - a.u;
+                var y: f64 = b.v - a.v;
+                var p: f64 = d.u - c.u;
+                var q: f64 = d.v - c.v;
+                var long: f64 = p * p + q * q;
+                var along: f64 = (x * p + y * q) / long;
+                var across: f64 = (p * y - q * x) / long;
+                if (factor == 0.0) { factor = f64_abs(along) + f64_abs(across); }
+                if (f64_abs(f64_abs(along) + f64_abs(across) - factor) > factor * 0.000000001) { right = 0; }
+                if (f64_abs(along * across) > factor * factor * 0.000000001) { right = 0; }
+                if (along < factor * 0.5) { quarters = quarters + 1; }
+            }
+            if (_katachi_uv_sum(m, k) >= 0.0) { right = 0; }
+        }
+        assert_eq(right, 1, "...all with the same factor, and none on its back");
+        if (how == KATACHI_UPRIGHT) { assert_eq(quarters, 0, "...and up is still up"); }
+        else { assert(quarters > 0, "...and some are turned"); }
+        katachi_buf_drop(&was);
+    }
+    fl_free(piece);
+
+    test_group("a picture that was laid on from one side");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_uv_flat(m, 1, KATACHI_ALL, KATACHI_Z);
+    katachi_textured(m, KATACHI_ALL, 1);
+    assert_eq(found(m, KATACHI_UV_OVERLAP), 1, "front and back of a box lie on each other");
+    katachi_pack(m, KATACHI_ALL, 128, 2, KATACHI_UPRIGHT);
+    return assert_eq(found(m, KATACHI_UV_OVERLAP), 0, "...and are two pieces after packing");
+}
+
+# Only the faces of the material that was named move.
+fn one_material(m: *KatachiMesh) {
+    var was: KatachiBuf;
+    test_group("one material");
+    things(m);
+    katachi_material(m, "a", 0, 0.0, 0.5);
+    katachi_material(m, "b", 0, 0.0, 0.5);
+    katachi_paint(m, KATACHI_ALL, 1);
+    katachi_paint(m, 2, 2);
+    katachi_paint(m, 4, 2);
+    katachi_buf_init(&was);
+    keep(m, &was);
+    assert_eq(katachi_pack(m, 2, 256, 2, KATACHI_TURNED), KATACHI_ERR_NONE, "two of five parts have it");
+    var from = katachi_vertices(m) * sizeof(KatachiVertex);
+    var stray = 0;
+    var moved = 0;
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        for (var i = f.first; i < f.first + f.count; i = i + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var same = memeq(c, was.ptr + from + i * sizeof(KatachiCorner), sizeof(KatachiCorner)) == 1;
+            if (f.material == 1 && same == 0) { stray = stray + 1; }
+            if (f.material == 2 && same == 0) { moved = moved + 1; }
+        }
+    }
+    assert(stray == 0 && moved > 100, "...and only their faces move");
+    return katachi_buf_drop(&was);
+}
+
+# Asks for something that is refused with `code`, which has to change nothing.
+fn refused(m: *KatachiMesh, material, texels, gap, how, code, what: cstring) {
+    var k: KatachiBuf;
+    keep(m, &k);
+    assert_eq(katachi_pack(m, material, texels, gap, how), code, what);
+    assert_eq(unchanged(m, &k), 1, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    return katachi_buf_drop(&k);
+}
+
+# What can't be done.
+fn refuse(m: *KatachiMesh) {
+    test_group("what is refused");
+    things(m);
+    katachi_material(m, "a", 0, 0.0, 0.5);
+    refused(m, 0, 256, 2, KATACHI_TURNED, KATACHI_ERR_MATERIAL, "the plain grey is no material");
+    refused(m, 2, 256, 2, KATACHI_TURNED, KATACHI_ERR_MATERIAL, "...and there is no second one");
+    refused(m, KATACHI_ALL, 0, 0, KATACHI_TURNED, KATACHI_ERR_COUNT, "no texels");
+    refused(m, KATACHI_ALL, KATACHI_MAX_TEXELS + 1, 0, KATACHI_TURNED, KATACHI_ERR_COUNT, "too many");
+    refused(m, KATACHI_ALL, 256, -1, KATACHI_TURNED, KATACHI_ERR_COUNT, "a gap below nothing");
+    refused(m, KATACHI_ALL, 256, 65, KATACHI_TURNED, KATACHI_ERR_COUNT, "a gap of more than a quarter");
+    refused(m, KATACHI_ALL, 256, 2, 2, KATACHI_ERR_SIZE, "a third way to lie");
+    refused(m, KATACHI_ALL, 16, 4, KATACHI_TURNED, KATACHI_ERR_ROOM, "13 pieces and more in 8 by 8 texels, 4 apart");
+    var k: KatachiBuf;
+    keep(m, &k);
+    assert_eq(katachi_pack(m, 1, 256, 2, KATACHI_TURNED), KATACHI_ERR_NONE, "a material that no face has");
+    assert_eq(unchanged(m, &k), 1, "...has nothing to pack");
+    return katachi_buf_drop(&k);
+}
+
+# Every allocation refused in turn: the error, the mesh as it was, and nothing left behind.
+fn starve(m: *KatachiMesh) {
+    var steps = 0;
+    var clean = 1;
+    var k: KatachiBuf;
+    test_group("memory refused at every step");
+    things(m);
+    keep(m, &k);
+    while (steps < 500) {
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var code = katachi_pack(m, KATACHI_ALL, 64, 1, KATACHI_UPRIGHT);
+        fl_fail_after(-1);
+        if (code == KATACHI_ERR_NONE) { break; }
+        if (code != KATACHI_ERR_MEMORY || unchanged(m, &k) == 0 || fl_live_count() != held) { clean = 0; }
+        m.error = KATACHI_ERR_NONE;
+        steps = steps + 1;
+    }
+    katachi_buf_drop(&k);
+    assert(steps > 20 && steps < 500, "refused at many steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    best(&m);
+    at_random(&m);
+    promises(&m);
+    one_material(&m);
+    refuse(&m);
+    starve(&m);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before + 1, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

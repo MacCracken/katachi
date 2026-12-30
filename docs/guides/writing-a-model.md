@@ -284,6 +284,7 @@ part, or `KATACHI_ALL`.
 | `katachi_uv_flat(m, part, face, axis)` | projects it along an axis, so that the part fills it |
 | `katachi_uv_fit(m, part, face, left, top, right, bottom)` | stretches what a face has to a rectangle: one tile of many in an image |
 | `katachi_unwrap(m, &seams, stretch, size, &made)` | cuts the part along seams and lays it flat, `size` metres to one width. See below |
+| `katachi_pack(m, material, texels, gap, how)` | puts all pieces of a material side by side into one picture. See below |
 | `katachi_uv_scale(m, part, face, &scale)` | reads how many metres one width covers there: 2 f64, where it is least and where most |
 
 ### Laying a part flat
@@ -306,9 +307,27 @@ as with paper, and round shapes fall into strips. With 2 there are few seams. Gi
 - The picture is never sheared: a circle on it stays a circle, a little smaller or larger.
 - Up is up on what stands. What lies flat is seen from the front, as with `katachi_uv_box`.
 - Seams that are added go along edges where the surface bends, when there are any on the way. They can move when a parameter changes. Choose them by hand for a picture that was painted to fit.
-- Each piece begins at the corner of the texture, so the pieces lie on each other. That is right for a pattern that repeats, like wood or cloth.
+- Each piece begins at the corner of the texture, so the pieces lie on each other. That is right for a pattern that repeats, like wood or cloth. A picture of its own needs them packed.
 
 `examples/nets.cyr` made the picture above. `KATACHI_ERR_FOLD` comes only from a single face that is so twisted that it would lie on itself.
+
+### One picture for all of it
+
+A painted picture, or baked light, needs a place of its own for every face:
+
+```cyrius
+katachi_pack(m, painted, 1024, 4, KATACHI_TURNED);
+```
+
+![The same skins on one board](../images/packed.png)
+
+This takes every face that has the material `painted`, from all parts, and puts the pieces into one picture of 1,024 by 1,024 texels, with 4 texels between them and to the rim. `KATACHI_ALL` takes all faces.
+`KATACHI_TURNED` allows quarter turns, which saves room; `KATACHI_UPRIGHT` leaves up where it is, for text.
+
+- All pieces get the same factor. Lay a part flat with a smaller `size` first when it should get more texels than the others.
+- Copies get places of their own. Pack before `katachi_copy`, `katachi_mirror` or `katachi_repeat`, and they share those of the first.
+- `katachi_uv_scale` tells afterwards how many metres one width of the picture covers.
+- `KATACHI_ERR_ROOM` means that the gaps alone need more texels than there are.
 
 ## A shape of your own
 

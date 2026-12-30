@@ -23,6 +23,7 @@ The methods that katachi's code will follow. A function names its source in its 
 | Seams through a handle | Erickson, Whittlesey (2005), *Greedy optimal homotopy and homology generators*, SODA 2005 | M5 |
 | The shortest way along edges | Dijkstra (1959), *A note on two problems in connexion with graphs*, Numerische Mathematik 1 | M5 |
 | The equations of a flat picture | Hestenes, Stiefel (1952), *Methods of conjugate gradients for solving linear systems*, Journal of Research of the National Bureau of Standards 49(6); Gustafsson (1978), *A class of first order factorization methods*, BIT 18(2) | M5 |
+| Packing flat pieces | Lévy, Petitjean, Ray, Maillot (2002), *Least squares conformal maps for automatic texture atlas generation*, ACM TOG 21(3) | M5 |
 | Reducing triangles | Garland, Heckbert (1997), *Surface simplification using quadric error metrics*, SIGGRAPH 97 | M5 |
 | Meshing solids with sharp edges | Ju, Losasso, Schaefer, Warren (2002), *Dual contouring of Hermite data*, ACM TOG 21(3) | M6 |
 

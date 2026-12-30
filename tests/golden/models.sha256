@@ -7,8 +7,9 @@ e322ccc2824ca516b1b237b5dc86c1f9d5c11933a326a06fd167992be09afe28  stool:build --
 35e10280cedd118ad4a540637f1c67153fcc6da66fd82c7d4603321bbb4d937f  edits:build --set frame=0.15 --set teeth=24 --set steps=5
 583a65a091a2ed85a6eb1ba3ca366395883abcc4cde6d739498929f9d9109272  radio:build
 3781121a2a8384c43b69625eb36dc9baf40924e1b6f04e2c86767513b6c701a3  radio:build --set width=0.4 --set round=0.014 --set steps=1 --set slats=4
-aea21484de45db01cf916a07512d4f10673a48e4699b7b3d1113cea765962afa  nets:build
-cad7ef1df0776bc28bc952bdbbceb94218520122ee8527e0b65e75166d6fe83e  nets:build --set stretch=1
-2e4f5d4e0337338575051db1c35451cd89b3cb78c5ff8e44d8535fcb4789e8ba  nets:build --set bend=40 --set stretch=1.5
+e2daba55e5e1c2cba31d38df7580c7be22721434208cd4ba14c25d7139533516  nets:build
+e63f99732cf47d6720f169baa0e44156ed57da9773529264608c6ba697926562  nets:build --set stretch=1
+b7632f2a9b217fcbf0a402784ea40523fd757e93125cea34204c09e21f3ea3b4  nets:build --set bend=40 --set stretch=1.5
+febfa7ba97061de458afcfea39e1ac3a298ab4eddc89ea865d43670c8f411125  nets:build --set packed=1
 ff2141a054456f2c7a0cf9feba9da7fd8e3ce00ffec13c04a941d45034076284  cart:build --set pose=1
 4c06d852d1780bcb46ae2349808b0a7e384964d73fb3247a4a485719a5715701  cart:table

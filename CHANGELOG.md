@@ -9,13 +9,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are cut. Boxes, cylinders and cones come out exactly, and nothing is sheared, folded or on top of itself ([ADR 0019](docs/adr/0019-seams-are-cut-until-it-lies-flat.md)).
 - **unwrap** — `katachi_uv_scale` tells how many metres of a face one width of the texture covers, however it got its place there.
 - **choose** — `katachi_choose_bent` chooses the edges where the surface bends by so many degrees or more, outward or inward: for seams, and for edges to take off.
-- `examples/nets.cyr`: six shapes with their skins in front of them.
+- **pack** — `katachi_pack` puts all pieces of a material, or of the whole model, side by side into one texture: at one scale, with a gap in texels that is kept, and into the holes of other pieces
+  ([ADR 0020](docs/adr/0020-one-picture-for-each-material.md)).
+- `examples/nets.cyr`: six shapes with their skins in front of them, or packed on one board.
 
 ### Changed
-- The fuzzer lays its models flat and measures every promise.
+- There is a new error, `KATACHI_ERR_ROOM`, for a texture with too few texels for its pieces.
+- The fuzzer lays its models flat and packs them, and measures every promise.
 
 ### Performance
 - On a Ryzen 7 5800H with a load of 5, with lengths a fifth off at most: a box with round edges is laid flat in 21 ms, a ball of 1,024 faces in 37 ms, and one of 16,384 in 1.15 s.
+- 128 loose pieces are packed in 0.3 s, and 1,024 in 1.4 s.
 
 ## [0.2.0] - 2026-12-29
 
