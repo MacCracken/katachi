@@ -13,17 +13,22 @@ fn _katachi_part_away(m: *KatachiMesh, part): i64 {
     _katachi_draft_put(m, part, &d);
     var p: *_KatachiPart = _katachi_part_at(m, part);
     p.gone = 1;
+    var above = p.hangs;                             # what hung on it hangs on what it hung on
+    p.hangs = 0;
+    p.turns = 0;
     p.textured = 0;
     p.apart = 0;
     p.thinnest = 0.0;
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
         p = _katachi_part_at(m, i);
         if (p.instead == part) { p.instead = 0; }
+        if (p.hangs == part) { p.hangs = above; }
     }
     return 0;
 }
 
-# Takes `part` away. The other parts keep their numbers, and nothing has this one any more. An error code.
+# Takes `part` away. The other parts keep their numbers, and nothing has this one any more. What hung on it stays, and
+# hangs on what it hung on. An error code.
 fn katachi_delete(m: *KatachiMesh, part): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
@@ -33,7 +38,7 @@ fn katachi_delete(m: *KatachiMesh, part): i64 {
 
 # Makes `other` a piece of `part`. Its vertices and faces come behind those that are there, with their materials, and
 # `other` is no part any more. What was said about `part`, such as katachi_textured, holds for all of it. Vertices of
-# both in the same place are still two: see katachi_weld. An error code.
+# both in the same place are still two: see katachi_weld. What hung on `other` hangs on `part`. An error code.
 fn katachi_join(m: *KatachiMesh, part, other): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (_katachi_is_part(m, part) == 0 || _katachi_is_part(m, other) == 0 || part == other) {
@@ -52,7 +57,17 @@ fn katachi_join(m: *KatachiMesh, part, other): i64 {
         var c: *_KatachiCorner = _katachi_draft_corner_at(&d, i);
         c.vertex = c.vertex + points;
     }
-    if (_katachi_draft_put(m, part, &d) == 1) { _katachi_part_away(m, other); }
+    if (_katachi_draft_put(m, part, &d) == 1) {
+        # What hung on the other one hangs on this one, and this one, if it hung there itself, on what is above it.
+        var p: *_KatachiPart = _katachi_part_at(m, part);
+        var q: *_KatachiPart = _katachi_part_at(m, other);
+        if (_katachi_hangs(m, part, other) == 1) { p.hangs = q.hangs; }
+        for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+            q = _katachi_part_at(m, i);
+            if (q.hangs == other && i != part) { q.hangs = part; }
+        }
+        _katachi_part_away(m, other);
+    }
     _katachi_draft_drop(&d);
     return m.error;
 }

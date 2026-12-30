@@ -2,7 +2,8 @@
 # floor that takes the shadow.
 #
 # Two things are painted so that nobody overlooks them. The inside of a surface is magenta: one sees it where a face is
-# missing or turned the wrong way. Open edges are red (view/edges.cyr).
+# missing or turned the wrong way. What can be seen through is left out: there one looks at the inside of its far wall,
+# and rightly so. Open edges are red (view/edges.cyr).
 
 enum KvMode {
     KV_SHADED = 0;                                   # the materials
@@ -355,7 +356,7 @@ fn kv_studio(k: *KvStudio, ctx, s: *KvScene, mode, plain): cstring {
         var ib: *KatachiBuf = _kv_indices(g);
         if (ib.len == 0) { continue; }
         if (m.two_sided == 1) { ok = _kv_inside(g, vb, ib, 0); }
-        elif (plain == 0) { ok = _kv_inside(g, &inside_v, &inside_i, &magenta); }
+        elif (plain == 0 && m.kind == KV_OPAQUE) { ok = _kv_inside(g, &inside_v, &inside_i, &magenta); }
         if (ok == 1 && mode == KV_NORMALS) { _kv_color_normals(g); }
         for (var j = 0; j < vb.len && m.kind != KV_BLEND; j = j + 1) {
             store32(vb.ptr + j * _KV_VERTEX + 44, f32_from(1.0));       # the vertices' own alpha means nothing here
@@ -453,12 +454,22 @@ fn _kv_light_up(k: *KvStudio, s: *KvScene, c: *KvCamera): i64 {
     return ok;
 }
 
+# One channel of a color that glows: soorat 2.1.0 has no glow for such a mesh, so it is drawn as bright as it glows in
+# an even light, and its own color hardly counts.
+fn _kv_lit(own: f64, glow: f64, strength: f64): f64 {
+    if (strength == 0.0) { return own; }
+    var sum: f64 = own * 0.2 + glow * strength;
+    if (sum > 1.0) { return 1.0; }
+    return sum;
+}
+
 # Draws one mesh in the light of `room` over what is there. The first clears the picture to `back` (an SrColor); for the
 # others that is 0.
 fn _kv_draw_mesh(k: *KvStudio, mesh, skin, m: *KvMaterial, room, target, depth, back): i64 {
     var u: u8[32];
     memset(&u, 0, 32);
-    _kv_put3(&u, m.red, m.green, m.blue);
+    _kv_put3(&u, _kv_lit(m.red, m.glow_red, m.glow), _kv_lit(m.green, m.glow_green, m.glow),
+      _kv_lit(m.blue, m.glow_blue, m.glow));
     var alpha: f64 = m.alpha;
     if (m.kind != KV_BLEND) {
         alpha = 1.0;                                 # a picture has its holes already; without one there is one alpha
@@ -560,6 +571,10 @@ fn kv_draw(k: *KvStudio, s: *KvScene, c: *KvCamera, width, height, out): cstring
     plain.image = -1;
     plain.metal = 0.0;
     plain.rough = 1.0;
+    plain.glow = 0.0;
+    plain.glow_red = 0.0;
+    plain.glow_green = 0.0;
+    plain.glow_blue = 0.0;
     var white = load64(k.white + 24);
     if (ok == 1 && k.floor != 0) {
         ok = _kv_draw_mesh(k, k.floor, white, &plain, k.room, target, depth, first);
@@ -579,7 +594,7 @@ fn kv_draw(k: *KvStudio, s: *KvScene, c: *KvCamera, width, height, out): cstring
             }
             if (k.mode != KV_SHADED) { m = &plain; }
             var room = k.room;
-            if (k.mode == KV_NORMALS) { room = k.flat; }
+            if (k.mode == KV_NORMALS || m.glow > 0.0) { room = k.flat; }
             ok = _kv_draw_mesh(k, k.meshes[i], skin, m, room, target, depth, first);
             first = 0;
         }

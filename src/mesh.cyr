@@ -16,8 +16,10 @@ struct _KatachiFace { first; count; material; part; }            # first: its fi
 # thinnest: see src/walls.cyr. gone: 1 for a part that was taken away and only has its number (src/join.cyr). rounds:
 # how often the numbers of its faces, edges and vertices have come to mean something else, a word for each
 # KatachiElement.
+# hangs: the part it hangs on, or 0. turns: 1 when its pivot was said, else that is the origin (src/hang.cyr).
 struct _KatachiPart {
     name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64; gone; rounds: i64[3];
+    hangs; turns; pivot_x: f64; pivot_y: f64; pivot_z: f64;
 }
 
 # Where a table is seen from, and its units (src/table.cyr). from: a KatachiSide, or 0 when no viewer is set. The viewer

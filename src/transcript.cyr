@@ -209,6 +209,10 @@ fn _katachi_say_argument(w: *_KatachiScribe, i, k, a: *KatachiArg, text): i64 {
         } else { _katachi_say_quote(w, text); }
         return 1;
     }
+    if (text == 0) {                                 # none, where that is allowed
+        _katachi_say_to(w, "0");
+        return 1;
+    }
     if (streq(text, "all") == 1 && record == 0) {
         _katachi_say_to(w, "KATACHI_ALL");
         return 1;

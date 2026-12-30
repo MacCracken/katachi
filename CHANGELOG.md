@@ -13,6 +13,11 @@ What games and windows still missed.
   ([ADR 0037](docs/adr/0037-textures-go-on-chosen-faces.md)).
 
 ### Added
+- **hang** — `katachi_pivot` says where a part turns, and `katachi_hang` hangs it on another one: a wheel on a cart. The file has it as nodes, and here moving, turning, scaling and copying a part takes along what hangs on it. Models in
+  which nothing hangs have the same bytes as before ([ADR 0039](docs/adr/0039-what-hangs-goes-along.md)).
+- **hang** — `katachi_place` puts a part on, under or beside another one, and `katachi_center` in its middle. `katachi_bounds` and `katachi_volume` tell how large a part is.
+- **material** — `katachi_see_through` makes glass, `katachi_holes` leaves and fences, and `katachi_glow` lamps and screens, with a map of its own, `KATACHI_GLOW_MAP` ([ADR 0038](docs/adr/0038-what-is-seen-through-and-what-glows.md)).
+- **katachi-view** — it shows glass and holes without painting their inside magenta, and what glows as bright.
 - **uv** — textures are laid on chosen faces, together or each by itself, with `katachi_uv_box_chosen`, `_flat_chosen` and `_fit_chosen`, and the picture there is moved, turned and scaled with `_move_chosen`, `_turn_chosen` and
   `_scale_chosen`.
 - **pick** — a face that was picked has the place on its texture in `hit.u` and `hit.v`.

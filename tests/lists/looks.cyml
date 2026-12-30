@@ -221,3 +221,97 @@ name = "near leaf"
 do = "instead"
 part = "near leaf"
 other = "leaf"
+
+[[entries]]
+do = "material"
+name = "glass"
+rgb = 0xD0E8F0
+rough = 0.05
+
+[[entries]]
+do = "see_through"
+material = "glass"
+opacity = 0.3
+
+[[entries]]
+do = "material"
+name = "lamp"
+rgb = 0xFFF0C0
+rough = 1
+
+[[entries]]
+do = "glow"
+material = "lamp"
+rgb = 0xFFD080
+strength = 5
+
+[[entries]]
+do = "material"
+name = "net"
+rgb = 0xFFFFFF
+rough = 1
+
+[[entries]]
+do = "holes"
+material = "net"
+limit = 0.5
+
+[[entries]]
+do = "map_file"
+material = "net"
+map = "glow"
+file = "examples/textures/cloth-color.png"
+
+[[entries]]
+do = "box"
+name = "pane"
+width = 0.4
+height = 0.5
+depth = 0.02
+
+[[entries]]
+do = "move"
+part = "pane"
+x = -1
+y = 0.3
+
+[[entries]]
+do = "paint"
+part = "pane"
+material = "glass"
+
+[[entries]]
+do = "sphere"
+name = "bulb"
+radius = 0.1
+segments = 12
+rings = 8
+
+[[entries]]
+do = "move"
+part = "bulb"
+x = -1
+y = 0.3
+z = -0.3
+
+[[entries]]
+do = "paint"
+part = "bulb"
+material = "lamp"
+
+[[entries]]
+do = "plane"
+name = "curtain"
+width = 0.4
+depth = 0.4
+
+[[entries]]
+do = "move"
+part = "curtain"
+x = -1
+z = 0.5
+
+[[entries]]
+do = "paint"
+part = "curtain"
+material = "net"

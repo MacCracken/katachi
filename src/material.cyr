@@ -3,11 +3,21 @@
 # These are the numbers of glTF 2.0's metallic-roughness material. Colors are given as they appear on a screen,
 # 0xRRGGBB in sRGB, and stored as the linear values that glTF takes.
 
+# What can be seen through a surface.
+enum KatachiSurface {
+    KATACHI_SOLID = 0;               # nothing
+    KATACHI_HOLES = 1;               # what is behind its holes: where the color map has little alpha
+    KATACHI_GLASS = 2;               # what is behind it, more or less
+}
+
 # A material. red, green, blue: its color as linear values, from 0 to 1. metal and rough are as they were given, and
-# two_sided is 1 when both sides are seen. color_map, normal_map, orm_map: the numbers of its pictures, or 0
-# (src/image.cyr).
-struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; color_map;
-    normal_map; orm_map; }
+# two_sided is 1 when both sides are seen. surface: a KatachiSurface, and opacity and limit belong to it. glow: how
+# bright it glows, 0 when it doesn't, in the color glow_red, glow_green and glow_blue, linear as well. color_map,
+# normal_map, orm_map, glow_map: the numbers of its pictures, or 0 (src/image.cyr).
+struct KatachiMaterial {
+    name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; surface; opacity: f64; limit: f64;
+    glow: f64; glow_red: f64; glow_green: f64; glow_blue: f64; color_map; normal_map; orm_map; glow_map;
+}
 
 # Material `id`, from 1.
 fn _katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial {
@@ -84,6 +94,7 @@ fn katachi_material(m: *KatachiMesh, name: cstring, rgb, metal: f64, rough: f64)
     a.blue = _katachi_linear(rgb & 255);
     a.metal = metal;
     a.rough = rough;
+    a.opacity = 1.0;
     return katachi_materials(m);
 }
 
@@ -94,6 +105,58 @@ fn katachi_two_sided(m: *KatachiMesh, id): i64 {
     if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
     var a: *KatachiMaterial = _katachi_material_at(m, id);
     a.two_sided = 1;
+    return KATACHI_ERR_NONE;
+}
+
+# Material `id`, to be changed: or 0 with an error noted.
+fn _katachi_material_of(m: *KatachiMesh, id): *KatachiMaterial {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (id < 1 || id > katachi_materials(m)) {
+        _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
+        return 0;
+    }
+    return _katachi_material_at(m, id);
+}
+
+# Lets what is behind material `id` be seen through it. `opacity` is how much of that it hides: 0.2 for a window, 0.6
+# for dark glass. The alpha of a color map is multiplied with it, so 1 leaves it to the picture. Without this call that
+# alpha means nothing. An error code.
+fn katachi_see_through(m: *KatachiMesh, id, opacity: f64): i64 {
+    var a: *KatachiMaterial = _katachi_material_of(m, id);
+    if (a == 0) { return m.error; }
+    if (!(opacity >= 0.0 && opacity <= 1.0)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
+    a.surface = KATACHI_GLASS;
+    a.opacity = opacity;
+    return KATACHI_ERR_NONE;
+}
+
+# Gives material `id` holes where the alpha of its color map is less than `limit`, and makes it solid elsewhere: for
+# leaves, a fence or a net on flat faces. 0.5 suits most pictures. Such a surface is mostly two-sided as well. An error
+# code.
+fn katachi_holes(m: *KatachiMesh, id, limit: f64): i64 {
+    var a: *KatachiMaterial = _katachi_material_of(m, id);
+    if (a == 0) { return m.error; }
+    if (!(limit > 0.0 && limit <= 1.0)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
+    a.surface = KATACHI_HOLES;
+    a.opacity = 1.0;
+    a.limit = limit;
+    return KATACHI_ERR_NONE;
+}
+
+# Lets material `id` glow in the color `rgb`, 0xRRGGBB, whatever light falls on it: a lamp, a screen, embers. `strength`
+# is how bright: with 1 it looks as the color does in full light, and more makes it brighter than white paper. It lights
+# nothing around it; that is a light's work, in the program that shows the model. A glow map is multiplied with it. An
+# error code.
+fn katachi_glow(m: *KatachiMesh, id, rgb, strength: f64): i64 {
+    var a: *KatachiMaterial = _katachi_material_of(m, id);
+    if (a == 0) { return m.error; }
+    if (rgb < 0 || rgb > 0xFFFFFF || !(strength >= 0.0) || _katachi_near(strength) == 0) {
+        return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
+    }
+    a.glow = strength;
+    a.glow_red = _katachi_linear(rgb >> 16);
+    a.glow_green = _katachi_linear((rgb >> 8) & 255);
+    a.glow_blue = _katachi_linear(rgb & 255);
     return KATACHI_ERR_NONE;
 }
 

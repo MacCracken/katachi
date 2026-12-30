@@ -174,6 +174,12 @@ fn mesh_sum(m: *KatachiMesh): i64 {
     for (var i = 0; i < b.len * sizeof(_KatachiCorner); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
     b = _katachi_faces(m);
     for (var i = 0; i < b.len * sizeof(_KatachiFace); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        var p = _katachi_part_at(m, i);              # what it hangs on, and its pivot
+        for (var k = 0; k < 5; k = k + 1) {
+            sum = (sum ^ load64(p + offsetof(_KatachiPart, hangs) + 8 * k)) * 0x100000001B3;
+        }
+    }
     return sum;
 }
 
@@ -641,6 +647,74 @@ fn textures(m: *KatachiMesh) {
 
 var laid = 0;
 
+# 1 when nobody hangs on itself, or on what isn't there, by however many others.
+fn hang_right(m: *KatachiMesh): i64 {
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        var p: *_KatachiPart = _katachi_part_at(m, i);
+        var far = 0;
+        while (p.hangs != 0 && far <= katachi_parts(m)) {
+            if (_katachi_is_part(m, p.hangs) == 0) { return 0; }
+            p = _katachi_part_at(m, p.hangs);
+            far = far + 1;
+        }
+        if (far > katachi_parts(m)) { return 0; }
+    }
+    return 1;
+}
+
+# Hangs a part on another, says where it turns, or puts it beside another. What is refused changes nothing.
+fn hang(m: *KatachiMesh, part) {
+    var other = below(katachi_parts(m) + 2);
+    var before = mesh_sum(m);
+    var good = writable(m);
+    var k = below(6);
+    var gap: f64 = size();
+    var side = below(8);
+    var bad = 0;
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (k < 2) { bad = katachi_hang(m, part, other); }
+    if (k == 2) { bad = katachi_pivot(m, part, size(), size(), size()); }
+    if (k == 3 || k == 4) { bad = katachi_place(m, part, side, other, gap); }
+    if (k == 5) { bad = katachi_center(m, part, other, below(4)); }
+    if (bad != KATACHI_ERR_NONE) {
+        if (mesh_sum(m) != before) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return 0;
+    }
+    if (k < 5 && good == 1 && writable(m) == 0) { broken = broken + 1; }
+    if (k != 3 && k != 4) { return 0; }
+    var a: f64[6];
+    var b: f64[6];
+    _katachi_extent(m, part, 0, &a, &a + 24);
+    _katachi_extent(m, other, 1, &b, &b + 24);
+    var axis = KATACHI_Z;
+    if (side == KATACHI_LEFT || side == KATACHI_RIGHT) { axis = KATACHI_X; }
+    if (side >= KATACHI_TOP) { axis = KATACHI_Y; }
+    var between: f64 = a[axis] - b[3 + axis];
+    if (side == KATACHI_BACK || side == KATACHI_LEFT || side == KATACHI_BOTTOM) { between = b[axis] - a[3 + axis]; }
+    var large: f64 = 1.0;                            # an error is as large as the last digits of the largest number
+    for (var i = 0; i < 6; i = i + 1) { large = large + f64_abs(a[i]) + f64_abs(b[i]); }
+    if (!(f64_abs(between - gap) <= large * 0.00000000001)) { broken = broken + 1; }
+    placed = placed + 1;
+    return 0;
+}
+
+var placed = 0;
+
+# Gives a material another surface. What is refused changes nothing that is written.
+fn surface(m: *KatachiMesh) {
+    var id = below(4);
+    var k = below(3);
+    var good = writable(m);
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (k == 0) { katachi_see_through(m, id, size()); }
+    if (k == 1) { katachi_holes(m, id, size() / 4.0); }
+    if (k == 2) { katachi_glow(m, id, next() & 0x1FFFFFF, size()); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (good == 1 && m.error == KATACHI_ERR_NONE && writable(m) == 0) { broken = broken + 1; }
+    return 0;
+}
+
 # 1 when a face of `part` has more corners than tests/pieces.cyr can count.
 fn too_many_corners(m: *KatachiMesh, part): i64 {
     for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
@@ -918,7 +992,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(69);
+    var k = below(74);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -935,7 +1009,9 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 65) { joined(m, part); }
+    if (k >= 71) { hang(m, part); }
+    if (k == 69 || k == 70) { surface(m); }
+    if (k >= 65 && k < 69) { joined(m, part); }
     if (k >= 61 && k < 65) { opened(m, part); }
     if (k >= 57 && k < 61) { reshape(m, part); }
     if (k >= 55 && k < 57) { light(m, part); }

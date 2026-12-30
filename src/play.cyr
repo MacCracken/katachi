@@ -193,6 +193,10 @@ fn _katachi_with_arg(s: *KatachiSteps, m: *KatachiMesh, g: *_KatachiStage, i, k,
         return 1;
     }
     if (a.kind < KATACHI_ARG_PART) { return _katachi_with_list(s, m, g, i, k, a, text, w); }
+    if (a.makes == 0 && text == 0) {                 # none, where that is allowed
+        _katachi_with_word(w, 0);
+        return 1;
+    }
     if (a.makes == 0) {
         var is = _katachi_meant(m, g, a.kind, text);
         if (is == 0) {

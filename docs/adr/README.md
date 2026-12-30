@@ -58,3 +58,5 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0035](0035-a-part-that-went-away-leaves-its-number.md) | A part that went away leaves its number, and joined vertices keep a place that there was | — |
 | [0036](0036-a-choice-knows-when-it-is-too-old.md) | A choice knows when it is too old, and is refused then | — |
 | [0037](0037-textures-go-on-chosen-faces.md) | Textures go on chosen faces, together or each by itself | — |
+| [0038](0038-what-is-seen-through-and-what-glows.md) | What is seen through and what glows is said in glTF's own terms | — |
+| [0039](0039-what-hangs-goes-along.md) | What hangs on a part goes along with it | — |

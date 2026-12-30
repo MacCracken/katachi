@@ -126,8 +126,8 @@ edges can be cut as well as chosen; and a list says with a step that one thing s
 
 - [x] **9.1 A choice that is too old is refused** (2026-12-30). It named other faces or edges then, without a word ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)).
 - [x] **9.2 Textures on chosen faces** (2026-12-30), moved, turned and scaled there; and a pick says where on the picture it is, for a program that paints ([ADR 0037](../adr/0037-textures-go-on-chosen-faces.md)).
-- [ ] **9.3 Glass, glow, and surfaces with holes.**
-- [ ] **9.4 Pivots, parts that hang on others, sizes, and a step that places.**
+- [x] **9.3 Glass, glow, and surfaces with holes** (2026-12-30), as glTF has them ([ADR 0038](../adr/0038-what-is-seen-through-and-what-glows.md)).
+- [x] **9.4 Pivots, parts that hang on others, sizes, and a step that places** (2026-12-30). What hangs on a part goes along with it, in the file and here ([ADR 0039](../adr/0039-what-hangs-goes-along.md)).
 - [ ] **9.5 Rings and rows of edges, and a cut along a ring; growing a choice; splitting faces off, doubling them, and turning them over.**
 - [ ] **Release 0.7.0**
 

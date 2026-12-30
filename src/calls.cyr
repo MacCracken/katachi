@@ -112,6 +112,10 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("move", "m part:part x:n0 y:n0 z:n0", &katachi_move);
     _katachi_call("turn", "m part:part axis:0x/y/z degrees:n", &katachi_turn);
     _katachi_call("scale", "m part:part x:n1 y:n1 z:n1", &katachi_scale);
+    _katachi_call("pivot", "m part:part x:n0 y:n0 z:n0", &katachi_pivot);
+    _katachi_call("hang", "m part:part on:part?", &katachi_hang);
+    _katachi_call("place", "m part:part side:1front/back/left/right/top/bottom other:part gap:n0", &katachi_place);
+    _katachi_call("center", "m part:part other:part axis:0x/y/z", &katachi_center);
     _katachi_call("vertex_to", "m part:part vertex:w x:n0 y:n0 z:n0", &katachi_vertex_to);
     _katachi_call("choose_faces", "m part:part name:choice+", &katachi_choose_faces);
     _katachi_call("choose_edges", "m part:part name:choice+", &katachi_choose_edges);
@@ -155,8 +159,11 @@ fn _katachi_calls_edits(): i64 {
 # Materials, textures, light, and what `check` and tables are to know.
 fn _katachi_calls_looks(): i64 {
     _katachi_call("material", "m name:material+ rgb:c metal:n0 rough:n", &katachi_material);
-    _katachi_call("map_file", "m material:material map:1color/normal/orm file:t", &katachi_map_file);
+    _katachi_call("map_file", "m material:material map:1color/normal/orm/glow file:t", &katachi_map_file);
     _katachi_call("two_sided", "m material:material", &katachi_two_sided);
+    _katachi_call("see_through", "m material:material opacity:n", &katachi_see_through);
+    _katachi_call("holes", "m material:material limit:n", &katachi_holes);
+    _katachi_call("glow", "m material:material rgb:c strength:n1", &katachi_glow);
     _katachi_call("paint", "m part:part material:material", &katachi_paint);
     _katachi_call("textured", "m part:part once:b", &katachi_textured);
     _katachi_call("uv_box", "m part:part size:n", &katachi_uv_box);

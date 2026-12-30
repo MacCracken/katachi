@@ -14,6 +14,8 @@ enum KatachiSide {
     KATACHI_BACK = 2;
     KATACHI_LEFT = 3;
     KATACHI_RIGHT = 4;
+    KATACHI_TOP = 5;                 # nobody looks at a table from there; for katachi_place
+    KATACHI_BOTTOM = 6;
 }
 
 const KATACHI_MAX_TABLE_TRIANGLES = 512;                      # the most triangles a table may have

@@ -22,41 +22,51 @@ fn _katachi_range(m: *KatachiMesh, part, from: *i64, to: *i64): i64 {
     return 1;
 }
 
-# Moves the vertices of `part` through the matrix of 12 numbers at `t`. Nothing moves when one would land too far away.
-fn _katachi_apply(m: *KatachiMesh, part, t: *f64): i64 {
+# Moves the vertices of `part`, and of all that hangs on it unless `alone` is 1, through the matrix of 12 numbers at
+# `t`, and their pivots. Nothing moves when one would land too far away.
+fn _katachi_apply(m: *KatachiMesh, part, t: *f64, alone): i64 {
     var from: i64[1];
     var to: i64[1];
     if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
     for (var pass = 0; pass < 2; pass = pass + 1) {
-        for (var i = from[0]; i < to[0]; i = i + 1) {
-            var v: *_KatachiVertex = _katachi_vertex_at(m, i);
-            var x: f64 = t[0] * v.x + t[1] * v.y + t[2] * v.z + t[3];
-            var y: f64 = t[4] * v.x + t[5] * v.y + t[6] * v.z + t[7];
-            var z: f64 = t[8] * v.x + t[9] * v.y + t[10] * v.z + t[11];
-            if (pass == 0) {
-                if (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) {
-                    var at = part;
-                    if (part == KATACHI_ALL) { at = 0; }
-                    return _katachi_fail(m, KATACHI_ERR_SIZE, at, -1);
-                }
-            } else {
-                v.x = x + 0.0;
-                v.y = y + 0.0;
-                v.z = z + 0.0;
+        for (var id = 1; id <= katachi_parts(m); id = id + 1) {
+            if (_katachi_concerns(m, part, id, alone) == 0) { continue; }
+            var p: *_KatachiPart = _katachi_part_at(m, id);
+            var ok = 1;
+            for (var i = p.first_vertex; i < p.first_vertex + p.vertices && ok == 1; i = i + 1) {
+                ok = _katachi_through(t, _katachi_vertex_at(m, i), pass);
             }
+            var at: f64[3];
+            hvec3d_set(&at, p.pivot_x, p.pivot_y, p.pivot_z);
+            if (p.turns == 1 && ok == 1) { ok = _katachi_through(t, &at, pass); }
+            if (ok == 0) {
+                if (part == KATACHI_ALL) { id = 0; }
+                return _katachi_fail(m, KATACHI_ERR_SIZE, id, -1);
+            }
+            p.pivot_x = at[0];
+            p.pivot_y = at[1];
+            p.pivot_z = at[2];
         }
     }
     return KATACHI_ERR_NONE;
 }
 
+# Moves the place at `v`, 3 f64, through the matrix at `t`, only with `write` 1. 1, or 0 when it would be too far away.
+fn _katachi_through(t: *f64, v: *f64, write): i64 {
+    var x: f64 = t[0] * v[0] + t[1] * v[1] + t[2] * v[2] + t[3];
+    var y: f64 = t[4] * v[0] + t[5] * v[1] + t[6] * v[2] + t[7];
+    var z: f64 = t[8] * v[0] + t[9] * v[1] + t[10] * v[2] + t[11];
+    if (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) { return 0; }
+    if (write == 1) { hvec3d_set(v, x + 0.0, y + 0.0, z + 0.0); }
+    return 1;
+}
+
 # Turns the faces of `part` inside out: the corners go the other way around.
 fn _katachi_flip(m: *KatachiMesh, part): i64 {
-    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
-        if (part == KATACHI_ALL || part == i) { _katachi_renumbered(m, i, _KATACHI_NEW_EDGES); }
-    }
-    for (var i = 0; i < katachi_faces(m); i = i + 1) {
+    _katachi_renumbered(m, part, _KATACHI_NEW_EDGES);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    for (var i = p.first_face; i < p.first_face + p.faces; i = i + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, i);
-        if (part != KATACHI_ALL && f.part != part) { continue; }
         var a = 0;
         var b = f.count - 1;
         while (a < b) {
@@ -101,8 +111,11 @@ fn katachi_vertex_to(m: *KatachiMesh, part, vertex, x: f64, y: f64, z: f64): i64
     return KATACHI_ERR_NONE;
 }
 
-# Moves `part` by (x, y, z) metres.
+# Moves `part` by (x, y, z) metres, with all that hangs on it (src/hang.cyr). An error code.
 fn katachi_move(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
+    return _katachi_move_by(m, part, x, y, z, 0);
+}
+fn _katachi_move_by(m: *KatachiMesh, part, x: f64, y: f64, z: f64, alone): i64 {
     var t: f64[12];
     memset(&t, 0, 96);
     t[0] = 1.0;
@@ -111,11 +124,15 @@ fn katachi_move(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
     t[3] = x;
     t[7] = y;
     t[11] = z;
-    return _katachi_apply(m, part, &t);
+    return _katachi_apply(m, part, &t, alone);
 }
 
-# Scales `part` by x, y and z, seen from the origin. A negative number mirrors it, and its faces still look outward.
+# Scales `part` by x, y and z, seen from the origin, with all that hangs on it. A negative number mirrors it, and its
+# faces still look outward. An error code.
 fn katachi_scale(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
+    return _katachi_scale_by(m, part, x, y, z, 0);
+}
+fn _katachi_scale_by(m: *KatachiMesh, part, x: f64, y: f64, z: f64, alone): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (x == 0.0 || y == 0.0 || z == 0.0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     var t: f64[12];
@@ -123,9 +140,11 @@ fn katachi_scale(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
     t[0] = x;
     t[5] = y;
     t[10] = z;
-    if (_katachi_apply(m, part, &t) != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_apply(m, part, &t, alone) != KATACHI_ERR_NONE) { return m.error; }
     var mirrored = (x < 0.0) ^ (y < 0.0) ^ (z < 0.0);
-    if (mirrored == 1) { _katachi_flip(m, part); }
+    for (var i = 1; i <= katachi_parts(m) && mirrored == 1; i = i + 1) {
+        if (_katachi_concerns(m, part, i, alone) == 1) { _katachi_flip(m, i); }
+    }
     return KATACHI_ERR_NONE;
 }
 
@@ -145,7 +164,7 @@ fn _katachi_sincos(degrees: f64, s: *f64, c: *f64): i64 {
 }
 
 # Turns `part` by `degrees` about an axis through the origin, KATACHI_X, KATACHI_Y or KATACHI_Z: counter-clockwise
-# for someone the axis points at.
+# for someone the axis points at. All that hangs on it turns along. An error code.
 fn katachi_turn(m: *KatachiMesh, part, axis, degrees: f64): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (_katachi_near(degrees) == 0 || axis < KATACHI_X || axis > KATACHI_Z) {
@@ -154,11 +173,11 @@ fn katachi_turn(m: *KatachiMesh, part, axis, degrees: f64): i64 {
     var s: f64[1];
     var c: f64[1];
     _katachi_sincos(degrees, &s, &c);
-    return _katachi_turn_by(m, part, axis, s[0], c[0]);
+    return _katachi_turn_by(m, part, axis, s[0], c[0], 0);
 }
 
 # The same with the sine and cosine of the angle.
-fn _katachi_turn_by(m: *KatachiMesh, part, axis, s: f64, c: f64): i64 {
+fn _katachi_turn_by(m: *KatachiMesh, part, axis, s: f64, c: f64, alone): i64 {
     var a = (axis + 1) % 3;                          # the turn goes from axis a towards axis b
     var b = (axis + 2) % 3;
     var t: f64[12];
@@ -168,5 +187,5 @@ fn _katachi_turn_by(m: *KatachiMesh, part, axis, s: f64, c: f64): i64 {
     t[b * 5] = c;
     t[a * 4 + b] = -s;
     t[b * 4 + a] = s;
-    return _katachi_apply(m, part, &t);
+    return _katachi_apply(m, part, &t, alone);
 }

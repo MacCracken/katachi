@@ -339,6 +339,39 @@ fn main() {
     assert_eq(wrong_normals(&s), 0, "an uneven scale and a turn");
     kv_drop(&s);
 
+    test_group("what hangs on something is where it was made");
+    katachi_box(&m, "cart", 4.0, 1.0, 2.0);
+    katachi_move(&m, katachi_box(&m, "wheel", 1.0, 1.0, 0.5), 1.5, -0.5, 1.0);
+    katachi_move(&m, katachi_box(&m, "bolt", 0.25, 0.25, 0.25), 1.5, -0.5, 1.5);
+    katachi_pivot(&m, 1, -7.0, 2.0, 3.0);
+    katachi_pivot(&m, 2, 1.5, -0.5, 1.0);
+    katachi_hang(&m, 3, 2);
+    katachi_hang(&m, 2, 1);
+    through_file(&m, &s);
+    assert(box_is(&s, -2.0, -1.0, -1.0, 2.0, 0.5, 1.625), "a cart, its wheel and a bolt, each in another's space");
+    assert_close(volume(&s), 8.515625, 1, "8 and a half cubic metres, and a sixty-fourth");
+    kv_drop(&s);
+    katachi_drop(&m);
+
+    test_group("glass, holes and glow");
+    var glass = katachi_material(&m, "glass", 0x80C0FF, 0.0, 0.1);
+    katachi_see_through(&m, glass, 0.25);
+    var net = katachi_material(&m, "net", 0xFFFFFF, 0.0, 1.0);
+    katachi_holes(&m, net, 0.75);
+    var lamp = katachi_material(&m, "lamp", 0xFFFFFF, 0.0, 1.0);
+    katachi_glow(&m, lamp, 0xFF0000, 3.0);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    through_file(&m, &s);
+    var one: *KvMaterial = kv_material(&s, 0);
+    assert(one.kind == KV_BLEND && one.alpha == 0.25 && one.glow == 0.0, "one sees through a quarter of glass");
+    one = kv_material(&s, 1);
+    assert(one.kind == KV_MASK && one.cutoff == 0.75, "a net has holes");
+    one = kv_material(&s, 2);
+    assert(one.kind == KV_OPAQUE && one.glow == 3.0 && one.glow_red == 1.0 && one.glow_green == 0.0,
+      "a lamp glows red");
+    kv_drop(&s);
+    katachi_drop(&m);
+
     test_group("a box faces outward after the way through a file");
     katachi_box(&m, "box", 1.0, 2.0, 3.0);
     through_file(&m, &s);

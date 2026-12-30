@@ -413,7 +413,8 @@ PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --norma
     "nets:nets:--view 0,50" "urn:urn:--view 20,12" "urn-far:urn-far:--view 20,12" "bracket:bracket:--view 30,28"
     "panes:panes:--view front --plain" "tiles:tiles:--view corner"
     "mug:examples/mug.cyml:--view 60,35 --set width=0.12 --mark 150,125"
-    "anvil:examples/anvil.cyml:--view 35,25")
+    "anvil:examples/anvil.cyml:--view 35,25" "looks:tests/lists/looks.cyml:--view 160,20"
+    "hang:tests/lists/hang.cyml:--view 30,25")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()

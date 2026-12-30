@@ -5,11 +5,12 @@
 
 # Which map a picture is, with the channels that glTF gives them. KATACHI_COLOR_MAP: colors in sRGB.
 # KATACHI_NORMAL_MAP: directions, y pointing up. KATACHI_ORM_MAP: occlusion in red, roughness in green, metalness in
-# blue.
+# blue. KATACHI_GLOW_MAP: colors in sRGB, black where nothing glows.
 enum KatachiMap {
     KATACHI_COLOR_MAP = 1;
     KATACHI_NORMAL_MAP = 2;
     KATACHI_ORM_MAP = 3;
+    KATACHI_GLOW_MAP = 4;
 }
 
 # The two kinds of picture that glTF knows.
@@ -97,10 +98,11 @@ fn _katachi_image_add(m: *KatachiMesh, bytes, len, sort): i64 {
 }
 
 # Gives material `id` the PNG or JPEG in the `len` bytes at `bytes` as its map `map`, a KatachiMap; they are copied. The
-# material's own color, metal and roughness multiply what the maps say, so 0xFFFFFF, 1.0 and 1.0 show them as they are.
+# material's own color, metal, roughness and glow multiply what the maps say, so 0xFFFFFF, 1.0 and 1.0 show them as they
+# are. A glow map makes the material glow as it says, unless katachi_glow has said something else.
 fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (id < 1 || id > katachi_materials(m) || map < KATACHI_COLOR_MAP || map > KATACHI_ORM_MAP) {
+    if (id < 1 || id > katachi_materials(m) || map < KATACHI_COLOR_MAP || map > KATACHI_GLOW_MAP) {
         return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
     }
     var sort = _katachi_image_sort(bytes, len);
@@ -111,6 +113,10 @@ fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
     if (map == KATACHI_COLOR_MAP) { a.color_map = image; }
     if (map == KATACHI_NORMAL_MAP) { a.normal_map = image; }
     if (map == KATACHI_ORM_MAP) { a.orm_map = image; }
+    if (map == KATACHI_GLOW_MAP) {
+        a.glow_map = image;
+        if (a.glow == 0.0) { katachi_glow(m, id, 0xFFFFFF, 1.0); }           # else it would stay dark
+    }
     return KATACHI_ERR_NONE;
 }
 
@@ -158,5 +164,5 @@ fn katachi_error_about(m: *KatachiMesh): cstring { return m.lost; }
 fn _katachi_mapped(m: *KatachiMesh, id): i64 {
     if (id == 0) { return 0; }
     var a: *KatachiMaterial = _katachi_material_at(m, id);
-    return a.color_map + a.normal_map + a.orm_map > 0;
+    return a.color_map + a.normal_map + a.orm_map + a.glow_map > 0;
 }

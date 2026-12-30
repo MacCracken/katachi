@@ -1,0 +1,173 @@
+# hang.cyr — parts that hang on others, the place about which a part turns, how large it is, and putting it somewhere.
+#
+#     katachi_pivot(m, wheel, 0.4, 0.2, 0.3);          # its axle
+#     katachi_hang(m, wheel, cart);                    # it goes where the cart goes
+#     katachi_place(m, lamp, KATACHI_TOP, table, 0.0);
+#
+# A game turns a wheel about its axle and moves a cart with all that is on it. So the file says where the axle is and
+# what hangs on what. Here it is the same: what is done to a whole part is done to all that hangs on it. The places of
+# all vertices stay those in the whole model, for a program that reads them.
+
+# 1 when `part` hangs on `on`, directly or by way of others.
+fn _katachi_hangs(m: *KatachiMesh, part, on): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    while (p.hangs > 0) {
+        if (p.hangs == on) { return 1; }
+        p = _katachi_part_at(m, p.hangs);
+    }
+    return 0;
+}
+
+# 1 when something that is done to `part` concerns part `i` as well: it is that part, or hangs on it, unless `alone` is
+# 1. All of them for KATACHI_ALL.
+fn _katachi_concerns(m: *KatachiMesh, part, i, alone): i64 {
+    if (_katachi_is_part(m, i) == 0) { return 0; }
+    if (part == KATACHI_ALL || part == i) { return 1; }
+    if (alone == 1) { return 0; }
+    return _katachi_hangs(m, i, part);
+}
+
+# Says about which place `part` turns: the axle of a wheel, the hinge of a door, the joint of a lamp. (x, y, z) is a
+# place in the model, and moves with the part from then on. In the file the part stands there and is made around it, so
+# that a game can turn it. An error code.
+fn katachi_pivot(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (_katachi_near(x) * _katachi_near(y) * _katachi_near(z) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE,
+          part, -1); }
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    p.turns = 1;
+    p.pivot_x = x + 0.0;
+    p.pivot_y = y + 0.0;
+    p.pivot_z = z + 0.0;
+    return KATACHI_ERR_NONE;
+}
+
+# Hangs `part` on the part `on`: moving, turning, scaling, copying and mirroring that one does the same to `part`, here
+# and in a game. 0 takes it off again. Nothing moves now. Painting, cutting and chosen faces concern a part alone.
+# KATACHI_ERR_PART when there is no such part, or `on` hangs on `part` itself. An error code.
+fn katachi_hang(m: *KatachiMesh, part, on): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    var ok = _katachi_is_part(m, part);
+    if (ok == 1 && on != 0) { ok = part != on && _katachi_is_part(m, on) == 1; }
+    if (ok == 1 && on != 0) { ok = _katachi_hangs(m, on, part) == 0; }
+    if (ok == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    p.hangs = on;
+    return KATACHI_ERR_NONE;
+}
+
+# The part that `part` hangs on, or 0 when it hangs on none; -1 when there is no such part.
+#must_use
+fn katachi_part_hangs(m: *KatachiMesh, part): i64 {
+    if (_katachi_is_part(m, part) == 0) { return -1; }
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    return p.hangs;
+}
+
+# The place about which `part` turns: 3 f64 at `out`. 1, or 0 when nobody has said it, or there is no such part.
+fn katachi_part_pivot(m: *KatachiMesh, part, out: *f64): i64 {
+    if (_katachi_is_part(m, part) == 0) { return 0; }
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    hvec3d_set(out, p.pivot_x, p.pivot_y, p.pivot_z);
+    return p.turns;
+}
+
+# ── how large ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The box around the parts that `part` concerns, at `low` and `high`: 1, or 0 when they have no vertex.
+fn _katachi_extent(m: *KatachiMesh, part, alone, low: *f64, high: *f64): i64 {
+    var none = 1;
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        if (_katachi_concerns(m, part, i, alone) == 0) { continue; }
+        var p: *_KatachiPart = _katachi_part_at(m, i);
+        for (var v = 0; v < p.vertices; v = v + 1) {
+            var at: *f64 = _katachi_vertex_at(m, p.first_vertex + v);
+            for (var k = 0; k < 3; k = k + 1) {
+                if (none == 1 || at[k] < low[k]) { low[k] = at[k]; }
+                if (none == 1 || at[k] > high[k]) { high[k] = at[k]; }
+            }
+            none = 0;
+        }
+    }
+    return none == 0;
+}
+
+# The box around `part`, or around all of them for KATACHI_ALL: its lowest and its highest corner, 3 f64 each. What
+# hangs on the part doesn't count. 1, or 0 when there is no such part or it has no vertices.
+fn katachi_bounds(m: *KatachiMesh, part, low: *f64, high: *f64): i64 {
+    if (part != KATACHI_ALL && _katachi_is_part(m, part) == 0) { return 0; }
+    return _katachi_extent(m, part, 1, low, high);
+}
+
+# How many cubic metres `part` holds, at `out`: for a weight, say. 1, or 0 when there is no such part, or it isn't
+# closed: every edge has to have two faces. Memory that is refused is 0, too. A part that is inside out has less than 0.
+fn katachi_volume(m: *KatachiMesh, part, out: *f64): i64 {
+    if (_katachi_is_part(m, part) == 0 || katachi_part_faces(m, part) == 0 || m.error != KATACHI_ERR_NONE) { return 0; }
+    var l: KatachiLinks;
+    if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) {
+        m.error = KATACHI_ERR_NONE;                  # reading leaves no error behind
+        return 0;
+    }
+    var many: *i64 = _katachi_i64s(l.many);
+    var closed = 1;
+    for (var i = 0; i < l.corners; i = i + 1) { if (many[i] != 2) { closed = 0; } }
+    katachi_links_drop(&l);
+    if (closed == 1) { out[0] = _katachi_volume(m, part) / 6.0; }
+    return closed;
+}
+
+# ── putting it somewhere ────────────────────────────────────────────────────────────────────────────────────────────
+
+# The two boxes for putting `part` beside `other`: that of the one with all that hangs on it, and that of the other one
+# alone. 1, or 0 with an error noted.
+fn _katachi_place_boxes(m: *KatachiMesh, part, other, a: *f64, b: *f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    var ok = _katachi_is_part(m, part) == 1 && _katachi_is_part(m, other) == 1 && part != other;
+    if (ok == 1) { ok = _katachi_hangs(m, other, part) == 0; }               # else it would go along
+    if (ok == 0) {
+        _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
+        return 0;
+    }
+    if (_katachi_extent(m, part, 0, a, a + 3) == 1 && _katachi_extent(m, other, 1, b, b + 3) == 1) { return 1; }
+    _katachi_fail(m, KATACHI_ERR_EMPTY, 0, -1);
+    return 0;
+}
+
+# Moves `part` by `by` along `axis`: an error code.
+fn _katachi_shift_along(m: *KatachiMesh, part, axis, by: f64): i64 {
+    var d: f64[3];
+    hvec3d_set(&d, 0.0, 0.0, 0.0);
+    d[axis] = by;
+    return katachi_move(m, part, d[0], d[1], d[2]);
+}
+
+# Moves `part`, with all that hangs on it, straight up, down or sideways until it stands on that side of `other`:
+# KATACHI_TOP, KATACHI_BOTTOM, KATACHI_LEFT, KATACHI_RIGHT, KATACHI_FRONT or KATACHI_BACK. `gap` metres stay between
+# them, less than 0 for what sinks in. Both count as large as the boxes around them. The other two directions stay as
+# they are: see katachi_center. An error code.
+fn katachi_place(m: *KatachiMesh, part, side, other, gap: f64): i64 {
+    var a: f64[6];
+    var b: f64[6];
+    if (_katachi_place_boxes(m, part, other, &a, &b) == 0) { return m.error; }
+    if (side < KATACHI_FRONT || side > KATACHI_BOTTOM || _katachi_near(gap) == 0) {
+        return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+    }
+    var axis = KATACHI_Z;
+    if (side == KATACHI_LEFT || side == KATACHI_RIGHT) { axis = KATACHI_X; }
+    if (side == KATACHI_TOP || side == KATACHI_BOTTOM) { axis = KATACHI_Y; }
+    if (side == KATACHI_FRONT || side == KATACHI_RIGHT || side == KATACHI_TOP) {
+        return _katachi_shift_along(m, part, axis, b[3 + axis] + gap - a[axis]);
+    }
+    return _katachi_shift_along(m, part, axis, b[axis] - gap - a[3 + axis]);
+}
+
+# Moves `part`, with all that hangs on it, along `axis` until the middle of its box is where that of `other` is. An
+# error code.
+fn katachi_center(m: *KatachiMesh, part, other, axis): i64 {
+    var a: f64[6];
+    var b: f64[6];
+    if (_katachi_place_boxes(m, part, other, &a, &b) == 0) { return m.error; }
+    if (axis < KATACHI_X || axis > KATACHI_Z) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    return _katachi_shift_along(m, part, axis, (b[axis] + b[3 + axis] - a[axis] - a[3 + axis]) / 2.0);
+}

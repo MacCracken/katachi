@@ -326,7 +326,7 @@ for (var part = 1; part <= katachi_parts(m); part = part + 1) {
 | `katachi_repeat(m, part, count, x, y, z)` | `count` in a row, the first one included |
 | `katachi_around(m, part, count, axis)` | `count` evenly around an axis, the first one included |
 
-Each returns the number of the first new part; the others follow it. Paint a part before you copy it.
+Each returns the number of the first new part; the others follow it. Paint a part before you copy it. What [hangs on the part](#parts-that-hang-on-others) is copied with it.
 
 ## Placing and painting
 
@@ -340,6 +340,46 @@ The part is a number, or `KATACHI_ALL`.
 | `katachi_material(m, name, 0xRRGGBB, metal, rough)` | makes a material: metal 0 or 1, rough from 0 (mirror) to 1 (chalk) |
 | `katachi_two_sided(m, material)` | lets it be seen from both sides: a flag, a ground without an underside |
 | `katachi_paint(m, part, material)` | gives the part that material |
+
+### Parts that hang on others
+
+A game turns a wheel about its axle, and moves a cart with all that is on it. For that the file has to say where the axle is, and what hangs on what:
+
+```cyrius
+katachi_pivot(m, wheel, 0.4, 0.2, 0.3);                      # where it turns, a place in the model
+katachi_hang(m, wheel, cart);
+katachi_move(m, cart, 0.0, 0.0, 2.0);                        # the wheel goes along, and so does its axle
+```
+
+| Call | Does |
+|---|---|
+| `katachi_pivot(m, part, x, y, z)` | says about which place the part turns: an axle, a hinge, a joint. Without it that is the origin of the model |
+| `katachi_hang(m, part, on)` | hangs it on another part; 0 takes it off again. Nothing moves now |
+
+From then on **moving, turning, scaling and copying a part does the same to all that hangs on it**. Paint, textures, chosen faces and edits concern the part alone. `katachi_turn` still turns about the origin of the model: the pivot is for
+the game. When a part is deleted, what hung on it hangs on what that one hung on.
+
+What draws the file has to follow its nodes, as kiran does. soorat 2.1.0's `sr_load_gltf_meshes` doesn't: a part with a pivot, or on one that has, would be in the wrong place there.
+
+### One part on another
+
+| Call | Does |
+|---|---|
+| `katachi_place(m, lamp, KATACHI_TOP, table, 0.0)` | moves the lamp up or down until it stands on the table. Also `KATACHI_BOTTOM`, `KATACHI_LEFT`, `KATACHI_RIGHT`, `KATACHI_FRONT` and `KATACHI_BACK`; the last number is a gap, less than 0 for what sinks in |
+| `katachi_center(m, lamp, table, KATACHI_X)` | moves it along that axis until their middles are at the same place |
+| `katachi_bounds(m, part, &low, &high)` | tells how large it is: the lowest and the highest corner of the box around it |
+
+Both parts count as large as the boxes around them, and the first one with all that hangs on it: a cart stands on its wheels.
+
+### Glass, holes and glow
+
+| Call | Does |
+|---|---|
+| `katachi_see_through(m, glass, opacity)` | lets what is behind it be seen. 0.2 is a window, 0.6 dark glass |
+| `katachi_holes(m, leaf, limit)` | makes holes where the alpha of the color map is less than `limit`: leaves, a fence, a net. Mostly together with `katachi_two_sided` |
+| `katachi_glow(m, lamp, rgb, strength)` | lets it glow in this color, also in the dark. More than 1 is brighter than white paper |
+
+A glow lights nothing around it: put a light there in the game. `KATACHI_GLOW_MAP` is a picture that glows only where it isn't black, for a screen or windows at night.
 
 ## Pictures on a material
 
@@ -507,6 +547,8 @@ isn't there is -1, or 0 where a place is asked for.
 |---|---|
 | `katachi_part_find(m, name)` | the number of the part, or 0 |
 | `katachi_part_vertices(m, part)`, `katachi_part_faces(m, part)` | how many it has |
+| `katachi_bounds(m, part, &low, &high)`, `katachi_volume(m, part, &cubic)` | the box around it, and how many cubic metres it holds, when it is closed |
+| `katachi_part_hangs(m, part)`, `katachi_part_pivot(m, part, &at)` | what it hangs on, or 0, and where it turns |
 | `katachi_vertex_place(m, part, vertex, &at)` | where it is, as three numbers |
 | `katachi_vertex_number(m, part, vertex)` | its number in the whole mesh, which numbers for each vertex go by |
 | `katachi_face_corners(m, part, face)`, `katachi_face_vertex(m, part, face, corner)` | how many corners, and the vertex at one |

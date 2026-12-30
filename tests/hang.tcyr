@@ -1,0 +1,318 @@
+# hang.tcyr — parts that hang on others and go along with them, pivots, sizes, and putting a part somewhere. All places
+# are worked out by hand.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# 1 when the box around part `part` is this one, to a few last digits.
+fn within(m: *KatachiMesh, part, x: f64, y: f64, z: f64, xx: f64, yy: f64, zz: f64): i64 {
+    var low: f64[3];
+    var high: f64[3];
+    if (katachi_bounds(m, part, &low, &high) == 0) { return 0; }
+    var off: f64 = f64_abs(low[0] - x) + f64_abs(low[1] - y) + f64_abs(low[2] - z);
+    off = off + f64_abs(high[0] - xx) + f64_abs(high[1] - yy) + f64_abs(high[2] - zz);
+    if (off < 0.0000000000001) { return 1; }
+    for (var k = 0; k < 6; k = k + 1) {
+        if (k < 3) { fmt_float(low[k], 6); } else { fmt_float(high[k - 3], 6); }
+        print(" ", 1);
+    }
+    println("(is where it is)");
+    return 0;
+}
+
+# 1 when the pivot of `part` was said and is this place.
+fn turns_at(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
+    var at: f64[3];
+    if (katachi_part_pivot(m, part, &at) == 0) { return 0; }
+    return f64_abs(at[0] - x) + f64_abs(at[1] - y) + f64_abs(at[2] - z) < 0.0000000000001;
+}
+
+# A new cart: a box of 4 by 1 by 2, part 1; a wheel at its right front, part 2, whose axle is at (1.5, -0.5, 1); and a
+# bolt on the wheel, part 3. And a stone that belongs to nothing, part 4.
+fn cart(m: *KatachiMesh) {
+    katachi_drop(m);
+    katachi_box(m, "cart", 4.0, 1.0, 2.0);
+    katachi_box(m, "wheel", 1.0, 1.0, 0.5);
+    katachi_move(m, 2, 1.5, -0.5, 1.0);
+    katachi_box(m, "bolt", 0.25, 0.25, 0.25);
+    katachi_move(m, 3, 1.5, -0.5, 1.5);
+    katachi_box(m, "stone", 1.0, 1.0, 1.0);
+    katachi_move(m, 4, 9.0, 0.0, 0.0);
+    katachi_pivot(m, 2, 1.5, -0.5, 1.0);
+    katachi_hang(m, 3, 2);
+    return katachi_hang(m, 2, 1);
+}
+
+# What goes along.
+fn along(m: *KatachiMesh) {
+    test_group("what hangs on a part goes along");
+    cart(m);
+    assert_eq(katachi_error(m), KATACHI_ERR_NONE, "a cart with a wheel with a bolt");
+    assert_eq(katachi_part_hangs(m, 3) * 100 + katachi_part_hangs(m, 2) * 10 + katachi_part_hangs(m, 1), 210,
+      "on what");
+    katachi_move(m, 1, 0.0, 2.0, 0.0);
+    assert(within(m, 1, -2.0, 1.5, -1.0, 2.0, 2.5, 1.0) == 1 && within(m, 2, 1.0, 1.0, 0.75, 2.0, 2.0, 1.25) == 1,
+      "the cart is 2 m higher, and so is its wheel");
+    assert(within(m, 3, 1.375, 1.375, 1.375, 1.625, 1.625, 1.625) == 1, "...and the bolt on that");
+    assert(turns_at(m, 2, 1.5, 1.5, 1.0) == 1, "...and the axle");
+    assert(within(m, 4, 8.5, -0.5, -0.5, 9.5, 0.5, 0.5) == 1, "the stone lies where it lay");
+    katachi_move(m, 2, 0.0, 0.0, 1.0);
+    assert(within(m, 1, -2.0, 1.5, -1.0, 2.0, 2.5, 1.0) == 1 && within(m, 3, 1.375, 1.375, 2.375, 1.625, 1.625,
+        2.625) == 1,
+      "moving the wheel takes the bolt along, and not the cart");
+    katachi_move(m, KATACHI_ALL, 1.0, 0.0, 0.0);
+    assert(within(m, 3, 2.375, 1.375, 2.375, 2.625, 1.625, 2.625) == 1 && within(m, 4, 9.5, -0.5, -0.5, 10.5, 0.5,
+        0.5) == 1,
+      "all parts move once");
+    assert(turns_at(m, 2, 2.5, 1.5, 2.0) == 1, "...and pivots too");
+
+    test_group("turned, scaled and mirrored");
+    cart(m);
+    katachi_turn(m, 1, KATACHI_Y, 90.0);             # X goes to -Z, and Z to X
+    assert(within(m, 1, -1.0, -0.5, -2.0, 1.0, 0.5, 2.0) == 1 && within(m, 2, 0.75, -1.0, -2.0, 1.25, 0.0, -1.0) == 1,
+      "a quarter turn");
+    assert(turns_at(m, 2, 1.0, -0.5, -1.5) == 1, "of the axle as well");
+    cart(m);
+    katachi_scale(m, 1, -2.0, 1.0, 1.0);
+    var volume: f64[1];
+    var right = 0;
+    for (var i = 1; i < 4; i = i + 1) { right = right + (katachi_volume(m, i, &volume) == 1 && volume[0] > 0.0); }
+    assert(within(m, 2, -4.0, -1.0, 0.75, -2.0, 0.0, 1.25) == 1 && right == 3,
+      "twice as long and mirrored, looking outward");
+    assert(turns_at(m, 2, -3.0, -0.5, 1.0) == 1, "...with its axle on the left");
+
+    test_group("what concerns a part alone");
+    cart(m);
+    var c: KatachiChoice;
+    katachi_choose_faces(m, 1, &c);
+    katachi_move_chosen(m, &c, 0.0, 5.0, 0.0);
+    katachi_choice_drop(&c);
+    assert(within(m, 2, 1.0, -1.0, 0.75, 2.0, 0.0, 1.25) == 1, "chosen faces go without the wheel");
+    var red = katachi_material(m, "red", 0xFF0000, 0.0, 0.5);
+    katachi_paint(m, 1, red);
+    return assert_eq(katachi_face_material(m, 1, 0) * 10 + katachi_face_material(m, 2, 0), 10 * red,
+      "and so does paint");
+}
+
+# Copies.
+fn copies(m: *KatachiMesh) {
+    test_group("copies");
+    cart(m);
+    assert_eq(katachi_copy(m, 1) * 10 + katachi_parts(m), 57, "a cart, its wheel and its bolt");
+    assert(streq(katachi_part_name(m, 5), "cart") + streq(katachi_part_name(m, 6), "wheel")
+      + streq(katachi_part_name(m, 7), "bolt") == 3, "the cart first");
+    assert_eq(katachi_part_hangs(m, 5) * 100 + katachi_part_hangs(m, 6) * 10 + katachi_part_hangs(m, 7), 56,
+      "the new wheel hangs on the new cart, and the new bolt on the new wheel");
+    assert(turns_at(m, 6, 1.5, -0.5, 1.0) == 1, "with its axle");
+    assert_eq(katachi_copy(m, 2) * 10 + katachi_part_hangs(m, 8), 81, "a wheel more hangs on the same cart");
+    assert_eq(katachi_part_hangs(m, 9), 8, "...with a bolt of its own");
+    cart(m);
+    assert_eq(katachi_copy(m, KATACHI_ALL) * 10 + katachi_parts(m), 58, "everything once more");
+    assert_eq(katachi_part_hangs(m, 6) * 10 + katachi_part_hangs(m, 7), 56, "hangs together in the same way");
+
+    test_group("mirrored, in a row, and around");
+    cart(m);
+    katachi_mirror(m, 2, KATACHI_Z);
+    assert(katachi_parts(m) == 6 && within(m, 5, 1.0, -1.0, -1.25, 2.0, 0.0, -0.75) == 1
+      && within(m, 6, 1.375, -0.625, -1.625, 1.625, -0.375, -1.375) == 1, "a wheel and its bolt on the other side");
+    assert(turns_at(m, 5, 1.5, -0.5, -1.0) == 1 && katachi_part_hangs(m, 5) == 1, "...on the same cart");
+    cart(m);
+    katachi_repeat(m, 1, 3, 10.0, 0.0, 0.0);
+    assert(katachi_parts(m) == 10 && within(m, 8, 18.0, -0.5, -1.0, 22.0, 0.5, 1.0) == 1
+      && within(m, 9, 21.0, -1.0, 0.75, 22.0, 0.0, 1.25) == 1, "the third cart stands 20 m further, with its wheel");
+    assert_eq(katachi_part_hangs(m, 6) * 10 + katachi_part_hangs(m, 9), 58, "...each on its own");
+    cart(m);
+    katachi_around(m, 2, 4, KATACHI_Y);
+    # Half way around X and Z have changed their signs.
+    assert(katachi_parts(m) == 10 && within(m, 7, -2.0, -1.0, -1.25, -1.0, 0.0, -0.75) == 1
+      && turns_at(m, 7, -1.5, -0.5, -1.0) == 1, "four wheels around the middle");
+    return assert_eq(katachi_part_hangs(m, 5) * 100 + katachi_part_hangs(m, 7) * 10 + katachi_part_hangs(m, 8), 117,
+      "...all on the one cart");
+}
+
+# Hanging parts and what goes away, and what can't hang.
+fn changes(m: *KatachiMesh) {
+    test_group("when something goes away");
+    cart(m);
+    katachi_delete(m, 2);
+    assert_eq(katachi_part_hangs(m, 3) * 10 + katachi_part_hangs(m, 2), 9,
+      "the bolt of a lost wheel hangs on the cart");
+    cart(m);
+    katachi_join(m, 1, 2);
+    assert_eq(katachi_part_hangs(m, 3) * 10 + katachi_part_hangs(m, 1), 10,
+      "a wheel that is part of the cart has its bolt still");
+    cart(m);
+    katachi_join(m, 3, 1);
+    assert_eq(katachi_part_hangs(m, 2) * 10 + katachi_part_hangs(m, 3), 30,
+      "a cart that became part of the bolt: nothing in a circle");
+    katachi_move(m, 3, 0.0, 1.0, 0.0);
+    assert(within(m, 2, 1.0, 0.0, 0.75, 2.0, 1.0, 1.25) == 1, "...and the wheel goes along");
+    cart(m);
+    assert_eq(katachi_hang(m, 2, 0), KATACHI_ERR_NONE, "taken off again");
+    katachi_move(m, 1, 0.0, 1.0, 0.0);
+    assert(within(m, 2, 1.0, -1.0, 0.75, 2.0, 0.0, 1.25) == 1 && katachi_part_hangs(m, 2) == 0, "it stays behind");
+
+    test_group("what can't hang");
+    cart(m);
+    var bad = 0;
+    for (var i = 0; i < 6; i = i + 1) {
+        if (i == 0) { katachi_hang(m, 1, 1); }
+        if (i == 1) { katachi_hang(m, 1, 3); }
+        if (i == 2) { katachi_hang(m, 2, 9); }
+        if (i == 3) { katachi_hang(m, 9, 1); }
+        if (i == 4) { katachi_hang(m, KATACHI_ALL, 1); }
+        if (i == 5) { katachi_pivot(m, 9, 0.0, 0.0, 0.0); }
+        bad = bad + (katachi_error(m) == KATACHI_ERR_PART);
+        m.error = KATACHI_ERR_NONE;
+    }
+    assert_eq(bad, 6, "on itself, on what hangs on it, on nothing there is; what isn't there, and all at once");
+    var zero: f64 = 0.0;
+    assert_eq(katachi_pivot(m, 1, 0.0, zero / zero, 0.0), KATACHI_ERR_SIZE, "a pivot that is no place");
+    m.error = KATACHI_ERR_NONE;
+    var at: f64[3];
+    assert_eq(katachi_part_pivot(m, 1, &at) + katachi_part_pivot(m, 9, &at), 0, "nobody has said where the cart turns");
+    assert_eq(katachi_part_hangs(m, 9), -1, "a part that isn't there");
+    katachi_move(m, 1, 999999999.0, 0.0, 0.0);
+    assert_eq(katachi_error(m), KATACHI_ERR_SIZE, "a cart whose wheel would be too far away");
+    m.error = KATACHI_ERR_NONE;
+    return assert(within(m, 1, -2.0, -0.5, -1.0, 2.0, 0.5, 1.0) == 1, "...stays with it");
+}
+
+# Sizes, and putting one thing on another.
+fn sizes(m: *KatachiMesh) {
+    var volume: f64[1];
+    var low: f64[3];
+    var high: f64[3];
+    test_group("how large");
+    cart(m);
+    assert(within(m, KATACHI_ALL, -2.0, -1.0, -1.0, 9.5, 0.5, 1.625) == 1, "all of it");
+    assert(katachi_volume(m, 1, &volume) == 1 && volume[0] == 8.0, "a cart of 8 cubic metres");
+    katachi_cylinder(m, "drum", 0.5, 2.0, 24);
+    katachi_volume(m, 5, &volume);
+    assert_close(volume[0], frustum(24, 0.5, 0.5, 2.0), 4, "a drum with 24 sides");
+    katachi_plane(m, "sheet", 1.0, 1.0);
+    assert_eq(katachi_volume(m, 6, &volume) + katachi_volume(m, 9, &volume), 0,
+      "a sheet holds nothing, nor a part that isn't there");
+    assert_eq(katachi_bounds(m, 9, &low, &high) + katachi_error(m), 0, "...which has no size, and that is no error");
+    katachi_part(m, "empty");
+    assert_eq(katachi_bounds(m, 7, &low, &high), 0, "nor has a part without vertices");
+
+    test_group("on top, and beside");
+    var right = 0;
+    for (var side = KATACHI_FRONT; side <= KATACHI_BOTTOM; side = side + 1) {
+        cart(m);
+        katachi_place(m, 4, side, 1, 0.25);          # the stone, 1 by 1 by 1, was at (9, 0, 0)
+        if (side == KATACHI_FRONT) { right = right + within(m, 4, 8.5, -0.5, 1.25, 9.5, 0.5, 2.25); }
+        if (side == KATACHI_BACK) { right = right + within(m, 4, 8.5, -0.5, -2.25, 9.5, 0.5, -1.25); }
+        if (side == KATACHI_LEFT) { right = right + within(m, 4, -3.25, -0.5, -0.5, -2.25, 0.5, 0.5); }
+        if (side == KATACHI_RIGHT) { right = right + within(m, 4, 2.25, -0.5, -0.5, 3.25, 0.5, 0.5); }
+        if (side == KATACHI_TOP) { right = right + within(m, 4, 8.5, 0.75, -0.5, 9.5, 1.75, 0.5); }
+        if (side == KATACHI_BOTTOM) { right = right + within(m, 4, 8.5, -1.75, -0.5, 9.5, -0.75, 0.5); }
+    }
+    assert_eq(right, 6, "a stone on each side of the cart, 25 cm away");
+    cart(m);
+    katachi_place(m, 1, KATACHI_TOP, 4, 0.0);
+    assert(within(m, 1, -2.0, 1.0, -1.0, 2.0, 2.0, 1.0) == 1 && within(m, 2, 1.0, 0.5, 0.75, 2.0, 1.5, 1.25) == 1,
+      "a cart stands on its wheels, not on its box");
+    katachi_center(m, 1, 4, KATACHI_X);
+    assert(within(m, 1, 7.0, 1.0, -1.0, 11.0, 2.0, 1.0) == 1, "in the middle of the stone");
+    katachi_place(m, 4, KATACHI_BOTTOM, 1, -0.5);
+    assert(within(m, 4, 8.5, 0.5, -0.5, 9.5, 1.5, 0.5) == 1, "sunk in by half a metre");
+
+    test_group("what can't be put there");
+    cart(m);
+    var bad = 0;
+    for (var i = 0; i < 9; i = i + 1) {
+        var want = KATACHI_ERR_PART;
+        if (i == 0) { katachi_place(m, 1, KATACHI_TOP, 1, 0.0); }
+        if (i == 1) { katachi_place(m, 1, KATACHI_TOP, 2, 0.0); }            # its wheel would go along
+        if (i == 2) { katachi_place(m, 9, KATACHI_TOP, 1, 0.0); }
+        if (i == 3) { katachi_center(m, 1, 9, KATACHI_X); }
+        if (i == 4) { katachi_place(m, KATACHI_ALL, KATACHI_TOP, 1, 0.0); }
+        if (i > 4) { want = KATACHI_ERR_SIZE; }
+        if (i == 5) { katachi_place(m, 4, 0, 1, 0.0); }
+        if (i == 6) { katachi_place(m, 4, 7, 1, 0.0); }
+        if (i == 7) { katachi_place(m, 4, KATACHI_TOP, 1, 100000000000.0); }
+        if (i == 8) { katachi_center(m, 4, 1, 3); }
+        bad = bad + (katachi_error(m) == want);
+        m.error = KATACHI_ERR_NONE;
+    }
+    assert_eq(bad, 9, "on itself, on its own wheel, what isn't there, all; no such side, too far, no such axis");
+    assert(within(m, 4, 8.5, -0.5, -0.5, 9.5, 0.5, 0.5) == 1, "...and nothing has moved");
+    katachi_part(m, "empty");
+    return assert_eq(katachi_place(m, 5, KATACHI_TOP, 1, 0.0), KATACHI_ERR_EMPTY, "a part without anything");
+}
+
+# 1 when the file has this text.
+fn says(out: *KatachiBuf, text: cstring): i64 {
+    var n = strlen(text);
+    for (var i = 20; i + n <= out.len; i = i + 1) { if (memeq(out.ptr + i, text, n) == 1) { return 1; } }
+    return 0;
+}
+
+# What the file says about it.
+fn files(m: *KatachiMesh) {
+    var out: KatachiBuf;
+    test_group("in the file");
+    katachi_buf_init(&out);
+    cart(m);
+    katachi_glb(m, &out, 0);
+    assert_eq(says(&out, "\"scenes\":[{\"nodes\":[0,3]}]"), 1, "cart and stone stand by themselves");
+    assert_eq(says(&out, "{\"mesh\":0,\"name\":\"cart\",\"children\":[1]}"), 1, "the wheel belongs to the cart");
+    assert_eq(says(&out, "{\"mesh\":1,\"name\":\"wheel\",\"translation\":[1.5,-0.5,1.0],\"children\":[2]}"), 1,
+      "...and is made around its axle, with the bolt");
+    assert_eq(says(&out, "{\"mesh\":2,\"name\":\"bolt\",\"translation\":[-1.5,0.5,-1.0]}"), 1,
+      "which is made where it is, so its node undoes the wheel's");
+    assert(says(&out, "\"min\":[-0.5,-0.5,-0.25],\"max\":[0.5,0.5,0.25]") == 1,
+      "the wheel's vertices are around the axle");
+    katachi_delete(m, 1);
+    katachi_glb(m, &out, 0);
+    assert_eq(says(&out, "\"nodes\":[0,2]}]") * 10 + says(&out, "\"children\":[1]}"), 11,
+      "without the cart all numbers are one less");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_pivot(m, 1, 0.0, 0.0, 0.0);
+    katachi_glb(m, &out, 0);
+    assert_eq(says(&out, "{\"mesh\":0,\"name\":\"box\"}"), 1, "a pivot at the origin says nothing");
+    katachi_buf_drop(&out);
+    return katachi_drop(m);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    along(&m);
+    copies(&m);
+    changes(&m);
+    sizes(&m);
+    files(&m);
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 200) {
+        cart(&m);
+        fl_fail_after(steps);
+        katachi_repeat(&m, 1, 3, 1.0, 0.0, 0.0);
+        fl_fail_after(-1);
+        if (katachi_error(&m) == KATACHI_ERR_NONE) {
+            if (katachi_parts(&m) != 10) { clean = 0; }
+            break;
+        }
+        if (katachi_error(&m) != KATACHI_ERR_MEMORY || katachi_parts(&m) != 4) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 10 && steps < 200, "refused at some steps, and then it went through");
+    assert_eq(clean, 1, "each time with the error, and no copy stayed");
+
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

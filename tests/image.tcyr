@@ -108,6 +108,47 @@ fn fresh(m: *KatachiMesh) {
     return katachi_map(m, 1, KATACHI_NORMAL_MAP, png, PNG_LENGTH);
 }
 
+# What the file says about surfaces that aren't simply solid.
+fn surfaces(m: *KatachiMesh) {
+    test_group("glass, holes and glow");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    var a = katachi_material(m, "a", 0xFFFFFF, 0.0, 0.5);
+    katachi_paint(m, 1, a);
+    katachi_glb(m, &out, 0);
+    assert(has("alphaMode") + has("emissive") + has("extensions") == 0, "nothing of a solid one");
+    katachi_see_through(m, a, 0.25);
+    katachi_glb(m, &out, 0);
+    assert(has("\"baseColorFactor\":[1.0,1.0,1.0,0.25]") == 1 && has("\"alphaMode\":\"BLEND\"") == 1, "glass");
+    assert_eq(has("alphaCutoff"), 0, "...without holes");
+    katachi_holes(m, a, 0.5);
+    katachi_glb(m, &out, 0);
+    assert(has("\"alphaMode\":\"MASK\",\"alphaCutoff\":0.5") == 1 && has("[1.0,1.0,1.0,1.0]") == 1, "holes");
+    katachi_glow(m, a, 0xFF00FF, 0.5);
+    katachi_glb(m, &out, 0);
+    assert(has("\"emissiveFactor\":[0.5,0.0,0.5]") == 1 && has("extensions") == 0, "half as bright as the color");
+    katachi_glow(m, a, 0xFF00FF, 4.0);
+    katachi_glb(m, &out, 0);
+    assert(has("\"emissiveFactor\":[1.0,0.0,1.0]") == 1, "four times as bright: the color");
+    assert(has("\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":4.0}}") == 1,
+      "...and how much");
+    assert(has("\"extensionsUsed\":[\"KHR_materials_emissive_strength\"]") == 1, "...which the file announces");
+    katachi_glow(m, a, 0, 0.0);
+    katachi_map(m, a, KATACHI_GLOW_MAP, png, PNG_LENGTH);
+    katachi_glb(m, &out, 0);
+    assert(has("\"emissiveTexture\":{\"index\":0}") == 1 && has("\"emissiveFactor\":[1.0,1.0,1.0]") == 1,
+      "a glow map glows");
+    var look: *KatachiMaterial = katachi_material_at(m, a);
+    assert(look.glow_map == 1 && look.color_map == 0, "...and is no other map");
+    katachi_drop(m);
+    a = katachi_material(m, "a", 0xFFFFFF, 0.0, 0.5);
+    katachi_glow(m, a, 0xFF0000, 0.5);
+    katachi_map(m, a, KATACHI_GLOW_MAP, png, PNG_LENGTH);
+    look = katachi_material_at(m, a);
+    assert(look.glow == 0.5 && look.glow_green == 0.0, "what was said before about the glow stays");
+    return katachi_drop(m);
+}
+
 # The pictures in the file.
 fn pictures(m: *KatachiMesh, a) {
     test_group("pictures");
@@ -151,6 +192,7 @@ fn pictures(m: *KatachiMesh, a) {
 
 # Which way a normal map lies.
 fn tangents(m: *KatachiMesh) {
+    surfaces(m);
     test_group("tangents on flat faces");
     fresh(m);
     katachi_paint(m, katachi_box(m, "box", 1.0, 2.0, 3.0), 1);
@@ -245,7 +287,7 @@ fn files(m: *KatachiMesh) {
     assert_eq(katachi_map(m, 1, 0, png, PNG_LENGTH), KATACHI_ERR_MATERIAL, "no such map");
     katachi_drop(m);
     katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
-    assert_eq(katachi_map(m, 1, 4, png, PNG_LENGTH), KATACHI_ERR_MATERIAL, "one too many");
+    assert_eq(katachi_map(m, 1, 5, png, PNG_LENGTH), KATACHI_ERR_MATERIAL, "one too many");
     katachi_drop(m);
     katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
     assert_eq(katachi_map(m, 1, KATACHI_COLOR_MAP, png, 8), KATACHI_ERR_IMAGE, "a PNG that ends at once");

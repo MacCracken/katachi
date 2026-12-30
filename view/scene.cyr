@@ -29,10 +29,11 @@ enum KvWrap {
 }
 
 # Colors are linear. `image` is the number of the picture for the color, or -1, and `wrap` how it goes on. `surface` is
-# the number of the picture for roughness and metalness, or -1.
+# the number of the picture for roughness and metalness, or -1. glow: how bright it glows, 0 when it doesn't, and in
+# which color.
 struct KvMaterial {
     red: f64; green: f64; blue: f64; alpha: f64; metal: f64; rough: f64; cutoff: f64; kind; two_sided; image; wrap;
-    surface;
+    surface; glow: f64; glow_red: f64; glow_green: f64; glow_blue: f64;
 }
 
 # The triangles of one material: SrVertex3D records and u32 indices.
@@ -399,6 +400,16 @@ fn _kv_read_materials(s: *KvScene, root): i64 {
         var both = _kv_get(v, "doubleSided");
         m.two_sided = 0;
         if (both != 0) { if (bayan_json_v_is_bool(both) == 1) { m.two_sided = bayan_json_v_bool(both); } }
+        # A glow that comes from a picture isn't shown: it would be all over the surface.
+        var glow = _kv_get(v, "emissiveFactor");
+        if (_kv_count(glow) == 3 && _kv_get(v, "emissiveTexture") == 0) {
+            m.glow_red = _kv_number(bayan_json_v_arr_get(glow, 0), 0.0);
+            m.glow_green = _kv_number(bayan_json_v_arr_get(glow, 1), 0.0);
+            m.glow_blue = _kv_number(bayan_json_v_arr_get(glow, 2), 0.0);
+            var more = _kv_get(_kv_get(v, "extensions"), "KHR_materials_emissive_strength");
+            var bright = m.glow_red + m.glow_green + m.glow_blue > 0.0;
+            if (bright == 1) { m.glow = _kv_number(_kv_get(more, "emissiveStrength"), 1.0); }
+        }
         m.image = _kv_picture(s, textures, _kv_get(pbr, "baseColorTexture"));
         m.surface = _kv_picture(s, textures, _kv_get(pbr, "metallicRoughnessTexture"));
         m.wrap = _kv_wrap(textures, _kv_get(root, "samplers"), _kv_get(pbr, "baseColorTexture"));

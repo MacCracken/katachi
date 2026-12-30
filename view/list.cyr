@@ -82,6 +82,14 @@ fn _kv_paint(m: *KvMaterial, a: *KatachiMaterial): i64 {
     m.metal = a.metal;
     m.rough = a.rough;
     m.two_sided = a.two_sided;
+    if (a.surface == KATACHI_GLASS) { m.kind = KV_BLEND; }
+    if (a.surface == KATACHI_HOLES) { m.kind = KV_MASK; }
+    m.alpha = a.opacity;
+    m.cutoff = a.limit;
+    if (a.glow_map == 0) { m.glow = a.glow; }        # as in view/scene.cyr
+    m.glow_red = a.glow_red;
+    m.glow_green = a.glow_green;
+    m.glow_blue = a.glow_blue;
     m.image = a.color_map - 1;
     m.surface = a.orm_map - 1;
     return 0;

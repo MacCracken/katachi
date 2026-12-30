@@ -1,0 +1,216 @@
+# A table with two lamps: what hangs on what, where it turns, and what stands on what.
+name = "hang"
+
+[[entries]]
+do = "material"
+name = "oak"
+rgb = "0x8A5A2B"
+rough = 0.8
+
+[[entries]]
+do = "material"
+name = "brass"
+rgb = "0xD0A050"
+metal = 1
+rough = 0.3
+
+[[entries]]
+do = "box"
+name = "top"
+width = 1.2
+height = 0.04
+depth = 0.7
+
+[[entries]]
+do = "move"
+part = "top"
+y = 0.7
+
+[[entries]]
+do = "paint"
+part = "top"
+material = "oak"
+
+[[entries]]
+do = "box"
+name = "leg"
+width = 0.05
+height = 0.68
+depth = 0.05
+
+[[entries]]
+do = "paint"
+part = "leg"
+material = "oak"
+
+[[entries]]
+do = "place"
+part = "leg"
+side = "bottom"
+other = "top"
+
+[[entries]]
+do = "move"
+part = "leg"
+x = 0.55
+z = 0.3
+
+[[entries]]
+do = "hang"
+part = "leg"
+on = "top"
+
+[[entries]]
+do = "mirror"
+part = "leg"
+axis = "x"
+name = "leg 2"
+
+[[entries]]
+do = "around"
+part = "leg"
+count = 2
+axis = "y"
+
+[[entries]]
+do = "around"
+part = "leg 2"
+count = 2
+axis = "y"
+
+[[entries]]
+do = "cylinder"
+name = "foot"
+radius = 0.09
+height = 0.02
+segments = 24
+
+[[entries]]
+do = "paint"
+part = "foot"
+material = "brass"
+
+[[entries]]
+do = "place"
+part = "foot"
+side = "top"
+other = "top"
+
+[[entries]]
+do = "center"
+part = "foot"
+other = "top"
+axis = "z"
+
+[[entries]]
+do = "hang"
+part = "foot"
+on = "top"
+
+[[entries]]
+do = "cylinder"
+name = "arm"
+radius = 0.01
+height = 0.35
+segments = 12
+
+[[entries]]
+do = "paint"
+part = "arm"
+material = "brass"
+
+[[entries]]
+do = "place"
+part = "arm"
+side = "top"
+other = "foot"
+
+[[entries]]
+do = "pivot"
+part = "arm"
+y = 0.74
+
+[[entries]]
+do = "hang"
+part = "arm"
+on = "foot"
+
+[[entries]]
+do = "cone"
+name = "shade"
+bottom = 0.1
+top = 0.04
+height = 0.12
+segments = 24
+
+[[entries]]
+do = "paint"
+part = "shade"
+material = "brass"
+
+[[entries]]
+do = "place"
+part = "shade"
+side = "top"
+other = "arm"
+gap = -0.03
+
+[[entries]]
+do = "pivot"
+part = "shade"
+y = 1.09
+
+[[entries]]
+do = "hang"
+part = "shade"
+on = "arm"
+
+[[entries]]
+do = "copy"
+part = "foot"
+name = "second lamp"
+
+[[entries]]
+do = "move"
+part = "second lamp"
+x = -0.4
+
+[[entries]]
+do = "move"
+part = "foot"
+x = 0.4
+
+[[entries]]
+do = "scale"
+part = "second lamp"
+x = 1
+y = 1
+z = -1
+
+[[entries]]
+do = "box"
+name = "book"
+width = 0.2
+height = 0.03
+depth = 0.28
+
+[[entries]]
+do = "place"
+part = "book"
+side = "top"
+other = "top"
+gap = 0
+
+[[entries]]
+do = "hang"
+part = "book"
+on = "foot"
+
+[[entries]]
+do = "hang"
+part = "book"
+
+[[entries]]
+do = "move"
+part = "top"
+z = 0.5
