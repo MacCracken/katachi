@@ -1,0 +1,60 @@
+# lists.cyr — what the suites about lists of steps have in common. Include it after src/lib_steps.cyr and
+# tests/measure.cyr.
+
+# Reads the CYML at `text` into the list, which has been made before. An error code.
+fn cyml(s: *KatachiSteps, text: cstring): i64 { return katachi_steps_read(s, text, strlen(text), KATACHI_CYML); }
+
+# Adds a step with up to four arguments: an error code.
+fn step(s: *KatachiSteps, call: cstring, a: cstring, b: cstring, c: cstring, d: cstring, e: cstring, f: cstring,
+  g: cstring, h: cstring): i64 {
+    var st: KatachiStep;
+    var bad = katachi_step_init(&st, call);
+    if (bad == 0 && a != 0) { bad = katachi_step_set(&st, a, b); }
+    if (bad == 0 && c != 0) { bad = katachi_step_set(&st, c, d); }
+    if (bad == 0 && e != 0) { bad = katachi_step_set(&st, e, f); }
+    if (bad == 0 && g != 0) { bad = katachi_step_set(&st, g, h); }
+    if (bad != 0) {
+        katachi_step_drop(&st);
+        return bad;
+    }
+    return katachi_steps_add(s, &st);
+}
+
+# 1 when the list written in `format` is exactly `want`.
+fn written(s: *KatachiSteps, format, want: cstring): i64 {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    var bad = katachi_steps_write(s, format, &out);
+    var same = bad == 0 && out.len == strlen(want);
+    if (same == 1) { same = memeq(out.ptr, want, out.len) == 1; }
+    if (same == 0) {
+        print(out.ptr, out.len);
+        println("(that is not what was to be written)");
+    }
+    katachi_buf_drop(&out);
+    return same;
+}
+
+# The CYML of the list as a text on the freelist.
+fn as_text(s: *KatachiSteps): i64 {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    var ok = katachi_steps_write(s, KATACHI_CYML, &out) == 0 && _katachi_buf_bytes(&out, "\0", 1) == 1;
+    if (ok == 0) { return 0; }
+    return out.ptr;
+}
+
+# 1 when what the list explains is exactly `want`.
+fn explained(s: *KatachiSteps, want: cstring): i64 {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    katachi_steps_explain(s, &out);
+    var same = out.len == strlen(want);
+    if (same == 1) { same = memeq(out.ptr, want, out.len) == 1; }
+    if (same == 0) {
+        print(out.ptr, out.len);
+        println(" (that is what it says)");
+    }
+    katachi_buf_drop(&out);
+    return same;
+}

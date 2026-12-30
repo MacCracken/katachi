@@ -82,6 +82,29 @@ fn main() {
     assert_eq(looking(&m, log, 1.0, 0.0, 0.0, 45.0), looking(&m, log, -1.0, 0.0, 0.0, 45.0), "a cylinder is even");
     assert_eq(looking(&m, log, 0.0, 1.0, 0.0, 10.0) + looking(&m, log, 0.0, -1.0, 0.0, 10.0), 2, "...with two lids");
 
+    test_group("by their numbers");
+    var these: i64[4];
+    these[0] = 4;
+    these[1] = 1;
+    these[2] = 4;
+    assert_eq(katachi_choose_these(&m, box, 0, &these, 3, 6, &c), KATACHI_ERR_NONE,
+      "two sides of a box, one of them twice");
+    assert_eq(katachi_chosen(&c) * 100 + katachi_chosen_face(&c, 0) * 10 + katachi_chosen_face(&c, 1), 214,
+      "...are two");
+    katachi_choice_drop(&c);
+    these[3] = 0;
+    assert_eq(katachi_choose_these(&m, box, 1, &these, 4, 6, &c), KATACHI_ERR_NONE, "two edges by face and corner");
+    assert_eq(katachi_chosen(&c) + c.edges * 10, 12, "...are two edges");
+    katachi_choice_drop(&c);
+    assert_eq(katachi_choose_these(&m, box, 0, &these, 3, 7, &c), KATACHI_ERR_CHOICE, "of a box that had seven sides");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_choose_these(&m, box, 1, &these, 3, 6, &c), KATACHI_ERR_CHOICE, "an edge without its corner");
+    m.error = KATACHI_ERR_NONE;
+    these[1] = 6;
+    assert_eq(katachi_choose_these(&m, box, 0, &these, 2, 6, &c), KATACHI_ERR_CHOICE, "a side that a box doesn't have");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_chosen(&c), 0, "...and then nothing is chosen");
+
     test_group("edges, each once");
     katachi_choose_edges(&m, box, &c);
     assert_eq(katachi_chosen(&c), 12, "a box has twelve");
@@ -225,7 +248,7 @@ fn main() {
     var i = katachi_chosen_corner(&c, 0);
     var over, at = katachi_across(&l, k, i);
     assert_eq(katachi_edge_sharp(&m, &l, log, k, i) * 100 + katachi_edge_sharp(&m, &l, log, over, at) * 10
-        + katachi_edge_sharp(&m, 0, log, over, at), 110, "a marked edge is sharp from both sides, if one asks");
+      + katachi_edge_sharp(&m, 0, log, over, at), 110, "a marked edge is sharp from both sides, if one asks");
     katachi_links_drop(&l);
     katachi_glb(&m, &b, 0);
     assert_eq(same(&a, &b), 0, "the light breaks there now");

@@ -1,6 +1,6 @@
 # Writing a model
 
-A model is a Cyrius program with two functions. `declare` names its parameters, and `build` makes its parts. `katachi_main` does the rest.
+A model is a Cyrius program with two functions. (It can also be [a list of the same calls](writing-a-frontend.md#a-model-as-a-list-of-steps), without a compiler.) `declare` names its parameters, and `build` makes its parts. `katachi_main` does the rest.
 [examples/stool.cyr](../../examples/stool.cyr) is a complete one, and
 [examples/solids.cyr](../../examples/solids.cyr) shows what outlines become, and [examples/edits.cyr](../../examples/edits.cyr) what edits make.
 [examples/radio.cyr](../../examples/radio.cyr) uses all of them for one thing.

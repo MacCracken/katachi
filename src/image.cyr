@@ -93,7 +93,7 @@ fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
 }
 
 # The same with the file `path`. It is looked for from the folder that katachi_images_in named, or else from the one
-# where the program was started. When it can't be used, katachi_error_image names it; so `path` has to stay.
+# where the program was started. When it can't be used, katachi_error_image names it.
 fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     var folder = m.folder;
@@ -115,7 +115,7 @@ fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
         len = 0;
     }
     var bad = katachi_map(m, id, map, bytes, len);
-    if (bad == KATACHI_ERR_IMAGE) { m.lost = path; }
+    if (bad == KATACHI_ERR_IMAGE && m.lost == 0) { m.lost = _katachi_copy_text(path); }
     if (bytes != 0) { fl_free(bytes); }
     return bad;
 }
@@ -127,7 +127,7 @@ fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64 {
     return 0;
 }
 
-# The path of the picture that couldn't be used, or 0.
+# The path of the picture that couldn't be used, or 0. The mesh keeps it.
 #must_use
 fn katachi_error_image(m: *KatachiMesh): cstring { return m.lost; }
 

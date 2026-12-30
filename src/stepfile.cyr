@@ -1,0 +1,563 @@
+# stepfile.cyr — lists of steps as files, in CYML or in TOML. Both have the same in them, and bayan reads both.
+#
+#     # mug.cyml                          # mug.toml
+#     name = "mug"                        name = "mug"
+#
+#     [[entries]]                         [[sliders]]
+#     slider = "width"                    name = "width"
+#     value = 0.08                        value = 0.08
+#     least = 0.05                        least = 0.05
+#     most = 0.12                         most = 0.12
+#
+#     [[entries]]                         [[steps]]
+#     do = "cylinder"                     do = "cylinder"
+#     name = "cup"                        name = "cup"
+#     radius = "width / 2"                radius = "width / 2"
+#     height = 0.09                       height = 0.09
+#     segments = 48                       segments = 48
+#     ---                                 note = "The cup itself."
+#     The cup itself.
+#
+# A number is written as one, and a formula as a text. What a file says is checked as far as that can be done without
+# running it, and one with a mistake is refused as a whole. A list can come from anywhere: it can only make a model,
+# and the pictures it names have to lie in the folder that the program looks in, or below.
+
+enum KatachiStepsFormat {
+    KATACHI_CYML = 0;
+    KATACHI_TOML = 1;
+}
+
+const _KATACHI_STEPS_FILE_MOST = 16777216;           # 16 MB
+
+# What a file is being read with. arena: where bayan puts what it reads. text, len: the file. steps: where it goes.
+struct KatachiReader { arena; text; len; steps: *KatachiSteps; }
+
+# The number of the line in which the byte at `p` of the text is.
+fn _katachi_line_of(r: *KatachiReader, p): i64 {
+    var n = 1;
+    if (p < r.text || p > r.text + r.len) { return 0; }
+    for (var i = r.text; i < p; i = i + 1) { n = n + (load8(i) == 10); }
+    return n;
+}
+
+# Notes a mistake in the file. `p` is where it is, or 0. 0.
+fn _katachi_read_no(r: *KatachiReader, code, step, key, p, about): i64 {
+    var s: *KatachiSteps = r.steps;
+    var first = s.error == KATACHI_ERR_NONE;
+    _katachi_steps_fail(s, code, step, key, about);
+    if (first == 1 && p != 0) { s.line = _katachi_line_of(r, p); }
+    return 0;
+}
+
+# The table in the `len` bytes at `p` of the file, as bayan's tree, or 0 with an error noted.
+fn _katachi_read_table(r: *KatachiReader, p, len): i64 {
+    var state: u8[64];
+    memset(&state, 0, 64);
+    var v = bayan_toml_v_parse_ctx_a(r.arena, &state, p, len);
+    if (v != 0) { return v; }
+    var why: cstring = bayan_toml_v_state_error(&state);
+    if (why == 0) { why = "out of memory"; }
+    return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, p + bayan_toml_v_state_error_pos(&state), why);
+}
+
+# The Str `t` as a text that ends with a 0 byte, in the arena, or 0 when it has such a byte in it.
+fn _katachi_read_str(r: *KatachiReader, t: Str): i64 {
+    var n = str_len(t);
+    var p = alloc_via(r.arena, n + 1);
+    if (p == 0) { return 0; }
+    memcpy(p, str_data(t), n);
+    store8(p + n, 0);
+    if (strlen(p) != n) { return 0; }
+    return p;
+}
+
+# A value of the tree as the text that a step has, or 0 when it can't be one. kind: that of the argument.
+fn _katachi_read_value(r: *KatachiReader, v, kind): i64 {
+    var tag = bayan_json_v_tag(v);
+    var words = kind == KATACHI_ARG_WORD || kind == KATACHI_ARG_FILE || kind == KATACHI_ARG_PATHS
+    || kind >= KATACHI_ARG_PART;
+    if (tag == JTAG_STR) { return _katachi_read_str(r, bayan_json_v_str(v)); }
+    if (tag == JTAG_BOOL && kind == KATACHI_ARG_YES) {
+        if (bayan_json_v_bool(v) != 0) { return "true"; }
+        return "false";
+    }
+    if (words == 1 || kind == KATACHI_ARG_NONE) { return 0; }
+    var t = alloc_via(r.arena, 64);
+    if (t == 0) { return 0; }
+    if (tag == JTAG_INT) {
+        var n = bayan_json_v_int(v);
+        if (kind == KATACHI_ARG_COLOR && n >= 0 && n <= 0xFFFFFF) { return _katachi_color_text(n, t); }
+        fmt_int_buf(n, t);
+        return t;
+    }
+    if (tag != JTAG_FLOAT) { return 0; }
+    var x: f64 = bayan_json_v_float(v);
+    if (x - x != 0.0) { return 0; }
+    _katachi_number_text(x, t);
+    return t;
+}
+
+# The color `n` as 0xRRGGBB, at `t`.
+fn _katachi_color_text(n, t): i64 {
+    var hex = "0123456789ABCDEF";
+    store8(t, 48);
+    store8(t + 1, 120);
+    for (var i = 0; i < 6; i = i + 1) { store8(t + 2 + i, load8(hex + ((n >> (20 - 4 * i)) & 15))); }
+    store8(t + 8, 0);
+    return t;
+}
+
+# A list of the tree as a text with commas, or 0.
+fn _katachi_read_list(r: *KatachiReader, v, kind): i64 {
+    if (bayan_json_v_tag(v) != JTAG_ARR) { return 0; }
+    var n = bayan_json_v_arr_len(v);
+    var total = 1;
+    for (var i = 0; i < n; i = i + 1) {
+        var one = _katachi_read_value(r, bayan_json_v_arr_get(v, i), kind);
+        if (one == 0) { return 0; }
+        if (load8(one) == 0 || load8(_katachi_element_end(one)) != 0) { return 0; }          # one element, not two
+        total = total + strlen(one) + 2;
+    }
+    var out = alloc_via(r.arena, total);
+    if (out == 0) { return 0; }
+    var at = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var one = _katachi_read_value(r, bayan_json_v_arr_get(v, i), kind);
+        if (one == 0) { return 0; }
+        if (i > 0) {
+            store8(out + at, 44);
+            store8(out + at + 1, 32);
+            at = at + 2;
+        }
+        memcpy(out + at, one, strlen(one));
+        at = at + strlen(one);
+    }
+    store8(out + at, 0);
+    return out;
+}
+
+# The number at `key` of the table `v`, at `out`: 1, or 0 with an error noted.
+fn _katachi_read_number(r: *KatachiReader, v, key: cstring, at, out: *f64): i64 {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    var tag = 0;
+    if (x != 0) { tag = bayan_json_v_tag(x); }
+    if (tag == JTAG_INT) { out[0] = f64_from(bayan_json_v_int(x)); }
+    elif (tag == JTAG_FLOAT) { out[0] = bayan_json_v_float(x); }
+    else { return _katachi_read_no(r, KATACHI_ERR_PARAM_VALUE, -1, -1, at, key); }
+    return 1;
+}
+
+# Reads the table `v` as a slider. name_key: the key of its name. at: where it begins in the file, or 0.
+fn _katachi_read_slider(r: *KatachiReader, v, name_key: cstring, at): i64 {
+    for (var i = 0; i < bayan_json_v_obj_len(v); i = i + 1) {
+        var key = _katachi_read_str(r, bayan_json_v_obj_key(v, i));
+        if (key == 0) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, at, 0); }
+        var known = streq(key, name_key) + streq(key, "value") + streq(key, "least") + streq(key, "most")
+        + streq(key, "whole") + streq(key, "help");
+        if (known == 0) { return _katachi_read_no(r, KATACHI_ERR_STEP, -1, -1, at, key); }
+    }
+    var name = 0;
+    var help = 0;
+    var x = bayan_json_v_obj_get_by_cstr(v, name_key);
+    if (x != 0) { name = _katachi_read_value(r, x, KATACHI_ARG_NONE); }
+    if (name == 0) { return _katachi_read_no(r, KATACHI_ERR_NAME, -1, -1, at, name_key); }
+    x = bayan_json_v_obj_get_by_cstr(v, "help");
+    if (x != 0) {
+        help = _katachi_read_value(r, x, KATACHI_ARG_NONE);
+        if (help == 0) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, at, "help"); }
+    }
+    var whole = 0;
+    x = bayan_json_v_obj_get_by_cstr(v, "whole");
+    if (x != 0) {
+        if (bayan_json_v_tag(x) != JTAG_BOOL) {
+            return _katachi_read_no(r, KATACHI_ERR_PARAM_VALUE, -1, -1, at, "whole");
+        }
+        whole = bayan_json_v_bool(x) != 0;
+    }
+    var value: f64[1];
+    var least: f64[1];
+    var most: f64[1];
+    if (_katachi_read_number(r, v, "value", at, &value) == 0) { return 0; }
+    if (_katachi_read_number(r, v, "least", at, &least) == 0) { return 0; }
+    if (_katachi_read_number(r, v, "most", at, &most) == 0) { return 0; }
+    var bad = katachi_slider(r.steps, name, value[0], least[0], most[0], whole, help);
+    if (bad != KATACHI_ERR_NONE) { return _katachi_read_no(r, bad, -1, -1, at, name); }
+    return 1;
+}
+
+# Reads the table `v` as a step. at: where it begins in the file, or 0. note: the `note_len` bytes of the text below it.
+fn _katachi_read_step(r: *KatachiReader, v, at, note, note_len): i64 {
+    var a: KatachiStep;
+    var s: *KatachiSteps = r.steps;
+    var i = katachi_steps_count(s);
+    var x = bayan_json_v_obj_get_by_cstr(v, "do");
+    var name = 0;
+    if (x != 0) { name = _katachi_read_value(r, x, KATACHI_ARG_NONE); }
+    if (name == 0) { return _katachi_read_no(r, KATACHI_ERR_STEP, i, -1, at, "do"); }
+    var bad = katachi_step_init(&a, name);
+    if (bad != KATACHI_ERR_NONE) {
+        _katachi_read_no(r, bad, i, -1, at, name);
+        katachi_step_drop(&a);
+        return 0;
+    }
+    for (var k = 0; k < bayan_json_v_obj_len(v) && bad == KATACHI_ERR_NONE; k = k + 1) {
+        var key = _katachi_read_str(r, bayan_json_v_obj_key(v, k));
+        if (key == 0) {
+            bad = KATACHI_ERR_STEPS_FILE;
+            key = "";
+        }
+        if (streq(key, "do") == 1) { continue; }
+        var arg: KatachiArg;
+        var kind = KATACHI_ARG_NONE;                 # a note is a text
+        if (streq(key, "off") == 1) { kind = KATACHI_ARG_YES; }
+        elif (streq(key, "note") == 0 && bad == KATACHI_ERR_NONE) {
+            if (_katachi_call_key(a.call, key, &arg) < 0) { bad = KATACHI_ERR_STEP; }
+            kind = arg.kind;
+        }
+        var text = 0;
+        if (bad == KATACHI_ERR_NONE) {
+            x = bayan_json_v_obj_val(v, k);
+            var list = kind == KATACHI_ARG_NUMBERS || kind == KATACHI_ARG_WHOLES || kind == KATACHI_ARG_PATHS;
+            if (list == 1) { text = _katachi_read_list(r, x, kind); } else { text = _katachi_read_value(r, x, kind); }
+            if (text == 0) { bad = KATACHI_ERR_STEP; }
+        }
+        if (bad == KATACHI_ERR_NONE) { bad = katachi_step_set(&a, key, text); }
+        if (bad != KATACHI_ERR_NONE) { _katachi_read_no(r, bad, i, -1, at, key); }
+    }
+    if (bad == KATACHI_ERR_NONE && note_len > 0) {
+        var text = _katachi_read_str(r, str_new_a(r.arena, note, note_len));
+        bad = KATACHI_ERR_STEPS_FILE;
+        if (text != 0) { bad = katachi_step_set(&a, "note", text); }
+        if (bad != KATACHI_ERR_NONE) { _katachi_read_no(r, bad, i, -1, note, 0); }
+    }
+    if (bad != KATACHI_ERR_NONE) {
+        katachi_step_drop(&a);
+        return 0;
+    }
+    bad = katachi_steps_add(s, &a);
+    if (bad != KATACHI_ERR_NONE) { return _katachi_read_no(r, bad, i, -1, at, 0); }
+    return 1;
+}
+
+# Reads what stands at the top of the file: the name of the model. In TOML the lists are in the same table.
+fn _katachi_read_top(r: *KatachiReader, v, lists): i64 {
+    for (var i = 0; i < bayan_json_v_obj_len(v); i = i + 1) {
+        var key = _katachi_read_str(r, bayan_json_v_obj_key(v, i));
+        if (key == 0) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, 0, 0); }
+        var x = bayan_json_v_obj_val(v, i);
+        if (streq(key, "name") == 1) {
+            var title = _katachi_read_value(r, x, KATACHI_ARG_NONE);
+            var bad = KATACHI_ERR_NAME;
+            if (title != 0) { bad = katachi_steps_title(r.steps, title); }
+            if (bad != KATACHI_ERR_NONE) { return _katachi_read_no(r, bad, -1, -1, 0, key); }
+        }
+        elif (lists == 1 && (streq(key, "sliders") == 1 || streq(key, "steps") == 1)) {
+            if (bayan_json_v_tag(x) != JTAG_ARR) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, 0, key); }
+        }
+        else { return _katachi_read_no(r, KATACHI_ERR_STEP, -1, -1, 0, key); }
+    }
+    return 1;
+}
+
+fn _katachi_read_toml(r: *KatachiReader): i64 {
+    var root = _katachi_read_table(r, r.text, r.len);
+    if (root == 0) { return 0; }
+    if (_katachi_read_top(r, root, 1) == 0) { return 0; }
+    var list = bayan_json_v_obj_get_by_cstr(root, "sliders");
+    for (var i = 0; list != 0 && i < bayan_json_v_arr_len(list); i = i + 1) {
+        var v = bayan_json_v_arr_get(list, i);
+        if (bayan_json_v_tag(v) != JTAG_OBJ) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, 0,
+              "sliders"); }
+        if (_katachi_read_slider(r, v, "name", 0) == 0) { return 0; }
+    }
+    list = bayan_json_v_obj_get_by_cstr(root, "steps");
+    for (var i = 0; list != 0 && i < bayan_json_v_arr_len(list); i = i + 1) {
+        var v = bayan_json_v_arr_get(list, i);
+        if (bayan_json_v_tag(v) != JTAG_OBJ) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, i, -1, 0, "steps"); }
+        if (_katachi_read_step(r, v, 0, 0, 0) == 0) { return 0; }
+    }
+    return 1;
+}
+
+fn _katachi_read_cyml(r: *KatachiReader): i64 {
+    var doc = bayan_cyml_parse_a(r.arena, r.text, r.len);
+    if (doc == 0) { return _katachi_read_no(r, KATACHI_ERR_MEMORY, -1, -1, 0, 0); }
+    var head = bayan_cyml_doc_header(doc);
+    var v = _katachi_read_table(r, head, bayan_cyml_doc_header_len(doc));
+    if (v == 0) { return 0; }
+    if (_katachi_read_top(r, v, 0) == 0) { return 0; }
+    for (var i = 0; i < bayan_cyml_doc_entry_count(doc); i = i + 1) {
+        var e = bayan_cyml_doc_entry(doc, i);
+        var at = bayan_cyml_entry_header(e);
+        var body = bayan_cyml_entry_body(e);
+        var body_len = bayan_cyml_entry_body_len(e);
+        if (i == 0 && at == head) {                  # a file without entries, whose own text this is
+            if (body_len == 0) { return 1; }
+            return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, body, "this text belongs to no step");
+        }
+        v = _katachi_read_table(r, at, bayan_cyml_entry_header_len(e));
+        if (v == 0) { return 0; }
+        if (bayan_json_v_obj_get_by_cstr(v, "slider") != 0) {
+            if (body_len > 0) {
+                return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, body, "a slider has no text, but `help`");
+            }
+            if (_katachi_read_slider(r, v, "slider", at) == 0) { return 0; }
+        }
+        elif (_katachi_read_step(r, v, at, body, body_len) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Reads a list from the `len` bytes at `text`, which are in `format`, into `s`: what it had goes. An error code; then
+# the list is empty, but it still can explain (katachi_steps_explain) what is wrong with the file and where. `text`
+# isn't needed afterwards.
+fn katachi_steps_read(s: *KatachiSteps, text, len, format): i64 {
+    katachi_steps_drop(s);
+    if (len < 0 || len > _KATACHI_STEPS_FILE_MOST || (text == 0 && len > 0)) {
+        return _katachi_steps_fail(s, KATACHI_ERR_TOO_BIG, -1, -1, 0);
+    }
+    if (format != KATACHI_CYML && format != KATACHI_TOML) {
+        return _katachi_steps_fail(s, KATACHI_ERR_STEPS_FILE, -1, -1, 0);
+    }
+    if (len >= 3) {                                  # the mark that some editors put in front
+        if (load8(text) == 0xEF && load8(text + 1) == 0xBB && load8(text + 2) == 0xBF) {
+            text = text + 3;
+            len = len - 3;
+        }
+    }
+    var r: KatachiReader;
+    r.arena = arena_allocator_growable(65536);
+    if (r.arena == 0) { return _katachi_steps_fail(s, KATACHI_ERR_MEMORY, -1, -1, 0); }
+    r.text = text;
+    r.len = len;
+    r.steps = s;
+    var ok = 0;
+    if (format == KATACHI_CYML) { ok = _katachi_read_cyml(&r); } else { ok = _katachi_read_toml(&r); }
+    arena_free(allocator_state(r.arena));
+    if (ok == 1) { return KATACHI_ERR_NONE; }
+    # What was read goes, and what is wrong stays.
+    var bad: KatachiSteps;
+    memcpy(&bad, s, sizeof(KatachiSteps));
+    s.about = 0;
+    katachi_steps_drop(s);
+    s.error = bad.error;
+    s.at = bad.at;
+    s.line = bad.line;
+    s.about = bad.about;
+    return s.error;
+}
+
+# The format of the file `path` by the end of its name: KATACHI_CYML, KATACHI_TOML, or -1.
+#must_use
+fn katachi_steps_format(path: cstring): i64 {
+    var n = strlen(path);
+    if (n < 5) { return -1; }
+    if (memeq(path + n - 5, ".cyml", 5) == 1) { return KATACHI_CYML; }
+    if (memeq(path + n - 5, ".toml", 5) == 1) { return KATACHI_TOML; }
+    return -1;
+}
+
+# Reads a list from the file `path`, whose name ends with .cyml or .toml, as katachi_steps_read does.
+fn katachi_steps_load(s: *KatachiSteps, path: cstring): i64 {
+    katachi_steps_drop(s);
+    var format = katachi_steps_format(path);
+    if (format < 0) {
+        return _katachi_steps_fail(s, KATACHI_ERR_STEPS_FILE, -1, -1, "its name has to end with .cyml or .toml");
+    }
+    var len = 0;
+    var text = file_read_whole_a(fl_allocator(), path, _KATACHI_STEPS_FILE_MOST, &len);
+    if (text == 0) { return _katachi_steps_fail(s, KATACHI_ERR_READ, -1, -1, path); }
+    katachi_steps_read(s, text, len, format);
+    fl_free(text);
+    return s.error;
+}
+
+# Runs the list in the file `path` on the mesh, in a program that makes a model: what somebody has made with a mouse on
+# top of what the program made. `p` are the program's parameters, which formulas in the list can use, or 0. An error
+# code, which the mesh notes.
+fn katachi_steps_file(m: *KatachiMesh, p: *KatachiParams, path: cstring): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    var s: KatachiSteps;
+    katachi_steps_init(&s);
+    if (katachi_steps_load(&s, path) == KATACHI_ERR_NONE) { katachi_steps_run(&s, m, p); }
+    if (s.error != KATACHI_ERR_NONE) {
+        _katachi_fail(m, s.error, 0, -1);
+        if (m.lost == 0) {                           # what is said about it, for the message
+            var why: KatachiBuf;
+            katachi_buf_init(&why);
+            var ok = _katachi_add_text(&why, path) + _katachi_add_text(&why, ": ");
+            ok = ok + katachi_steps_explain(&s, &why) + _katachi_buf_bytes(&why, "\0", 1);
+            if (ok == 4) { m.lost = _katachi_copy_text(why.ptr); }
+            katachi_buf_drop(&why);
+        }
+    }
+    katachi_steps_drop(&s);
+    return m.error;
+}
+
+# ── writing ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds `text` in quotes, as TOML has it: 1, or 0 when memory is refused.
+fn _katachi_write_text(out: *KatachiBuf, text): i64 {
+    var ok = _katachi_add_text(out, "\"");
+    for (var i = 0; load8(text + i) != 0; i = i + 1) {
+        var c = load8(text + i);
+        if (c >= 32 && c != 34 && c != 92 && c != 127) {
+            ok = _katachi_buf_bytes(out, text + i, 1);
+            continue;
+        }
+        if (c == 34) { ok = _katachi_add_text(out, "\\\""); }
+        elif (c == 92) { ok = _katachi_add_text(out, "\\\\"); }
+        elif (c == 10) { ok = _katachi_add_text(out, "\\n"); }
+        elif (c == 9) { ok = _katachi_add_text(out, "\\t"); }
+        else {
+            var hex = "0123456789ABCDEF";
+            ok = _katachi_add_text(out, "\\u00");
+            ok = ok * _katachi_buf_bytes(out, hex + (c >> 4), 1) * _katachi_buf_bytes(out, hex + (c & 15), 1);
+        }
+    }
+    return _katachi_add_text(out, "\"") * ok;
+}
+
+# 1 when `text` is 0x and up to six digits after it.
+fn _katachi_color_ok(text): i64 {
+    if (load8(text) != 48 || load8(text + 1) != 120) { return 0; }
+    var i = 2;
+    while (load8(text + i) != 0) {
+        var c = load8(text + i);
+        var digit = (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+        if (digit == 0) { return 0; }
+        i = i + 1;
+    }
+    return i > 2 && i <= 8;
+}
+
+# Adds a number or a formula: the first as it is, the second in quotes.
+fn _katachi_write_number(out: *KatachiBuf, text): i64 {
+    if (_katachi_number_ok(text) == 0) { return _katachi_write_text(out, text); }
+    var t: u8[64];
+    _katachi_number_text(f64_parse(text), &t);
+    return _katachi_add_text(out, &t);
+}
+
+# Adds the value of an argument of this kind.
+fn _katachi_write_value(out: *KatachiBuf, kind, text): i64 {
+    if (kind == KATACHI_ARG_NUMBER || kind == KATACHI_ARG_WHOLE) { return _katachi_write_number(out, text); }
+    if (kind == KATACHI_ARG_COLOR) {
+        if (_katachi_color_ok(text) == 1) { return _katachi_add_text(out, text); }
+        return _katachi_write_number(out, text);
+    }
+    if (kind == KATACHI_ARG_YES) {
+        if (streq(text, "true") == 1 || streq(text, "false") == 1) { return _katachi_add_text(out, text); }
+        return _katachi_write_text(out, text);
+    }
+    if (kind != KATACHI_ARG_NUMBERS && kind != KATACHI_ARG_WHOLES && kind != KATACHI_ARG_PATHS) {
+        return _katachi_write_text(out, text);
+    }
+    var ok = _katachi_add_text(out, "[");
+    for (var i = 0; i < _katachi_elements(text); i = i + 1) {
+        var one = _katachi_element(text, i);
+        if (one == 0) { return 0; }
+        if (i > 0) { _katachi_add_text(out, ", "); }
+        if (kind == KATACHI_ARG_PATHS) { ok = ok * _katachi_write_text(out, one); }
+        else { ok = ok * _katachi_write_number(out, one); }
+        fl_free(one);
+    }
+    return _katachi_add_text(out, "]") * ok;
+}
+
+# Adds `key = ` and the value, on a line of its own.
+fn _katachi_write_pair(out: *KatachiBuf, key: cstring, kind, text): i64 {
+    _katachi_add_text(out, key);
+    _katachi_add_text(out, " = ");
+    var ok = _katachi_write_value(out, kind, text);
+    return _katachi_add_text(out, "\n") * ok;
+}
+
+# 1 when a note can stand below its entry in CYML and is read again as it is: no line of it begins something else, and
+# it neither begins nor ends with white space.
+fn _katachi_note_below(note): i64 {
+    var n = strlen(note);
+    if (n == 0 || load8(note) <= 32 || load8(note + n - 1) <= 32) { return 0; }
+    var line = 0;
+    for (var i = 0; i <= n; i = i + 1) {
+        var c = load8(note + i);
+        if (c == 13) { return 0; }
+        if (c != 10 && c != 0) { continue; }
+        # Lines with three dashes or two brackets are left out of it, whatever else bayan would see in them.
+        if (i - line >= 3) { if (memeq(note + line, "---", 3) == 1) { return 0; } }
+        if (i - line >= 2) { if (memeq(note + line, "[[", 2) == 1) { return 0; } }
+        line = i + 1;
+    }
+    return 1;
+}
+
+# Writes the list in `format` at the end of `out`: an error code, KATACHI_ERR_MEMORY or KATACHI_ERR_STEPS_FILE for a
+# format that there isn't. What is read from it is the same list.
+fn katachi_steps_write(s: *KatachiSteps, format, out: *KatachiBuf): i64 {
+    if (format != KATACHI_CYML && format != KATACHI_TOML) { return KATACHI_ERR_STEPS_FILE; }
+    var t: u8[64];
+    var ok = 1;
+    var begin = "\n[[entries]]\n";
+    var from = out.len;
+    if (s.title != 0) { ok = _katachi_write_pair(out, "name", KATACHI_ARG_NONE, s.title); }
+    var p: *KatachiParams = katachi_steps_sliders(s);
+    for (var i = 0; i < katachi_params_count(p); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(p, i);
+        if (format == KATACHI_TOML) {
+            ok = ok * _katachi_add_text(out, "\n[[sliders]]\n");
+            ok = ok * _katachi_write_pair(out, "name", KATACHI_ARG_NONE, a.name);
+        } else {
+            ok = ok * _katachi_add_text(out, begin);
+            ok = ok * _katachi_write_pair(out, "slider", KATACHI_ARG_NONE, a.name);
+        }
+        _katachi_number_text(a.value, &t);
+        ok = ok * _katachi_write_pair(out, "value", KATACHI_ARG_NUMBER, &t);
+        _katachi_number_text(a.low, &t);
+        ok = ok * _katachi_write_pair(out, "least", KATACHI_ARG_NUMBER, &t);
+        _katachi_number_text(a.high, &t);
+        ok = ok * _katachi_write_pair(out, "most", KATACHI_ARG_NUMBER, &t);
+        if (a.whole == 1) { ok = ok * _katachi_write_pair(out, "whole", KATACHI_ARG_YES, "true"); }
+        if (streq(a.help, " ") == 0) { ok = ok * _katachi_write_pair(out, "help", KATACHI_ARG_NONE, a.help); }
+    }
+    if (format == KATACHI_TOML) { begin = "\n[[steps]]\n"; }
+    for (var i = 0; i < katachi_steps_count(s); i = i + 1) {
+        var a: *KatachiStep = katachi_steps_step(s, i);
+        ok = ok * _katachi_add_text(out, begin);
+        ok = ok * _katachi_write_pair(out, "do", KATACHI_ARG_NONE, katachi_call_name(a.call));
+        var arg: KatachiArg;
+        for (var k = 0; katachi_call_arg(a.call, k, &arg) == 1; k = k + 1) {
+            var slot: *i64 = _katachi_step_slot(a, k);
+            if (slot[0] != 0) { ok = ok * _katachi_write_pair(out, _katachi_arg_key(&arg), arg.kind, slot[0]); }
+        }
+        if (a.off != 0) { ok = ok * _katachi_write_pair(out, "off", KATACHI_ARG_YES, a.off); }
+        if (a.note == 0) { continue; }
+        var below = 0;
+        if (format == KATACHI_CYML) { below = _katachi_note_below(a.note); }
+        if (below == 0) { ok = ok * _katachi_write_pair(out, "note", KATACHI_ARG_NONE, a.note); }
+        else {
+            ok = ok * _katachi_add_text(out, "---\n") * _katachi_add_text(out, a.note) * _katachi_add_text(out, "\n");
+        }
+    }
+    if (s.title == 0 && out.len > from) {            # nothing stands above the first entry
+        memmove(out.ptr + from, out.ptr + from + 1, out.len - from - 1);
+        out.len = out.len - 1;
+    }
+    if (ok == 1) { return KATACHI_ERR_NONE; }
+    return KATACHI_ERR_MEMORY;
+}
+
+# Writes the list into the file `path`, whose name ends with .cyml or .toml: an error code. The file is replaced as a
+# whole or not at all.
+fn katachi_steps_save(s: *KatachiSteps, path: cstring): i64 {
+    var format = katachi_steps_format(path);
+    if (format < 0) { return KATACHI_ERR_STEPS_FILE; }
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    var bad = katachi_steps_write(s, format, &out);
+    if (bad == KATACHI_ERR_NONE) {
+        if (file_write_atomic(path, out.ptr, out.len) != 0) { bad = KATACHI_ERR_FILE; }
+    }
+    katachi_buf_drop(&out);
+    return bad;
+}

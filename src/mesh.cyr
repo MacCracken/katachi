@@ -82,6 +82,7 @@ fn katachi_drop(m: *KatachiMesh): i64 {
     }
     _katachi_materials_drop(m);
     _katachi_images_drop(m);
+    if (m.lost != 0) { fl_free(m.lost); }
     katachi_buf_drop(_katachi_vertices(m));
     katachi_buf_drop(_katachi_corners(m));
     katachi_buf_drop(_katachi_faces(m));

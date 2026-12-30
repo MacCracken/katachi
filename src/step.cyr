@@ -1,0 +1,422 @@
+# step.cyr — a model as a list of steps: each is one call of the library, with its arguments as texts.
+#
+#     var s: KatachiSteps;
+#     katachi_steps_init(&s);
+#     katachi_slider(&s, "width", 0.08, 0.05, 0.12, 0, "how wide the mug is");
+#     var a: KatachiStep;
+#     katachi_step_init(&a, "cylinder");
+#     katachi_step_set(&a, "name", "cup");
+#     katachi_step_set(&a, "radius", "width / 2");
+#     ...
+#     katachi_steps_add(&s, &a);                       # the list has the step now
+#
+# A program that makes a model has its code. Somebody who makes one with a mouse has this: it can be run without a
+# compiler (src/play.cyr), saved (src/stepfile.cyr), changed and taken back (src/change.cyr), and written as a program
+# (src/transcript.cyr). The names of the calls and of what they take are those of the library (src/calls.cyr).
+#
+# What a step makes gets a name, and later steps use it by that name. Numbers may be formulas (src/formula.cyr) with the
+# names of sliders, which are the list's parameters.
+
+# A step. call: its number among the calls. off: a formula, or 0: the step is left out when that isn't 0. note: a text
+# for whoever reads the list, or 0. args: for each argument of the call its text, or 0. All texts are the step's own.
+struct KatachiStep { call; off; note; args; }
+
+# A list. title: what the model is called, or 0. sliders: its parameters. error: the first thing that went wrong when it
+# was read or run, at: in which step, or -1, key: at which argument of it, or -1, line: in which line of the file, or 0,
+# and about: what it is about, a text of the list's own, or 0. why: more about a formula, by abaco's number. stale: the
+# first step that has changed since the list was played last (src/live.cyr).
+struct KatachiSteps { steps: KatachiBuf; sliders: KatachiParams; title; error; at; key; line; about; why; stale; }
+
+const KATACHI_MAX_LISTED = 65536;
+
+fn _katachi_steps_buf(s: *KatachiSteps): *KatachiBuf { var p = s; return p + offsetof(KatachiSteps, steps); }
+
+# The sliders of a list, as the parameters of a model: katachi_set and katachi_param work on them.
+fn katachi_steps_sliders(s: *KatachiSteps): *KatachiParams { var p = s; return p + offsetof(KatachiSteps, sliders); }
+
+# ── one step ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn _katachi_step_slot(a: *KatachiStep, k): *i64 { return a.args + 8 * k; }
+
+# Frees the text at the word `slot` and puts `text`, or 0, in its place: a copy. 1, or 0 when memory is refused, and
+# then nothing changed.
+fn _katachi_text_to(slot: *i64, text): i64 {
+    var copy = 0;
+    if (text != 0) {
+        copy = _katachi_copy_text(text);
+        if (copy == 0) { return 0; }
+    }
+    if (slot[0] != 0) { fl_free(slot[0]); }
+    slot[0] = copy;
+    return 1;
+}
+
+# Makes the new record `a` a step of the call `name`, with none of its arguments yet: an error code. It is to be dropped
+# or given to a list.
+fn katachi_step_init(a: *KatachiStep, name: cstring): i64 {
+    memset(a, 0, sizeof(KatachiStep));
+    a.call = katachi_call_find(name);
+    if (a.call < 0) { return KATACHI_ERR_STEP; }
+    a.args = _katachi_words(katachi_call_args(a.call));
+    if (a.args == 0) { return KATACHI_ERR_MEMORY; }
+    return KATACHI_ERR_NONE;
+}
+
+# Frees what the step holds.
+fn katachi_step_drop(a: *KatachiStep): i64 {
+    if (a.args != 0) {
+        for (var k = 0; k < katachi_call_args(a.call); k = k + 1) {
+            var slot: *i64 = _katachi_step_slot(a, k);
+            if (slot[0] != 0) { fl_free(slot[0]); }
+        }
+        fl_free(a.args);
+    }
+    if (a.off != 0) { fl_free(a.off); }
+    if (a.note != 0) { fl_free(a.note); }
+    memset(a, 0, sizeof(KatachiStep));
+    a.call = -1;
+    return 0;
+}
+
+# Makes the new record `to` a step like `a`: an error code.
+fn katachi_step_copy(a: *KatachiStep, to: *KatachiStep): i64 {
+    memset(to, 0, sizeof(KatachiStep));
+    to.call = a.call;
+    var n = katachi_call_args(a.call);
+    if (n < 0) { return KATACHI_ERR_STEP; }
+    to.args = _katachi_words(n);
+    var ok = to.args != 0;
+    for (var k = 0; k < n && ok == 1; k = k + 1) {
+        var from: *i64 = _katachi_step_slot(a, k);
+        ok = _katachi_text_to(_katachi_step_slot(to, k), from[0]);
+    }
+    if (ok == 1) { ok = _katachi_text_to(_katachi_step_off(to), a.off); }
+    if (ok == 1) { ok = _katachi_text_to(_katachi_step_note(to), a.note); }
+    if (ok == 1) { return KATACHI_ERR_NONE; }
+    katachi_step_drop(to);
+    return KATACHI_ERR_MEMORY;
+}
+
+fn _katachi_step_off(a: *KatachiStep): *i64 { var p = a; return p + offsetof(KatachiStep, off); }
+fn _katachi_step_note(a: *KatachiStep): *i64 { var p = a; return p + offsetof(KatachiStep, note); }
+
+# The number at `x` as the shortest text that reads back the same, at `t`, which has room for 64 bytes. A whole one has
+# no point.
+fn _katachi_number_text(x: f64, t): i64 {
+    if (f64_abs(x) < 1000000000000000.0) {
+        if (f64_from(f64_to(x)) == x) { return fmt_int_buf(f64_to(x), t); }
+    }
+    var n = fmt_float_serde_buf(x, t);
+    return store8(t + n, 0);
+}
+
+# Where the element that begins at `p` in a list of them ends: at a comma that isn't within brackets, or at the end.
+fn _katachi_element_end(p): i64 {
+    var deep = 0;
+    while (load8(p) != 0) {
+        var c = load8(p);
+        if (c == 40) { deep = deep + 1; }
+        if (c == 41) { deep = deep - 1; }
+        if (c == 44 && deep <= 0) { return p; }
+        p = p + 1;
+    }
+    return p;
+}
+
+# How many elements a list has. One without anything in it has none.
+fn _katachi_elements(text): i64 {
+    if (load8(text) == 0) { return 0; }
+    var n = 1;
+    var p = _katachi_element_end(text);
+    while (load8(p) != 0) {
+        n = n + 1;
+        p = _katachi_element_end(p + 1);
+    }
+    return n;
+}
+
+# Element `i` of the list `text`, without spaces around it, as a text of its own on the freelist, or 0.
+fn _katachi_element(text, i): i64 {
+    var p = text;
+    while (i > 0) {
+        p = _katachi_element_end(p) + 1;
+        i = i - 1;
+    }
+    var end = _katachi_element_end(p);
+    while (p < end && load8(p) == 32) { p = p + 1; }
+    while (end > p && load8(end - 1) == 32) { end = end - 1; }
+    var t = fl_alloc(end - p + 1);
+    if (t == 0) { return 0; }
+    memcpy(t, p, end - p);
+    store8(t + end - p, 0);
+    return t;
+}
+
+# 1 when `text` may be the number or formula of an argument. What the formula says is seen when it is worked out.
+fn _katachi_formula_like(text): i64 {
+    if (_katachi_utf8(text) == 0) { return 0; }
+    for (var i = 0; load8(text + i) != 0; i = i + 1) { if (load8(text + i) < 32) { return 0; } }
+    return 1;
+}
+
+# 1 when `text` fits an argument of this kind, as far as that can be seen from the text alone.
+fn _katachi_arg_fits(a: *KatachiArg, text): i64 {
+    if (_katachi_formula_like(text) == 0) { return a.kind == KATACHI_ARG_WHOLES && load8(text) == 0; }
+    if (a.kind == KATACHI_ARG_WORD) { return _katachi_arg_number(a, text) >= 0; }
+    if (a.kind == KATACHI_ARG_NUMBERS && a.many > 0) { return _katachi_elements(text) == a.many; }
+    if (a.kind == KATACHI_ARG_PATH && a.makes == 1) { return load8(_katachi_element_end(text)) == 0; }
+    if (a.kind == KATACHI_ARG_PART && a.makes == 1) { return streq(text, "all") == 0; }
+    if (a.kind == KATACHI_ARG_FILE) { return _katachi_file_inside(text); }
+    return 1;
+}
+
+# 1 when the path leads to something in the folder where it begins: a list can come from anywhere, and is not to look
+# around.
+fn _katachi_file_inside(path): i64 {
+    if (load8(path) == 47 || load8(path) == 92) { return 0; }
+    var from = 0;                                    # where the name of a folder begins
+    for (var i = 0; load8(path + i) != 0; i = i + 1) {
+        var c = load8(path + i);
+        if (c == 58 || c == 92) { return 0; }        # a drive of Windows, and its slash
+        if (c == 47) { from = i + 1; }
+        var end = load8(path + i + 1) == 0 || load8(path + i + 1) == 47;
+        if (i == from + 1 && end == 1 && c == 46 && load8(path + from) == 46) { return 0; }
+    }
+    return 1;
+}
+
+# Sets the argument `key` of the step: a number or a formula, a name, a word such as "coat" or "y", "true", or a list
+# with commas. 0 takes it away again. An error code: KATACHI_ERR_STEP when the call has no such argument, or it can't
+# be that. Two more keys work for each call: "off", a formula, leaves the step out when it isn't 0, and "note" is a
+# text for whoever reads it.
+fn katachi_step_set(a: *KatachiStep, key: cstring, text: cstring): i64 {
+    var slot: *i64 = 0;
+    var arg: KatachiArg;
+    var short: u8[64];
+    if (streq(key, "off") == 1) {
+        slot = _katachi_step_off(a);
+        if (text != 0) { if (_katachi_formula_like(text) == 0) { return KATACHI_ERR_STEP; } }
+    } elif (streq(key, "note") == 1) {
+        slot = _katachi_step_note(a);
+        if (text != 0) { if (_katachi_utf8(text) == 0) { return KATACHI_ERR_STEP; } }
+    } else {
+        var k = _katachi_call_key(a.call, key, &arg);
+        if (k < 0) { return KATACHI_ERR_STEP; }
+        slot = _katachi_step_slot(a, k);
+        if (text != 0) {
+            if (_katachi_arg_fits(&arg, text) == 0) { return KATACHI_ERR_STEP; }
+            var plain = arg.kind == KATACHI_ARG_NUMBER || arg.kind == KATACHI_ARG_WHOLE;
+            if (plain == 1) { plain = _katachi_number_ok(text); }
+            if (plain == 1) {                        # 0.50 and 5e-1 are 0.5
+                var x: f64 = f64_parse(text);
+                if (_katachi_near(x) == 0) { return KATACHI_ERR_SIZE; }
+                _katachi_number_text(x, &short);
+                text = &short;
+            }
+        }
+    }
+    if (_katachi_text_to(slot, text) == 0) { return KATACHI_ERR_MEMORY; }
+    return KATACHI_ERR_NONE;
+}
+
+# The argument `key` of the step as it was set, or 0.
+#must_use
+fn katachi_step_get(a: *KatachiStep, key: cstring): cstring {
+    if (streq(key, "off") == 1) { return a.off; }
+    if (streq(key, "note") == 1) { return a.note; }
+    var arg: KatachiArg;
+    var k = _katachi_call_key(a.call, key, &arg);
+    if (k < 0) { return 0; }
+    var slot: *i64 = _katachi_step_slot(a, k);
+    return slot[0];
+}
+
+# ── the list ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Makes `s` an empty list. Call it on a new record before anything else.
+fn katachi_steps_init(s: *KatachiSteps): i64 {
+    memset(s, 0, sizeof(KatachiSteps));
+    s.at = -1;
+    s.key = -1;
+    return 0;
+}
+
+# Frees what the list holds and makes it empty.
+fn katachi_steps_drop(s: *KatachiSteps): i64 {
+    for (var i = 0; i < katachi_steps_count(s); i = i + 1) { katachi_step_drop(katachi_steps_step(s, i)); }
+    katachi_buf_drop(_katachi_steps_buf(s));
+    var p: *KatachiParams = katachi_steps_sliders(s);
+    for (var i = 0; i < katachi_params_count(p); i = i + 1) { _katachi_slider_free(_katachi_param_at(p, i)); }
+    katachi_params_drop(p);
+    if (s.title != 0) { fl_free(s.title); }
+    if (s.about != 0) { fl_free(s.about); }
+    return katachi_steps_init(s);
+}
+
+# How many steps there are.
+#must_use
+fn katachi_steps_count(s: *KatachiSteps): i64 {
+    var b: *KatachiBuf = _katachi_steps_buf(s);
+    return b.len;
+}
+
+# Step `i`, from 0, which the list keeps, or 0. It may be read; katachi_change_set changes it so that it can be
+# taken back.
+#must_use
+fn katachi_steps_step(s: *KatachiSteps, i): *KatachiStep {
+    if (i < 0 || i >= katachi_steps_count(s)) { return 0; }
+    var b: *KatachiBuf = _katachi_steps_buf(s);
+    return b.ptr + i * sizeof(KatachiStep);
+}
+
+# Adds the step at the end of the list, which has it from then on. An error code, and then `a` is dropped.
+fn katachi_steps_add(s: *KatachiSteps, a: *KatachiStep): i64 {
+    var bad = KATACHI_ERR_NONE;
+    if (a.args == 0) { bad = KATACHI_ERR_STEP; }
+    if (katachi_steps_count(s) >= KATACHI_MAX_LISTED) { bad = KATACHI_ERR_COUNT; }
+    var to = 0;
+    if (bad == KATACHI_ERR_NONE) {
+        to = _katachi_buf_add(_katachi_steps_buf(s), 1, sizeof(KatachiStep));
+        if (to == 0) { bad = KATACHI_ERR_MEMORY; }
+    }
+    if (bad != KATACHI_ERR_NONE) {
+        katachi_step_drop(a);
+        return bad;
+    }
+    if (katachi_steps_count(s) - 1 < s.stale) { s.stale = katachi_steps_count(s) - 1; }
+    memcpy(to, a, sizeof(KatachiStep));
+    memset(a, 0, sizeof(KatachiStep));
+    a.call = -1;
+    return KATACHI_ERR_NONE;
+}
+
+# Names the model: an error code. 0 takes the name away.
+fn katachi_steps_title(s: *KatachiSteps, title: cstring): i64 {
+    if (title != 0) { if (_katachi_utf8(title) == 0) { return KATACHI_ERR_NAME; } }
+    var p = s;
+    if (_katachi_text_to(p + offsetof(KatachiSteps, title), title) == 0) { return KATACHI_ERR_MEMORY; }
+    return KATACHI_ERR_NONE;
+}
+
+# ── sliders ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn _katachi_slider_free(a: *KatachiParam): i64 {
+    fl_free(a.name);
+    return fl_free(a.help);
+}
+
+# 1 when `name` can be the name of a slider: letters, digits and _, beginning with a letter, and not one that a formula
+# takes for something else.
+fn _katachi_slider_name_ok(name): i64 {
+    if (_katachi_param_name_ok(name) == 0) { return 0; }
+    for (var i = 0; load8(name + i) != 0; i = i + 1) { if (load8(name + i) == 45) { return 0; } }
+    return _katachi_formula_name_ok(name);
+}
+
+# Adds a slider at the end: `value` is where it stands, from `least` to `most`, `whole` is 1 for one that has only whole
+# numbers, and `help` says what it is for, or is 0. The texts are copied. An error code: KATACHI_ERR_NAME for a name
+# that formulas can't have, and KATACHI_ERR_PARAM_TWICE for one that is there, or a value outside its range.
+fn katachi_slider(s: *KatachiSteps, name: cstring, value: f64, least: f64, most: f64, whole, help: cstring): i64 {
+    if (_katachi_slider_name_ok(name) == 0) { return KATACHI_ERR_NAME; }
+    if (whole == 1) {
+        if (_katachi_whole(value) == 0 || _katachi_whole(least) == 0 || _katachi_whole(most) == 0) {
+            return KATACHI_ERR_PARAM_VALUE;
+        }
+    }
+    var p: *KatachiParams = katachi_steps_sliders(s);
+    var text = " ";
+    if (help != 0) { if (load8(help) != 0) { text = help; } }
+    var own = _katachi_copy_text(name);
+    var say = _katachi_copy_text(text);
+    var bad = KATACHI_ERR_MEMORY;
+    if (own != 0 && say != 0) { bad = _katachi_declare(p, own, value + 0.0, least + 0.0, most + 0.0, say, whole == 1); }
+    p.error = KATACHI_ERR_NONE;                      # the list is as it was
+    if (bad == KATACHI_ERR_NONE) { return bad; }
+    if (own != 0) { fl_free(own); }
+    if (say != 0) { fl_free(say); }
+    return bad;
+}
+
+# 1 when `x` is a whole number that an integer holds.
+fn _katachi_whole(x: f64): i64 {
+    if (!(f64_abs(x) < 9007199254740992.0)) { return 0; }
+    return f64_from(f64_to(x)) == x;
+}
+
+# ── what went wrong ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The first thing that went wrong when the list was read or run last, or KATACHI_ERR_NONE.
+#must_use
+fn katachi_steps_error(s: *KatachiSteps): i64 { return s.error; }
+
+# In which step that was, or -1.
+#must_use
+fn katachi_steps_error_step(s: *KatachiSteps): i64 { return s.at; }
+
+# Forgets it, for another try.
+fn _katachi_steps_begin(s: *KatachiSteps): i64 {
+    s.error = KATACHI_ERR_NONE;
+    s.at = -1;
+    s.key = -1;
+    s.line = 0;
+    s.why = 0;
+    if (s.about != 0) { fl_free(s.about); }
+    s.about = 0;
+    return 0;
+}
+
+# Notes an error, at step `at` and its argument `key` or -1, that is about the text `about`, or 0. The first one stays.
+fn _katachi_steps_fail(s: *KatachiSteps, code, at, key, about): i64 {
+    if (s.error != KATACHI_ERR_NONE) { return s.error; }
+    s.error = code;
+    s.at = at;
+    s.key = key;
+    if (about != 0) { s.about = _katachi_copy_text(about); }
+    return code;
+}
+
+# Adds a text or a whole number to a buffer of bytes: 1, or 0 when memory is refused.
+fn _katachi_add_text(b: *KatachiBuf, text: cstring): i64 {
+    if (load8(text) == 0) { return 1; }
+    return _katachi_buf_bytes(b, text, strlen(text));
+}
+fn _katachi_add_int(b: *KatachiBuf, n): i64 {
+    var t: u8[32];
+    fmt_int_buf(n, &t);
+    return _katachi_add_text(b, &t);
+}
+
+# Says at the end of `out` what went wrong and where, such as "step 4, bevel_chosen, width: the formula can't be worked
+# out: widht (there is no slider with this name)". Steps are counted from 1 there. 1, or 0 when memory is refused.
+fn katachi_steps_explain(s: *KatachiSteps, out: *KatachiBuf): i64 {
+    var ok = 1;
+    if (s.line > 0) {
+        ok = _katachi_add_text(out, "line ") + _katachi_add_int(out, s.line) + _katachi_add_text(out, ": ");
+    }
+    var a: *KatachiStep = katachi_steps_step(s, s.at);
+    if (s.at >= 0) {
+        _katachi_add_text(out, "step ");
+        _katachi_add_int(out, s.at + 1);
+        var arg: KatachiArg;
+        if (a != 0) {
+            _katachi_add_text(out, ", ");
+            _katachi_add_text(out, katachi_call_name(a.call));
+            if (katachi_call_arg(a.call, s.key, &arg) == 1) {
+                _katachi_add_text(out, ", ");
+                _katachi_add_text(out, _katachi_arg_key(&arg));
+            }
+        }
+        _katachi_add_text(out, ": ");
+    }
+    _katachi_add_text(out, katachi_error_text(s.error));
+    if (s.about != 0) {
+        _katachi_add_text(out, ": ");
+        _katachi_add_text(out, s.about);
+    }
+    if (s.why != 0) {
+        _katachi_add_text(out, " (");
+        _katachi_add_text(out, _katachi_formula_why(s.why));
+        _katachi_add_text(out, ")");
+    }
+    return ok > 0;
+}

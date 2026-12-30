@@ -47,6 +47,11 @@ enum KatachiErrorCode {
     KATACHI_ERR_FOLD = 24;           # an edit that goes too far: a face would turn over, vanish or lie on another
     KATACHI_ERR_ROOM = 25;           # a picture with too few texels for its pieces and the gaps between them
     KATACHI_ERR_SOLID = 26;          # no such solid, one that is part of another, or one with nothing left
+    KATACHI_ERR_STEP = 27;           # no such call, or a step without what it needs, or with what it can't have
+    KATACHI_ERR_KNOWN = 28;          # nothing with that name, or two things with it
+    KATACHI_ERR_FORMULA = 29;        # a formula that can't be worked out
+    KATACHI_ERR_STEPS_FILE = 30;     # a file of steps that isn't one
+    KATACHI_ERR_READ = 31;           # a file that can't be read
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -93,6 +98,13 @@ fn katachi_error_text(code): cstring {
     }
     if (code == KATACHI_ERR_ROOM) { return "the texture has too few texels for its pieces and the gaps between them"; }
     if (code == KATACHI_ERR_SOLID) { return "no such solid, one that is part of another, or nothing is left of it"; }
+    if (code == KATACHI_ERR_STEP) {
+        return "there is no such call, or it needs something that isn't there, or doesn't take this";
+    }
+    if (code == KATACHI_ERR_KNOWN) { return "there is nothing with this name, or something else has it already"; }
+    if (code == KATACHI_ERR_FORMULA) { return "the formula can't be worked out"; }
+    if (code == KATACHI_ERR_STEPS_FILE) { return "this is no list of steps in CYML or TOML"; }
+    if (code == KATACHI_ERR_READ) { return "the file can't be read"; }
     return "unknown error";
 }
 
@@ -641,6 +653,7 @@ fn katachi_drop(m: *KatachiMesh): i64 {
     }
     _katachi_materials_drop(m);
     _katachi_images_drop(m);
+    if (m.lost != 0) { fl_free(m.lost); }
     katachi_buf_drop(_katachi_vertices(m));
     katachi_buf_drop(_katachi_corners(m));
     katachi_buf_drop(_katachi_faces(m));
@@ -960,6 +973,17 @@ fn katachi_materials(m: *KatachiMesh): i64 {
     return b.len;
 }
 
+# The first material of the mesh that is called `name`, or 0.
+#must_use
+fn katachi_material_find(m: *KatachiMesh, name: cstring): i64 {
+    if (name == 0) { return 0; }
+    for (var i = 1; i <= katachi_materials(m); i = i + 1) {
+        var a: *KatachiMaterial = _katachi_material_at(m, i);
+        if (streq(a.name, name) == 1) { return i; }
+    }
+    return 0;
+}
+
 fn _katachi_materials_drop(m: *KatachiMesh): i64 {
     for (var i = 1; i <= katachi_materials(m); i = i + 1) {
         var a: *KatachiMaterial = _katachi_material_at(m, i);
@@ -1127,7 +1151,7 @@ fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
 }
 
 # The same with the file `path`. It is looked for from the folder that katachi_images_in named, or else from the one
-# where the program was started. When it can't be used, katachi_error_image names it; so `path` has to stay.
+# where the program was started. When it can't be used, katachi_error_image names it.
 fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     var folder = m.folder;
@@ -1149,7 +1173,7 @@ fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
         len = 0;
     }
     var bad = katachi_map(m, id, map, bytes, len);
-    if (bad == KATACHI_ERR_IMAGE) { m.lost = path; }
+    if (bad == KATACHI_ERR_IMAGE && m.lost == 0) { m.lost = _katachi_copy_text(path); }
     if (bytes != 0) { fl_free(bytes); }
     return bad;
 }
@@ -1161,7 +1185,7 @@ fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64 {
     return 0;
 }
 
-# The path of the picture that couldn't be used, or 0.
+# The path of the picture that couldn't be used, or 0. The mesh keeps it.
 #must_use
 fn katachi_error_image(m: *KatachiMesh): cstring { return m.lost; }
 
@@ -3021,6 +3045,33 @@ fn katachi_part_find(m: *KatachiMesh, name: cstring): i64 {
     return 0;
 }
 
+# The part that `text` means: the one of that name, or 0. When several have it, as the copies of a leg do, leg:2 is the
+# second one that was made. `all` is KATACHI_ALL.
+#must_use
+fn katachi_part_called(m: *KatachiMesh, text: cstring): i64 {
+    if (text == 0) { return 0; }
+    if (streq(text, "all") == 1) { return KATACHI_ALL; }
+    var part = katachi_part_find(m, text);
+    if (part > 0) { return part; }
+    var n = strlen(text);
+    var digits = 0;
+    while (digits < n && load8(text + n - 1 - digits) >= 48 && load8(text + n - 1 - digits) <= 57) {
+        digits = digits + 1;
+    }
+    if (digits == 0 || digits > 9 || digits + 2 > n) { return 0; }
+    var end = n - digits - 1;
+    if (load8(text + end) != 58) { return 0; }
+    var count = atoi(text + end + 1);
+    for (var i = 1; i <= katachi_parts(m) && count > 0; i = i + 1) {
+        var name = katachi_part_name(m, i);
+        if (strlen(name) != end) { continue; }
+        if (memeq(name, text, end) == 0) { continue; }
+        count = count - 1;
+        if (count == 0) { return i; }
+    }
+    return 0;
+}
+
 # How many vertices the part has, or -1 when there is no such part.
 #must_use
 fn katachi_part_vertices(m: *KatachiMesh, part): i64 {
@@ -3387,6 +3438,25 @@ fn katachi_choose_bent(m: *KatachiMesh, part, degrees: f64, c: *KatachiChoice): 
 # one. An error code.
 fn katachi_choose_none(m: *KatachiMesh, part, edges, c: *KatachiChoice): i64 {
     _katachi_choice_new(m, part, edges == 1, c);
+    return m.error;
+}
+
+# Chooses `n` faces of `part` by their numbers at `these`, or with `edges` 1 edges, each by two numbers there, its face
+# and the corner where it starts, so that `n` is twice as many. This is for what somebody has clicked on. Such numbers
+# are right for one shape only, so `of` says how many faces the part had then: with more or fewer it is
+# KATACHI_ERR_CHOICE, and `c` is empty. An error code.
+fn katachi_choose_these(m: *KatachiMesh, part, edges, these: *i64, n, of, c: *KatachiChoice): i64 {
+    if (_katachi_choice_new(m, part, edges == 1, c) == 0) { return m.error; }
+    var step = 1 + c.edges;
+    if (katachi_part_faces(m, part) != of || n < 0 || n % step != 0) {
+        return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
+    }
+    for (var i = 0; i < n && m.error == KATACHI_ERR_NONE; i = i + step) {
+        var corner = 0;
+        if (c.edges == 1) { corner = these[i + 1]; }
+        katachi_choice_add(m, c, these[i], corner);
+    }
+    if (m.error != KATACHI_ERR_NONE) { katachi_choice_drop(c); }
     return m.error;
 }
 
@@ -13935,8 +14005,14 @@ fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstrin
     var r = 0;
     if (katachi_params_error(p) != KATACHI_ERR_NONE) {
         _katachi_warn(title);
-        _katachi_warn(": the model reads a parameter that it doesn't declare: ");
-        _katachi_warn(p.missing);
+        _katachi_warn(": ");
+        if (katachi_params_error(p) == KATACHI_ERR_PARAM_UNKNOWN) {
+            _katachi_warn("the model reads a parameter that it doesn't declare");
+        } else { _katachi_warn(katachi_error_text(katachi_params_error(p))); }
+        if (p.missing != 0) {
+            _katachi_warn(": ");
+            _katachi_warn(p.missing);
+        }
         _katachi_warn("\n");
         r = 1;
     }

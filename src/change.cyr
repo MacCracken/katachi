@@ -1,0 +1,277 @@
+# change.cyr — changes of a list of steps that can be taken back, one by one.
+#
+#     var c: KatachiChange;
+#     if (katachi_change_set(&c, &s, 3, "radius", "0.05") == KATACHI_ERR_NONE) {
+#         katachi_change_apply(&c, &s);
+#         ...
+#         katachi_change_reverse(&c, &s);              # as it was
+#     }
+#     katachi_change_drop(&c);
+#
+# A change holds the steps, or the sliders, that are to come in place of some others. When it is applied, it holds those
+# others instead. So taking it back is the same once more, and what comes back is what was there, to the last letter.
+#
+# katachi_change_apply, _reverse, _about and _free are what muharrir wants to know of a command
+# (MuharrirCommandOps), with a change from katachi_change_keep as its data. katachi itself doesn't need muharrir.
+
+# What a change is about, for a menu.
+enum KatachiChangeKind {
+    KATACHI_CHANGE_INSERT = 1;
+    KATACHI_CHANGE_REMOVE = 2;
+    KATACHI_CHANGE_SET = 3;
+    KATACHI_CHANGE_MOVE = 4;
+    KATACHI_CHANGE_SLIDER = 5;                       # where it stands
+    KATACHI_CHANGE_SLIDER_ADD = 6;
+    KATACHI_CHANGE_SLIDER_REMOVE = 7;
+}
+
+# at: where in the list the change begins, and many: how many it takes from there. held: what comes in their place,
+# steps or sliders. about: what it says for the menu.
+struct KatachiChange { kind; at; many; held: KatachiBuf; about: KatachiBuf; }
+
+fn _katachi_change_held(c: *KatachiChange): *KatachiBuf { var p = c; return p + offsetof(KatachiChange, held); }
+fn _katachi_change_text(c: *KatachiChange): *KatachiBuf { var p = c; return p + offsetof(KatachiChange, about); }
+
+fn _katachi_change_size(c: *KatachiChange): i64 {
+    if (c.kind >= KATACHI_CHANGE_SLIDER) { return sizeof(KatachiParam); }
+    return sizeof(KatachiStep);
+}
+
+# Frees what the change holds: what would have come, or what it took away.
+fn katachi_change_drop(c: *KatachiChange): i64 {
+    var b: *KatachiBuf = _katachi_change_held(c);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var p = b.ptr + i * _katachi_change_size(c);
+        if (c.kind >= KATACHI_CHANGE_SLIDER) { _katachi_slider_free(p); } else { katachi_step_drop(p); }
+    }
+    katachi_buf_drop(b);
+    katachi_buf_drop(_katachi_change_text(c));
+    return memset(c, 0, sizeof(KatachiChange));
+}
+
+# Puts the change on the freelist and empties `c`: its address there, for who keeps many of them, or 0, and then `c` is
+# as it was. katachi_change_free gives it back.
+#must_use
+fn katachi_change_keep(c: *KatachiChange): *KatachiChange {
+    var p = fl_alloc(sizeof(KatachiChange));
+    if (p == 0) { return 0; }
+    memcpy(p, c, sizeof(KatachiChange));
+    memset(c, 0, sizeof(KatachiChange));
+    return p;
+}
+
+# Frees a change that katachi_change_keep has kept.
+fn katachi_change_free(c: *KatachiChange): i64 {
+    if (c == 0) { return 0; }
+    katachi_change_drop(c);
+    return fl_free(c);
+}
+
+# What the change does, for a menu: "set radius of cylinder".
+#must_use
+fn katachi_change_about(c: *KatachiChange): cstring {
+    var b: *KatachiBuf = _katachi_change_text(c);
+    if (b.ptr == 0) { return ""; }
+    return b.ptr;
+}
+
+# Applies the change to the list: an error code, and then nothing changed. The list has to be as it was when the change
+# was made, but for others that have been applied and taken back since.
+fn katachi_change_apply(c: *KatachiChange, s: *KatachiSteps): i64 {
+    var list: *KatachiBuf = _katachi_steps_buf(s);
+    if (c.kind >= KATACHI_CHANGE_SLIDER) { list = _katachi_params_list(katachi_steps_sliders(s)); }
+    var held: *KatachiBuf = _katachi_change_held(c);
+    var size = _katachi_change_size(c);
+    if (c.kind == 0 || c.at < 0 || c.many < 0 || c.at + c.many > list.len) { return KATACHI_ERR_STEP; }
+    var come = held.len;
+    if (list == _katachi_steps_buf(s) && list.len - c.many + come > KATACHI_MAX_LISTED) { return KATACHI_ERR_COUNT; }
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    if (_katachi_buf_room(&out, c.many, size) == 0 || _katachi_buf_room(list, list.len + come, size) == 0) {
+        katachi_buf_drop(&out);
+        return KATACHI_ERR_MEMORY;
+    }
+    var here = list.ptr + c.at * size;
+    if (c.many > 0) { memcpy(out.ptr, here, c.many * size); }
+    out.len = c.many;
+    memmove(here + come * size, here + c.many * size, (list.len - c.at - c.many) * size);
+    if (come > 0) { memcpy(here, held.ptr, come * size); }
+    list.len = list.len - c.many + come;
+    if (size == sizeof(KatachiStep) && c.at < s.stale) { s.stale = c.at; }
+    held.len = 0;
+    katachi_buf_drop(held);
+    memcpy(held, &out, sizeof(KatachiBuf));
+    c.many = come;
+    return KATACHI_ERR_NONE;
+}
+
+# Takes the change back: an error code, and then nothing changed. What was applied last has to be taken back first.
+fn katachi_change_reverse(c: *KatachiChange, s: *KatachiSteps): i64 { return katachi_change_apply(c, s); }
+
+# ── making one ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn _katachi_change_new(c: *KatachiChange, kind, at, many): i64 {
+    memset(c, 0, sizeof(KatachiChange));
+    c.kind = kind;
+    c.at = at;
+    c.many = many;
+    return 0;
+}
+
+# Writes what the change is about, from up to four texts, and ends it: an error code. When it isn't 0 the change is
+# dropped.
+fn _katachi_change_end(c: *KatachiChange, bad, a: cstring, b: cstring, d: cstring, e: cstring): i64 {
+    var t: *KatachiBuf = _katachi_change_text(c);
+    var ok = _katachi_add_text(t, a) * _katachi_add_text(t, b) * _katachi_add_text(t, d) * _katachi_add_text(t, e)
+    * _katachi_buf_bytes(t, "\0", 1);
+    if (ok == 0 && bad == KATACHI_ERR_NONE) { bad = KATACHI_ERR_MEMORY; }
+    if (bad != KATACHI_ERR_NONE) { katachi_change_drop(c); }
+    return bad;
+}
+
+fn _katachi_change_place(c: *KatachiChange): *KatachiStep {
+    return _katachi_buf_add(_katachi_change_held(c), 1, sizeof(KatachiStep));
+}
+
+fn _katachi_change_slider_place(c: *KatachiChange): *KatachiParam {
+    return _katachi_buf_add(_katachi_change_held(c), 1, sizeof(KatachiParam));
+}
+
+# A change that puts the step `a` before step `at`, or at the end when that is how many there are. It has the step from
+# then on. An error code, and then the step is dropped.
+fn katachi_change_insert(c: *KatachiChange, s: *KatachiSteps, at, a: *KatachiStep): i64 {
+    _katachi_change_new(c, KATACHI_CHANGE_INSERT, at, 0);
+    var bad = KATACHI_ERR_NONE;
+    if (a.args == 0 || at < 0 || at > katachi_steps_count(s)) { bad = KATACHI_ERR_STEP; }
+    var name = "";
+    if (bad == KATACHI_ERR_NONE) {
+        name = katachi_call_name(a.call);
+        var to: *KatachiStep = _katachi_change_place(c);
+        if (to == 0) { bad = KATACHI_ERR_MEMORY; }
+        else {
+            memcpy(to, a, sizeof(KatachiStep));
+            memset(a, 0, sizeof(KatachiStep));
+            a.call = -1;
+        }
+    }
+    if (bad != KATACHI_ERR_NONE) { katachi_step_drop(a); }
+    return _katachi_change_end(c, bad, "add ", name, "", "");
+}
+
+# A change that takes `n` steps away from step `at` on. An error code.
+fn katachi_change_remove(c: *KatachiChange, s: *KatachiSteps, at, n): i64 {
+    _katachi_change_new(c, KATACHI_CHANGE_REMOVE, at, n);
+    if (at < 0 || n < 1 || at + n > katachi_steps_count(s)) {
+        return _katachi_change_end(c, KATACHI_ERR_STEP, "", "", "", "");
+    }
+    var a: *KatachiStep = katachi_steps_step(s, at);
+    var more = "";
+    if (n > 1) { more = " and what follows"; }
+    return _katachi_change_end(c, KATACHI_ERR_NONE, "remove ", katachi_call_name(a.call), more, "");
+}
+
+# A change that sets the argument `key` of step `at` to `text`, as katachi_step_set does. An error code.
+fn katachi_change_set(c: *KatachiChange, s: *KatachiSteps, at, key: cstring, text: cstring): i64 {
+    _katachi_change_new(c, KATACHI_CHANGE_SET, at, 1);
+    var a: *KatachiStep = katachi_steps_step(s, at);
+    if (a == 0) { return _katachi_change_end(c, KATACHI_ERR_STEP, "", "", "", ""); }
+    var to: *KatachiStep = _katachi_change_place(c);
+    var bad = KATACHI_ERR_MEMORY;
+    if (to != 0) {
+        bad = katachi_step_copy(a, to);
+        if (bad == KATACHI_ERR_NONE) { bad = katachi_step_set(to, key, text); }
+    }
+    return _katachi_change_end(c, bad, "set ", key, " of ", katachi_call_name(a.call));
+}
+
+# A change that puts step `from` where step `to` is now, and those in between one place on. An error code.
+fn katachi_change_move(c: *KatachiChange, s: *KatachiSteps, from, to): i64 {
+    var n = katachi_steps_count(s);
+    var low = from;
+    var high = to;
+    if (to < from) {
+        low = to;
+        high = from;
+    }
+    _katachi_change_new(c, KATACHI_CHANGE_MOVE, low, high - low + 1);
+    if (low < 0 || high >= n) { return _katachi_change_end(c, KATACHI_ERR_STEP, "", "", "", ""); }
+    var bad = KATACHI_ERR_NONE;
+    for (var i = low; i <= high && bad == KATACHI_ERR_NONE; i = i + 1) {
+        var which = i;                               # which step will stand at place i
+        if (i == to) { which = from; }
+        elif (from < to) { which = i + 1; }
+        else { which = i - 1; }
+        var a: *KatachiStep = _katachi_change_place(c);
+        if (a == 0) { bad = KATACHI_ERR_MEMORY; } else { bad = katachi_step_copy(katachi_steps_step(s, which), a); }
+    }
+    var moved: *KatachiStep = katachi_steps_step(s, from);
+    return _katachi_change_end(c, bad, "move ", katachi_call_name(moved.call), "", "");
+}
+
+# The number of the slider `name`, or -1.
+fn _katachi_slider_find(s: *KatachiSteps, name: cstring): i64 {
+    if (name == 0) { return -1; }
+    return _katachi_param_find(katachi_steps_sliders(s), name, strlen(name));
+}
+
+# A change that moves the slider `name` to `value`. An error code: KATACHI_ERR_PARAM_UNKNOWN, KATACHI_ERR_PARAM_RANGE,
+# or KATACHI_ERR_PARAM_VALUE for one of whole numbers.
+fn katachi_change_slider(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64): i64 {
+    var i = _katachi_slider_find(s, name);
+    _katachi_change_new(c, KATACHI_CHANGE_SLIDER, i, 1);
+    if (i < 0) { return _katachi_change_end(c, KATACHI_ERR_PARAM_UNKNOWN, "", "", "", ""); }
+    var a: *KatachiParam = _katachi_param_at(katachi_steps_sliders(s), i);
+    var bad = KATACHI_ERR_NONE;
+    if (!(value >= a.low && value <= a.high)) { bad = KATACHI_ERR_PARAM_RANGE; }
+    elif (a.whole == 1 && _katachi_whole(value) == 0) { bad = KATACHI_ERR_PARAM_VALUE; }
+    if (bad == KATACHI_ERR_NONE) {
+        var own = _katachi_copy_text(a.name);
+        var help = _katachi_copy_text(a.help);
+        var to: *KatachiParam = _katachi_change_slider_place(c);
+        if (own == 0 || help == 0 || to == 0) {
+            bad = KATACHI_ERR_MEMORY;
+            if (to != 0) { c.held.len = 0; }
+            if (own != 0) { fl_free(own); }
+            if (help != 0) { fl_free(help); }
+        } else {
+            memcpy(to, a, sizeof(KatachiParam));
+            to.name = own;
+            to.help = help;
+            to.value = value + 0.0;
+        }
+    }
+    return _katachi_change_end(c, bad, "move ", name, "", "");
+}
+
+# A change that adds a slider, as katachi_slider does. An error code.
+fn katachi_change_slider_add(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64, least: f64, most: f64,
+  whole, help: cstring): i64 {
+    _katachi_change_new(c, KATACHI_CHANGE_SLIDER_ADD, katachi_params_count(katachi_steps_sliders(s)), 0);
+    # It is made in a list of its own, which looks at everything but whether the name is taken.
+    var one: KatachiSteps;
+    katachi_steps_init(&one);
+    var bad = katachi_slider(&one, name, value, least, most, whole, help);
+    if (bad == KATACHI_ERR_NONE) {
+        if (_katachi_slider_find(s, name) >= 0) { bad = KATACHI_ERR_PARAM_TWICE; }
+    }
+    if (bad == KATACHI_ERR_NONE) {
+        var from: *KatachiBuf = _katachi_params_list(katachi_steps_sliders(&one));
+        memcpy(_katachi_change_held(c), from, sizeof(KatachiBuf));
+        katachi_buf_init(from);
+    }
+    katachi_steps_drop(&one);
+    if (bad == KATACHI_ERR_NAME) { name = ""; }
+    return _katachi_change_end(c, bad, "add slider ", name, "", "");
+}
+
+# A change that takes the slider `name` away. Formulas that use it can't be worked out then. An error code.
+fn katachi_change_slider_remove(c: *KatachiChange, s: *KatachiSteps, name: cstring): i64 {
+    var i = _katachi_slider_find(s, name);
+    _katachi_change_new(c, KATACHI_CHANGE_SLIDER_REMOVE, i, 1);
+    var bad = KATACHI_ERR_NONE;
+    if (i < 0) {
+        bad = KATACHI_ERR_PARAM_UNKNOWN;
+        name = "";
+    }
+    return _katachi_change_end(c, bad, "remove slider ", name, "", "");
+}

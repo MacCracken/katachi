@@ -43,6 +43,33 @@ fn katachi_part_find(m: *KatachiMesh, name: cstring): i64 {
     return 0;
 }
 
+# The part that `text` means: the one of that name, or 0. When several have it, as the copies of a leg do, leg:2 is the
+# second one that was made. `all` is KATACHI_ALL.
+#must_use
+fn katachi_part_called(m: *KatachiMesh, text: cstring): i64 {
+    if (text == 0) { return 0; }
+    if (streq(text, "all") == 1) { return KATACHI_ALL; }
+    var part = katachi_part_find(m, text);
+    if (part > 0) { return part; }
+    var n = strlen(text);
+    var digits = 0;
+    while (digits < n && load8(text + n - 1 - digits) >= 48 && load8(text + n - 1 - digits) <= 57) {
+        digits = digits + 1;
+    }
+    if (digits == 0 || digits > 9 || digits + 2 > n) { return 0; }
+    var end = n - digits - 1;
+    if (load8(text + end) != 58) { return 0; }
+    var count = atoi(text + end + 1);
+    for (var i = 1; i <= katachi_parts(m) && count > 0; i = i + 1) {
+        var name = katachi_part_name(m, i);
+        if (strlen(name) != end) { continue; }
+        if (memeq(name, text, end) == 0) { continue; }
+        count = count - 1;
+        if (count == 0) { return i; }
+    }
+    return 0;
+}
+
 # How many vertices the part has, or -1 when there is no such part.
 #must_use
 fn katachi_part_vertices(m: *KatachiMesh, part): i64 {

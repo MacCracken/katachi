@@ -1,0 +1,148 @@
+name = "mug"
+
+[[entries]]
+slider = "width"
+value = 0.084
+least = 0.06
+most = 0.12
+help = "how wide the mug is, in metres"
+
+[[entries]]
+slider = "height"
+value = 0.095
+least = 0.05
+most = 0.16
+help = "how high it is"
+
+[[entries]]
+slider = "wall"
+value = 0.004
+least = 0.0025
+most = 0.008
+help = "how thick its wall is"
+
+[[entries]]
+slider = "sides"
+value = 48
+least = 8
+most = 128
+whole = true
+help = "how many flat sides its round has"
+
+[[entries]]
+slider = "handle"
+value = 1
+least = 0
+most = 1
+whole = true
+help = "0 leaves the handle away"
+
+[[entries]]
+do = "material"
+name = "glaze"
+rgb = 0x2F5D7C
+rough = 0.25
+
+[[entries]]
+do = "cylinder"
+name = "cup"
+radius = "width / 2"
+height = "height"
+segments = "sides"
+---
+The cup is a cylinder that stands on the ground.
+
+[[entries]]
+do = "move"
+part = "cup"
+y = "height / 2"
+
+[[entries]]
+do = "paint"
+part = "cup"
+material = "glaze"
+
+[[entries]]
+do = "choose_faces"
+part = "cup"
+name = "top"
+---
+Its top is inset by the thickness of the wall and pushed down, and that is where the tea goes.
+
+[[entries]]
+do = "keep_looking"
+choice = "top"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "inset_chosen"
+choice = "top"
+how = "coat"
+width = "wall"
+
+[[entries]]
+do = "extrude_chosen"
+choice = "top"
+how = "coat"
+distance = "wall * 1.5 - height"
+
+[[entries]]
+do = "choose_bent"
+part = "cup"
+degrees = 60
+name = "edges"
+---
+All its edges are taken off round: at the foot, at the lip, and inside at the ground.
+
+[[entries]]
+do = "bevel_chosen"
+choice = "edges"
+width = "wall * 0.45"
+steps = 3
+
+[[entries]]
+do = "path"
+name = "finger"
+---
+The handle is an oval that goes along a curve. It begins and ends inside of the wall.
+
+[[entries]]
+do = "circle"
+path = "finger"
+radius = "wall * 1.2"
+segments = 12
+
+[[entries]]
+do = "path"
+name = "way"
+
+[[entries]]
+do = "to3"
+path = "way"
+x = "width / 2 - wall / 2"
+y = "height * 0.8"
+
+[[entries]]
+do = "curve3"
+path = "way"
+ax = "width / 2 + height * 0.5"
+ay = "height * 0.85"
+bx = "width / 2 + height * 0.5"
+by = "height * 0.2"
+x = "width / 2 - wall / 2"
+y = "height * 0.25"
+steps = 16
+
+[[entries]]
+do = "sweep"
+name = "handle"
+outline = "finger"
+way = "way"
+off = "handle == 0"
+
+[[entries]]
+do = "paint"
+part = "handle"
+material = "glaze"
+off = "handle == 0"

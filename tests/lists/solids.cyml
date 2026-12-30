@@ -1,0 +1,194 @@
+name = "solids"
+
+[[entries]]
+slider = "soft"
+value = 0.02
+least = 0
+most = 0.05
+
+[[entries]]
+do = "material"
+name = "steel"
+rgb = 0x9098A0
+metal = 1
+rough = 0.35
+
+[[entries]]
+do = "solid_box"
+name = "plate"
+width = 0.6
+height = 0.1
+depth = 0.4
+
+[[entries]]
+do = "solid_capsule"
+name = "rod"
+radius = 0.06
+length = 0.4
+
+[[entries]]
+do = "solid_turn"
+solid = "rod"
+axis = "z"
+degrees = 20
+
+[[entries]]
+do = "solid_join"
+name = "body"
+a = "plate"
+b = "rod"
+soft = "soft"
+
+[[entries]]
+do = "solid_cylinder"
+name = "hole"
+radius = 0.05
+height = 1
+
+[[entries]]
+do = "solid_paint"
+solid = "hole"
+material = "steel"
+
+[[entries]]
+do = "solid_copy"
+name = "other hole"
+solid = "hole"
+
+[[entries]]
+do = "solid_move"
+solid = "hole"
+x = 0.2
+z = 0.1
+
+[[entries]]
+do = "solid_move"
+solid = "other hole"
+x = -0.2
+
+[[entries]]
+do = "solid_cut"
+name = "one hole"
+a = "body"
+b = "hole"
+
+[[entries]]
+do = "solid_cut"
+name = "two holes"
+a = "one hole"
+b = "other hole"
+
+[[entries]]
+do = "solid_mesh"
+name = "bracket"
+solid = "two holes"
+cell = 0.03
+
+[[entries]]
+do = "solid_sphere"
+name = "ball"
+radius = 0.2
+
+[[entries]]
+do = "solid_torus"
+name = "ring"
+radius = 0.15
+thick = 0.07
+
+[[entries]]
+do = "solid_common"
+name = "bead"
+a = "ball"
+b = "ring"
+
+[[entries]]
+do = "solid_scale"
+solid = "bead"
+times = 1.5
+
+[[entries]]
+do = "solid_move"
+solid = "bead"
+y = 0.6
+
+[[entries]]
+do = "solid_mesh"
+name = "bead"
+solid = "bead"
+cell = 0.03
+
+[[entries]]
+do = "solid_cone"
+name = "tip"
+bottom = 0.15
+height = 0.3
+
+[[entries]]
+do = "solid_grow"
+name = "blunt"
+solid = "tip"
+by = 0.02
+
+[[entries]]
+do = "solid_hollow"
+name = "shell"
+solid = "blunt"
+wall = 0.04
+
+[[entries]]
+do = "path"
+name = "corner"
+
+[[entries]]
+do = "to"
+path = "corner"
+
+[[entries]]
+do = "to"
+path = "corner"
+x = 0.2
+
+[[entries]]
+do = "to"
+path = "corner"
+x = 0.2
+y = 0.2
+
+[[entries]]
+do = "solid_extrude"
+name = "wedge"
+outline = "corner"
+depth = 0.6
+
+[[entries]]
+do = "solid_cut"
+name = "opened"
+a = "shell"
+b = "wedge"
+
+[[entries]]
+do = "solid_move"
+solid = "opened"
+x = 1
+
+[[entries]]
+do = "solid_mesh"
+name = "shell"
+solid = "opened"
+cell = 0.025
+
+[[entries]]
+do = "solid_lathe"
+name = "turned"
+outline = "corner"
+
+[[entries]]
+do = "solid_move"
+solid = "turned"
+x = -1
+
+[[entries]]
+do = "solid_mesh"
+name = "turned"
+solid = "turned"
+cell = 0.03

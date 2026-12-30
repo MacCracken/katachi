@@ -20,6 +20,17 @@ fn katachi_materials(m: *KatachiMesh): i64 {
     return b.len;
 }
 
+# The first material of the mesh that is called `name`, or 0.
+#must_use
+fn katachi_material_find(m: *KatachiMesh, name: cstring): i64 {
+    if (name == 0) { return 0; }
+    for (var i = 1; i <= katachi_materials(m); i = i + 1) {
+        var a: *KatachiMaterial = _katachi_material_at(m, i);
+        if (streq(a.name, name) == 1) { return i; }
+    }
+    return 0;
+}
+
 fn _katachi_materials_drop(m: *KatachiMesh): i64 {
     for (var i = 1; i <= katachi_materials(m); i = i + 1) {
         var a: *KatachiMaterial = _katachi_material_at(m, i);

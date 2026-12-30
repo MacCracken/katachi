@@ -1,0 +1,300 @@
+# Shapes by hand, from outlines and as copies; and names that no program could have.
+name = "by hand"
+
+[[sliders]]
+name = "n"
+value = 5
+least = 1
+most = 9
+whole = true
+
+[[sliders]]
+name = "size"
+value = 0.31
+least = 0.1
+most = 1
+
+[[steps]]
+do = "part"
+name = "Tent \"blue\""
+note = "A pyramid whose corners are put\ndown one by one."
+
+[[steps]]
+do = "vertex"
+x = -1
+z = 1
+
+[[steps]]
+do = "vertex"
+x = 1
+z = 1
+
+[[steps]]
+do = "vertex"
+x = 1
+z = -1
+
+[[steps]]
+do = "vertex"
+x = -1
+z = -1
+
+[[steps]]
+do = "vertex"
+y = "sqrt(2)"
+
+[[steps]]
+do = "face"
+vertices = [3, 2, 1, 0]
+
+[[steps]]
+do = "sharp"
+corner = 2
+
+[[steps]]
+do = "face"
+vertices = [0, 1, "n - 1"]
+
+[[steps]]
+do = "uv"
+corner = 1
+u = 1
+
+[[steps]]
+do = "uv"
+corner = 2
+u = 0.5
+v = "1/3"
+
+[[steps]]
+do = "face"
+vertices = [1, 2, 4]
+
+[[steps]]
+do = "face"
+vertices = [2, 3, 4]
+
+[[steps]]
+do = "face"
+vertices = [3, 0, 4]
+
+[[steps]]
+do = "vertex_to"
+part = "Tent \"blue\""
+vertex = 4
+x = 0.1
+y = 1.5
+
+[[steps]]
+do = "path"
+name = "Straße"
+
+[[steps]]
+do = "to"
+path = "Straße"
+
+[[steps]]
+do = "to"
+path = "Straße"
+x = "size"
+
+[[steps]]
+do = "smooth"
+path = "Straße"
+
+[[steps]]
+do = "curve"
+path = "Straße"
+ax = "size"
+ay = "size / 2"
+bx = "size / 2"
+by = "size"
+y = "size"
+steps = 5
+
+[[steps]]
+do = "hole"
+path = "Straße"
+
+[[steps]]
+do = "rectangle"
+path = "Straße"
+x = "size / 3"
+y = "size / 3"
+width = 0.05
+height = "min(0.05, size)"
+
+[[steps]]
+do = "extrude"
+name = "plate"
+outline = "Straße"
+depth = 1e-2
+
+[[steps]]
+do = "path"
+name = "low"
+
+[[steps]]
+do = "circle"
+path = "low"
+radius = 0.4
+segments = 8
+
+[[steps]]
+do = "path"
+name = "high"
+
+[[steps]]
+do = "circle"
+path = "high"
+x = 0.1
+radius = 0.2
+segments = 8
+
+[[steps]]
+do = "loft"
+name = "vase"
+outlines = ["low", "high", "low"]
+at = [-0.5, 0, "size * 2"]
+
+[[steps]]
+do = "path"
+name = "rod"
+
+[[steps]]
+do = "circle"
+path = "rod"
+radius = 0.03
+segments = 6
+
+[[steps]]
+do = "path"
+name = "ring"
+
+[[steps]]
+do = "to3"
+path = "ring"
+x = 0.5
+
+[[steps]]
+do = "to3"
+path = "ring"
+x = 0.5
+y = 0.5
+
+[[steps]]
+do = "to3"
+path = "ring"
+y = 0.5
+
+[[steps]]
+do = "to3"
+path = "ring"
+
+[[steps]]
+do = "sweep"
+name = "frame"
+outline = "rod"
+way = "ring"
+closed = true
+
+[[steps]]
+do = "path"
+name = "profile"
+
+[[steps]]
+do = "to"
+path = "profile"
+
+[[steps]]
+do = "to"
+path = "profile"
+x = 0.3
+
+[[steps]]
+do = "to"
+path = "profile"
+y = 0.4
+
+[[steps]]
+do = "lathe"
+name = "hat"
+outline = "profile"
+segments = "2 * n"
+
+[[steps]]
+do = "copy"
+part = "hat"
+name = "second hat"
+
+[[steps]]
+do = "move"
+part = "second hat"
+x = 2
+
+[[steps]]
+do = "mirror"
+part = "second hat"
+axis = "x"
+
+[[steps]]
+do = "repeat"
+part = "frame"
+count = "n"
+z = 0.2
+name = "frames"
+
+[[steps]]
+do = "turn"
+part = "frame:3"
+axis = "z"
+degrees = "360 / 7"
+
+[[steps]]
+do = "around"
+part = "frames"
+count = 3
+axis = "y"
+
+[[steps]]
+do = "scale"
+part = "all"
+y = 0.5
+
+[[steps]]
+do = "plane"
+name = "2nd ground"
+width = 9
+depth = 9
+
+[[steps]]
+do = "cone"
+name = "tip"
+bottom = 0.2
+height = 0.4
+segments = 7
+off = false
+
+[[steps]]
+do = "torus"
+name = "tip!"
+radius = 0.5
+tube = 0.1
+segments = 9
+sides = 5
+
+[[steps]]
+do = "sphere"
+name = "never"
+radius = 1
+segments = 8
+rings = 4
+off = true
+
+[[steps]]
+do = "sphere"
+name = "sometimes"
+radius = 1
+segments = 8
+rings = 4
+off = "n > 7"

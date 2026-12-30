@@ -281,8 +281,14 @@ fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstrin
     var r = 0;
     if (katachi_params_error(p) != KATACHI_ERR_NONE) {
         _katachi_warn(title);
-        _katachi_warn(": the model reads a parameter that it doesn't declare: ");
-        _katachi_warn(p.missing);
+        _katachi_warn(": ");
+        if (katachi_params_error(p) == KATACHI_ERR_PARAM_UNKNOWN) {
+            _katachi_warn("the model reads a parameter that it doesn't declare");
+        } else { _katachi_warn(katachi_error_text(katachi_params_error(p))); }
+        if (p.missing != 0) {
+            _katachi_warn(": ");
+            _katachi_warn(p.missing);
+        }
         _katachi_warn("\n");
         r = 1;
     }

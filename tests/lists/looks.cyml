@@ -1,0 +1,179 @@
+name = "looks"
+
+[[entries]]
+do = "material"
+name = "oak"
+rgb = 0xFFFFFF
+rough = 1
+
+[[entries]]
+do = "map_file"
+material = "oak"
+map = "color"
+file = "examples/textures/oak-color.png"
+
+[[entries]]
+do = "map_file"
+material = "oak"
+map = "normal"
+file = "examples/textures/oak-normal.png"
+
+[[entries]]
+do = "map_file"
+material = "oak"
+map = "orm"
+file = "examples/textures/oak-orm.png"
+
+[[entries]]
+do = "material"
+name = "leaf"
+rgb = "0x20 * 0x10000 + 0x8020"
+metal = "1/7"
+rough = 0.9
+
+[[entries]]
+do = "two_sided"
+material = "leaf"
+
+[[entries]]
+do = "box"
+name = "board"
+width = 1
+height = 0.05
+depth = 0.4
+
+[[entries]]
+do = "paint"
+part = "board"
+material = "oak"
+
+[[entries]]
+do = "uv_box"
+part = "board"
+size = 0.7
+
+[[entries]]
+do = "uv_flat"
+part = "board"
+face = 2
+axis = "y"
+
+[[entries]]
+do = "uv_fit"
+part = "board"
+face = 3
+left = 0.25
+bottom = 0.5
+
+[[entries]]
+do = "textured"
+part = "board"
+
+[[entries]]
+do = "cylinder"
+name = "log"
+radius = 0.1
+height = 0.6
+segments = 12
+
+[[entries]]
+do = "move"
+part = "log"
+y = 0.4
+
+[[entries]]
+do = "paint"
+part = "log"
+material = "oak"
+
+[[entries]]
+do = "choose_bent"
+part = "log"
+degrees = 60
+name = "rims"
+
+[[entries]]
+do = "unwrap"
+seams = "rims"
+stretch = 1.2
+size = 1
+made = "more seams"
+
+[[entries]]
+do = "pack"
+material = "oak"
+texels = 256
+gap = 2
+how = "turned"
+
+[[entries]]
+do = "textured"
+part = "log"
+once = true
+
+[[entries]]
+do = "plane"
+name = "leaf"
+width = 0.3
+depth = 0.2
+
+[[entries]]
+do = "move"
+part = "leaf"
+y = 0.9
+
+[[entries]]
+do = "paint"
+part = "leaf"
+material = "leaf"
+
+[[entries]]
+do = "light_sky"
+part = "all"
+bright = 0.6
+far = 1
+rays = 32
+
+[[entries]]
+do = "light_sun"
+part = "board"
+bright = 0.5
+x = 1
+y = 2
+z = 1
+
+[[entries]]
+do = "budget"
+triangles = 5000
+
+[[entries]]
+do = "apart"
+part = "leaf"
+
+[[entries]]
+do = "thinnest"
+part = "board"
+least = 0.01
+
+[[entries]]
+do = "seen_from"
+from = "front"
+distance = 6
+side = 1
+low = 0.5
+high = 2
+
+[[entries]]
+do = "table_units"
+step = "1/256"
+texels = 64
+
+[[entries]]
+do = "copy"
+part = "leaf"
+name = "near leaf"
+
+[[entries]]
+do = "instead"
+part = "near leaf"
+other = "leaf"

@@ -1,0 +1,442 @@
+# transcript.cyr — writes a list of steps as a Cyrius program, for whoever wants to go on in code: with loops,
+# functions and tests. It makes the same model, to the last byte, has the same sliders as parameters, and keeps the
+# formulas. There is no way back from a program to a list.
+#
+# Things are called in it by the name that they have in the list and by what they are: the part `cup` is cup_part. A
+# name with other letters than those of a program gets _ for each.
+
+# What the program is written with. out: where to. s: the list. names: what steps have made so far, with the address of
+# the variable's name as the value. failed: 1 when memory was refused.
+struct KatachiScribe { out: *KatachiBuf; s: *KatachiSteps; stage: KatachiStage; failed; }
+
+fn _katachi_scribe_stage(w: *KatachiScribe): *KatachiStage { var p = w; return p + offsetof(KatachiScribe, stage); }
+
+fn _katachi_say_to(w: *KatachiScribe, text: cstring): i64 {
+    if (_katachi_add_text(w.out, text) == 0) { w.failed = 1; }
+    return 0;
+}
+
+# Writes `text` in quotes, as Cyrius has it.
+fn _katachi_say_quote(w: *KatachiScribe, text: cstring): i64 {
+    _katachi_say_to(w, "\"");
+    var t: u8[2];
+    store8(&t + 1, 0);
+    for (var i = 0; load8(text + i) != 0; i = i + 1) {
+        var c = load8(text + i);
+        store8(&t, c);
+        if (c == 34) { _katachi_say_to(w, "\\\""); }
+        elif (c == 92) { _katachi_say_to(w, "\\\\"); }
+        elif (c == 10) { _katachi_say_to(w, "\\n"); }
+        elif (c == 9) { _katachi_say_to(w, "\\t"); }
+        elif (c == 13) { _katachi_say_to(w, "\\r"); }
+        elif (c < 32 || c == 127) { _katachi_say_to(w, " "); }
+        else { _katachi_say_to(w, &t); }
+    }
+    return _katachi_say_to(w, "\"");
+}
+
+# Writes `text` as a comment, each line of it `deep` spaces in.
+fn _katachi_say_comment(w: *KatachiScribe, text: cstring, deep: cstring): i64 {
+    _katachi_say_to(w, deep);
+    _katachi_say_to(w, "# ");
+    var t: u8[2];
+    store8(&t + 1, 0);
+    for (var i = 0; load8(text + i) != 0; i = i + 1) {
+        store8(&t, load8(text + i));
+        if (load8(&t) == 13) { continue; }
+        _katachi_say_to(w, &t);
+        if (load8(&t) == 10) {
+            _katachi_say_to(w, deep);
+            _katachi_say_to(w, "# ");
+        }
+    }
+    return _katachi_say_to(w, "\n");
+}
+
+# Writes the number `text` as an f64. One with an exponent, which a program can't have, is read by it.
+fn _katachi_say_f64(w: *KatachiScribe, text: cstring): i64 {
+    var t: u8[64];
+    _katachi_number_text(f64_parse(text), &t);
+    var point = 0;
+    for (var i = 0; load8(&t + i) != 0; i = i + 1) {
+        if (load8(&t + i) == 46) { point = 1; }
+        if (load8(&t + i) == 101) {
+            _katachi_say_to(w, "f64_parse(\"");
+            _katachi_say_to(w, &t);
+            return _katachi_say_to(w, "\")");
+        }
+    }
+    _katachi_say_to(w, &t);
+    if (point == 0) { _katachi_say_to(w, ".0"); }
+    return 0;
+}
+
+# Writes a number, the slider of that name, or a formula. whole: 1 for an integer.
+fn _katachi_say_number(w: *KatachiScribe, text: cstring, whole): i64 {
+    if (_katachi_number_ok(text) == 1) {
+        if (whole == 0) { return _katachi_say_f64(w, text); }
+        var x: f64 = f64_parse(text);
+        if (_katachi_whole(x) == 1) {
+            if (_katachi_add_int(w.out, f64_to(x)) == 0) { w.failed = 1; }
+            return 0;
+        }
+    }
+    var i = _katachi_slider_find(w.s, text);
+    if (i >= 0) {
+        var a: *KatachiParam = _katachi_param_at(katachi_steps_sliders(w.s), i);
+        if (whole == 0 || a.whole == 1) {
+            if (whole == 1) { _katachi_say_to(w, "katachi_param_whole(p, \""); }
+            else { _katachi_say_to(w, "katachi_param(p, \""); }
+            _katachi_say_to(w, text);
+            return _katachi_say_to(w, "\")");
+        }
+    }
+    if (whole == 1) { _katachi_say_to(w, "katachi_worked_whole(p, "); } else { _katachi_say_to(w,
+          "katachi_worked(p, "); }
+    _katachi_say_quote(w, text);
+    return _katachi_say_to(w, ")");
+}
+
+# Writes the constant for a word: KATACHI_COAT for coat.
+fn _katachi_say_word(w: *KatachiScribe, call, a: *KatachiArg, text: cstring): i64 {
+    var t: u8[2];
+    store8(&t + 1, 0);
+    _katachi_say_to(w, "KATACHI_");
+    if (streq(katachi_call_name(call), "cut") == 1) { _katachi_say_to(w, "CUT_"); }
+    for (var i = 0; load8(text + i) != 0; i = i + 1) {
+        store8(&t, load8(text + i) - 32);
+        _katachi_say_to(w, &t);
+    }
+    if (streq(_katachi_arg_key(a), "map") == 1) { _katachi_say_to(w, "_MAP"); }
+    return 0;
+}
+
+# The name of a new variable for `name`, a thing of this kind, on the freelist: or 0.
+fn _katachi_variable(w: *KatachiScribe, kind, name: cstring): i64 {
+    var ends = "_part";
+    if (kind == KATACHI_ARG_MATERIAL) { ends = "_material"; }
+    if (kind == KATACHI_ARG_CHOICE) { ends = "_choice"; }
+    if (kind == KATACHI_ARG_PATH) { ends = "_path"; }
+    if (kind == KATACHI_ARG_SOLID) { ends = "_solid"; }
+    var n = strlen(name);
+    if (n > 64) { n = 64; }
+    var t = fl_alloc(n + 48);
+    if (t == 0) { return 0; }
+    var at = 0;
+    if (load8(name) < 65) {                          # a digit, which no name begins with
+        store8(t, 110);
+        at = 1;
+    }
+    for (var i = 0; i < n; i = i + 1) {
+        var c = load8(name + i);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        if ((c < 97 || c > 122) && (c < 48 || c > 57)) { c = 95; }
+        store8(t + at + i, c);
+    }
+    at = at + n;
+    memcpy(t + at, ends, strlen(ends) + 1);
+    at = at + strlen(ends);
+    # Two names can look the same now. Then the second one gets a number.
+    var g: *KatachiStage = _katachi_scribe_stage(w);
+    var names: *KatachiBuf = _katachi_stage_names(g);
+    var count = 1;
+    var i = 0;
+    while (i < names.len) {
+        var b: *KatachiNamed = _katachi_named(g, i);
+        i = i + 1;
+        if (streq(b.value, t) == 0) { continue; }
+        count = count + 1;
+        fmt_int_buf(count, t + at);
+        i = 0;
+    }
+    return t;
+}
+
+# Notes that nothing of that name is there, which no program can be written for.
+fn _katachi_scribe_no(w: *KatachiScribe, i, k, text): i64 {
+    _katachi_steps_fail(w.s, KATACHI_ERR_KNOWN, i, k, text);
+    return 0;
+}
+
+# Writes what the text of argument `a`, number `k` of step `i`, stands for, as an expression: 1, or 0 with an error
+# noted.
+fn _katachi_say_argument(w: *KatachiScribe, i, k, a: *KatachiArg, text): i64 {
+    var st: *KatachiStep = katachi_steps_step(w.s, i);
+    if (text == 0 && a.needed == 1) {
+        _katachi_steps_fail(w.s, KATACHI_ERR_STEP, i, k, "it is needed");
+        return 0;
+    }
+    if (a.kind == KATACHI_ARG_NUMBER) {
+        var t: u8[8];
+        fmt_int_buf(a.initial, &t);
+        if (text == 0) { text = &t; }
+        _katachi_say_number(w, text, 0);
+        return 1;
+    }
+    if (a.kind == KATACHI_ARG_COLOR && _katachi_color_ok(text) == 1) {
+        _katachi_say_to(w, text);
+        return 1;
+    }
+    if (a.kind == KATACHI_ARG_WHOLE || a.kind == KATACHI_ARG_COLOR) {
+        _katachi_say_number(w, text, 1);
+        return 1;
+    }
+    if (a.kind == KATACHI_ARG_YES) {
+        if (text == 0) { text = "false"; }
+        if (streq(text, "true") == 1) { _katachi_say_to(w, "1"); }
+        elif (streq(text, "false") == 1) { _katachi_say_to(w, "0"); }
+        else {
+            _katachi_say_number(w, text, 0);
+            _katachi_say_to(w, " != 0.0");
+        }
+        return 1;
+    }
+    if (a.kind == KATACHI_ARG_WORD) {
+        _katachi_say_word(w, st.call, a, text);
+        return 1;
+    }
+    if (a.kind == KATACHI_ARG_FILE) {
+        _katachi_say_quote(w, text);
+        return 1;
+    }
+    var record = a.kind == KATACHI_ARG_CHOICE || a.kind == KATACHI_ARG_PATH;
+    if (a.makes == 1) {
+        if (text == 0) { _katachi_say_to(w, "0"); }
+        elif (record == 1) {
+            var n: *KatachiNamed = _katachi_stage_find(_katachi_scribe_stage(w), a.kind, text);
+            _katachi_say_to(w, "&");
+            _katachi_say_to(w, n.value);
+        } else { _katachi_say_quote(w, text); }
+        return 1;
+    }
+    if (streq(text, "all") == 1 && record == 0) {
+        _katachi_say_to(w, "KATACHI_ALL");
+        return 1;
+    }
+    var n: *KatachiNamed = _katachi_stage_find(_katachi_scribe_stage(w), a.kind, text);
+    if (n != 0) {
+        if (record == 1) { _katachi_say_to(w, "&"); }
+        _katachi_say_to(w, n.value);
+        return 1;
+    }
+    if (a.kind == KATACHI_ARG_PART) { _katachi_say_to(w, "katachi_part_called(m, "); }
+    elif (a.kind == KATACHI_ARG_MATERIAL) { _katachi_say_to(w, "katachi_material_find(m, "); }
+    else { return _katachi_scribe_no(w, i, k, text); }
+    _katachi_say_quote(w, text);
+    _katachi_say_to(w, ")");
+    return 1;
+}
+
+# Writes the array for a list, named after step `i` and its key: 1, or 0 with an error noted.
+fn _katachi_say_list(w: *KatachiScribe, i, k, a: *KatachiArg, text): i64 {
+    if (text == 0) { return _katachi_say_argument(w, i, k, a, text); }
+    var n = _katachi_elements(text);
+    _katachi_say_to(w, "    var ");
+    _katachi_say_list_name(w, i, a);
+    if (a.kind == KATACHI_ARG_NUMBERS) { _katachi_say_to(w, ": f64["); } else { _katachi_say_to(w, ": i64["); }
+    if (_katachi_add_int(w.out, n + (n == 0)) == 0) { w.failed = 1; }
+    _katachi_say_to(w, "];\n");
+    for (var j = 0; j < n; j = j + 1) {
+        var one = _katachi_element(text, j);
+        if (one == 0) {
+            w.failed = 1;
+            return 1;
+        }
+        _katachi_say_to(w, "    ");
+        _katachi_say_list_name(w, i, a);
+        _katachi_say_to(w, "[");
+        _katachi_add_int(w.out, j);
+        _katachi_say_to(w, "] = ");
+        var ok = 1;
+        if (a.kind == KATACHI_ARG_PATHS) {
+            var r: *KatachiNamed = _katachi_stage_find(_katachi_scribe_stage(w), KATACHI_ARG_PATH, one);
+            if (r == 0) { ok = _katachi_scribe_no(w, i, k, one); }
+            else {
+                _katachi_say_to(w, "&");
+                _katachi_say_to(w, r.value);
+            }
+        } else { _katachi_say_number(w, one, a.kind == KATACHI_ARG_WHOLES); }
+        fl_free(one);
+        if (ok == 0) { return 0; }
+        _katachi_say_to(w, ";\n");
+    }
+    return 1;
+}
+fn _katachi_say_list_name(w: *KatachiScribe, i, a: *KatachiArg): i64 {
+    _katachi_say_to(w, _katachi_arg_key(a));
+    _katachi_say_to(w, "_");
+    _katachi_add_int(w.out, i + 1);
+    return 0;
+}
+
+# Writes a comma between two arguments, and goes on in a new line when this one is long.
+fn _katachi_say_comma(w: *KatachiScribe): i64 {
+    var out: *KatachiBuf = w.out;
+    var from = out.len;
+    while (from > 0 && load8(out.ptr + from - 1) != 10) { from = from - 1; }
+    if (out.len - from > 80) { return _katachi_say_to(w, ",\n      "); }
+    return _katachi_say_to(w, ", ");
+}
+
+# Writes step `i`: 1, or 0 with an error noted.
+fn _katachi_say_step(w: *KatachiScribe, i): i64 {
+    var s: *KatachiSteps = w.s;
+    var a: *KatachiStep = katachi_steps_step(s, i);
+    var arg: KatachiArg;
+    var g: *KatachiStage = _katachi_scribe_stage(w);
+    if (a.note != 0) { _katachi_say_comment(w, a.note, "    "); }
+    var off = a.off;
+    if (off != 0) {
+        if (streq(off, "false") == 1) { off = 0; }
+        elif (streq(off, "true") == 1) {
+            _katachi_say_to(w, "    # (a step that is left out: ");
+            _katachi_say_to(w, katachi_call_name(a.call));
+            _katachi_say_to(w, ")\n");
+            return 1;
+        }
+    }
+    # What it makes, and the lists that it needs, come first.
+    var name = 0;                                    # of the variable for what the function returns
+    var many = 0;
+    for (var k = 0; katachi_call_arg(a.call, k, &arg) == 1; k = k + 1) {
+        var slot: *i64 = _katachi_step_slot(a, k);
+        if (arg.kind == KATACHI_ARG_NUMBERS || arg.kind == KATACHI_ARG_WHOLES || arg.kind == KATACHI_ARG_PATHS) {
+            if (_katachi_say_list(w, i, k, &arg, slot[0]) == 0) { return 0; }
+            many = _katachi_elements(slot[0]);
+        }
+        if (arg.makes == 0 || slot[0] == 0) { continue; }
+        if (_katachi_stage_find(g, arg.kind, slot[0]) != 0) { return _katachi_scribe_no(w, i, k, slot[0]); }
+        var made = _katachi_variable(w, arg.kind, slot[0]);
+        if (made == 0) {
+            w.failed = 1;
+            return 1;
+        }
+        if (_katachi_stage_name(g, arg.kind, slot[0], made) == 0) {
+            fl_free(made);
+            w.failed = 1;
+            return 1;
+        }
+        if (arg.kind == KATACHI_ARG_CHOICE || arg.kind == KATACHI_ARG_PATH) {
+            _katachi_say_to(w, "    var ");
+            _katachi_say_to(w, made);
+            if (arg.kind == KATACHI_ARG_CHOICE) { _katachi_say_to(w, ": KatachiChoice;\n"); }
+            else { _katachi_say_to(w, ": KatachiPath;\n"); }
+            if (off != 0 && arg.kind == KATACHI_ARG_CHOICE) {
+                _katachi_say_to(w, "    memset(&");
+                _katachi_say_to(w, made);
+                _katachi_say_to(w, ", 0, sizeof(KatachiChoice));\n");
+            }
+        } else { name = made; }
+    }
+    _katachi_say_to(w, "    ");
+    if (name != 0) {
+        _katachi_say_to(w, "var ");
+        _katachi_say_to(w, name);
+        if (off != 0) { _katachi_say_to(w, " = 0;\n    "); } else { _katachi_say_to(w, " = "); }
+    }
+    if (off != 0) {
+        _katachi_say_to(w, "if (");
+        _katachi_say_number(w, off, 0);
+        _katachi_say_to(w, " == 0.0) { ");
+        if (name != 0) {
+            _katachi_say_to(w, name);
+            _katachi_say_to(w, " = ");
+        }
+    }
+    _katachi_say_to(w, "katachi_");
+    _katachi_say_to(w, katachi_call_name(a.call));
+    if (streq(katachi_call_name(a.call), "path") == 1) { _katachi_say_to(w, "_init"); }
+    _katachi_say_to(w, "(");
+    var first = 1;
+    var k = 0;
+    var p = _katachi_arg_next(_katachi_call_takes(a.call), &arg);
+    while (p != 0) {
+        var slot: *i64 = _katachi_step_slot(a, k);
+        k = k + (arg.kind < _KATACHI_ARG_MESH);
+        if (arg.given == 1) {
+            if (first == 0) { _katachi_say_comma(w); }
+            first = 0;
+            if (arg.kind == _KATACHI_ARG_MESH) { _katachi_say_to(w, "m"); }
+            elif (arg.kind == _KATACHI_ARG_SOLIDS) { _katachi_say_to(w, "&solids"); }
+            elif (arg.kind == _KATACHI_ARG_MANY) { _katachi_add_int(w.out, many); }
+            elif (arg.kind == KATACHI_ARG_NUMBERS || arg.kind == KATACHI_ARG_WHOLES || arg.kind == KATACHI_ARG_PATHS) {
+                _katachi_say_to(w, "&");
+                _katachi_say_list_name(w, i, &arg);
+            }
+            elif (_katachi_say_argument(w, i, k - 1, &arg, slot[0]) == 0) { return 0; }
+        }
+        p = _katachi_arg_next(p, &arg);
+    }
+    if (off != 0) { _katachi_say_to(w, "); }\n"); } else { _katachi_say_to(w, ");\n"); }
+    return 1;
+}
+
+# 1 when a step of the list works with solids.
+fn _katachi_uses_solids(s: *KatachiSteps): i64 {
+    for (var i = 0; i < katachi_steps_count(s); i = i + 1) {
+        var a: *KatachiStep = katachi_steps_step(s, i);
+        if (_katachi_kind_is(katachi_call_name(a.call), "solid") == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Writes the list as a program at the end of `out`: an error code, which the list explains. The program includes
+# nothing: in a project the manifest names dist/katachi-steps.cyr, or a smaller one when it has no formulas or no
+# solids.
+fn katachi_steps_program(s: *KatachiSteps, out: *KatachiBuf): i64 {
+    _katachi_steps_begin(s);
+    var w: KatachiScribe;
+    memset(&w, 0, sizeof(KatachiScribe));
+    w.out = out;
+    w.s = s;
+    var title = "model";
+    if (s.title != 0) { title = s.title; }
+    _katachi_say_comment(&w, title, "");
+    _katachi_say_to(&w, "#\n# Written by katachi from a list of steps. It makes the same model.\n\n");
+    var p: *KatachiParams = katachi_steps_sliders(s);
+    _katachi_say_to(&w, "# Its parameters.\nfn declare(p: *KatachiParams) {\n");
+    for (var i = 0; i < katachi_params_count(p); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(p, i);
+        var t: u8[64];
+        if (a.whole == 1) { _katachi_say_to(&w, "    katachi_whole(p, \""); }
+        else { _katachi_say_to(&w, "    katachi_number(p, \""); }
+        _katachi_say_to(&w, a.name);
+        _katachi_say_to(&w, "\"");
+        for (var k = 0; k < 3; k = k + 1) {
+            var x: f64 = a.value;
+            if (k == 1) { x = a.low; }
+            if (k == 2) { x = a.high; }
+            _katachi_number_text(x, &t);
+            _katachi_say_to(&w, ", ");
+            _katachi_say_number(&w, &t, a.whole);
+        }
+        _katachi_say_to(&w, ", ");
+        _katachi_say_quote(&w, a.help);
+        _katachi_say_to(&w, ");\n");
+    }
+    _katachi_say_to(&w, "    return 0;\n}\n\n# Its parts.\nfn build(m: *KatachiMesh, p: *KatachiParams) {\n");
+    var solids = _katachi_uses_solids(s);
+    if (solids == 1) { _katachi_say_to(&w, "    var solids: KatachiSolid;\n    katachi_solid_init(&solids);\n"); }
+    var ok = 1;
+    for (var i = 0; i < katachi_steps_count(s) && ok == 1; i = i + 1) { ok = _katachi_say_step(&w, i); }
+    var g: *KatachiStage = _katachi_scribe_stage(&w);
+    var names: *KatachiBuf = _katachi_stage_names(g);
+    for (var i = 0; i < names.len; i = i + 1) {
+        var n: *KatachiNamed = _katachi_named(g, i);
+        if (n.kind == KATACHI_ARG_CHOICE) { _katachi_say_to(&w, "    katachi_choice_drop(&"); }
+        if (n.kind == KATACHI_ARG_PATH) { _katachi_say_to(&w, "    katachi_path_drop(&"); }
+        if (n.kind == KATACHI_ARG_CHOICE || n.kind == KATACHI_ARG_PATH) {
+            _katachi_say_to(&w, n.value);
+            _katachi_say_to(&w, ");\n");
+        }
+        fl_free(n.value);
+        n.value = 0;
+    }
+    if (solids == 1) { _katachi_say_to(&w, "    katachi_solid_drop(&solids);\n"); }
+    _katachi_say_to(&w, "    return 0;\n}\n\nvar r = katachi_main(");
+    _katachi_say_quote(&w, title);
+    _katachi_say_to(&w, ", &declare, &build);\nsys_exit_group(r);\n");
+    _katachi_stage_drop(g);
+    if (w.failed == 1) { _katachi_steps_fail(s, KATACHI_ERR_MEMORY, -1, -1, 0); }
+    return s.error;
+}

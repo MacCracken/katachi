@@ -128,6 +128,25 @@ fn katachi_choose_none(m: *KatachiMesh, part, edges, c: *KatachiChoice): i64 {
     return m.error;
 }
 
+# Chooses `n` faces of `part` by their numbers at `these`, or with `edges` 1 edges, each by two numbers there, its face
+# and the corner where it starts, so that `n` is twice as many. This is for what somebody has clicked on. Such numbers
+# are right for one shape only, so `of` says how many faces the part had then: with more or fewer it is
+# KATACHI_ERR_CHOICE, and `c` is empty. An error code.
+fn katachi_choose_these(m: *KatachiMesh, part, edges, these: *i64, n, of, c: *KatachiChoice): i64 {
+    if (_katachi_choice_new(m, part, edges == 1, c) == 0) { return m.error; }
+    var step = 1 + c.edges;
+    if (katachi_part_faces(m, part) != of || n < 0 || n % step != 0) {
+        return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
+    }
+    for (var i = 0; i < n && m.error == KATACHI_ERR_NONE; i = i + step) {
+        var corner = 0;
+        if (c.edges == 1) { corner = these[i + 1]; }
+        katachi_choice_add(m, c, these[i], corner);
+    }
+    if (m.error != KATACHI_ERR_NONE) { katachi_choice_drop(c); }
+    return m.error;
+}
+
 # The first name of the edge that starts at corner `corner` of the face, which is there: a face and a corner.
 fn _katachi_edge_name(m: *KatachiMesh, part, face, corner): (i64, i64) {
     var f: *KatachiFace = _katachi_face_of(m, part, face);

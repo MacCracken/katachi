@@ -1,6 +1,6 @@
 # 0001 — A model is a Cyrius program
 
-**Status**: Accepted
+**Status**: Accepted. Since 2026-12-30 a model can also be a list of steps ([ADR 0028](0028-a-model-can-be-a-list-of-steps.md))
 **Date**: 2026-12-27
 
 ## Context

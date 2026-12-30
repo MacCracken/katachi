@@ -101,6 +101,60 @@ modules = [
     "src/crease.cyr",
 ]
 
+# And with models as lists of steps as well, for a frontend. It needs the standard library's bayan and hashmap, and abaco.
+[lib.steps]
+modules = [
+    "src/error.cyr",
+    "src/buf.cyr",
+    "src/path.cyr",
+    "src/mesh.cyr",
+    "src/material.cyr",
+    "src/image.cyr",
+    "src/move.cyr",
+    "src/shapes.cyr",
+    "src/fill.cyr",
+    "src/solid.cyr",
+    "src/copy.cyr",
+    "src/uv.cyr",
+    "src/normals.cyr",
+    "src/read.cyr",
+    "src/choose.cyr",
+    "src/edit.cyr",
+    "src/draft.cyr",
+    "src/cut.cyr",
+    "src/bridge.cyr",
+    "src/bevel.cyr",
+    "src/subdivide.cyr",
+    "src/triangles.cyr",
+    "src/common.cyr",
+    "src/net.cyr",
+    "src/flatten.cyr",
+    "src/unwrap.cyr",
+    "src/tangent.cyr",
+    "src/glb.cyr",
+    "src/table.cyr",
+    "src/check.cyr",
+    "src/pack.cyr",
+    "src/reduce.cyr",
+    "src/tree.cyr",
+    "src/bake.cyr",
+    "src/walls.cyr",
+    "src/pick.cyr",
+    "src/params.cyr",
+    "src/run.cyr",
+    "src/field.cyr",
+    "src/distance.cyr",
+    "src/mesher.cyr",
+    "src/crease.cyr",
+    "src/calls.cyr",
+    "src/formula.cyr",
+    "src/step.cyr",
+    "src/play.cyr",
+    "src/stepfile.cyr",
+    "src/change.cyr",
+    "src/transcript.cyr",
+]
+
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",
     "sort", "fnptr", "result", "tagged"]
@@ -122,6 +176,8 @@ scope = "test"
 [features]
 default = []
 view = ["soorat-gpu", "mabda", "chitra", "kashi"]
+steps = ["abaco"]
+undo = ["muharrir"]
 
 # soorat 2.1.0 with its GPU half and its glTF loader.
 [deps.soorat-gpu]
@@ -148,6 +204,20 @@ optional = true
 git = "https://github.com/MacCracken/kashi.git"
 tag = "1.5.0"
 modules = ["dist/kashi.cyr"]
+optional = true
+
+# abaco 2.11.0: the formulas in the numbers of a step (`--features steps`). Only dist/katachi-steps.cyr needs it.
+[deps.abaco]
+git = "https://github.com/MacCracken/abaco.git"
+tag = "2.11.0"
+modules = ["dist/abaco.cyr"]
+optional = true
+
+# muharrir 0.24.1, in one suite only (`--features undo`): its undo and redo work with katachi's changes.
+[deps.muharrir]
+git = "https://github.com/MacCracken/muharrir.git"
+tag = "0.24.1"
+modules = ["dist/muharrir.cyr"]
 optional = true
 
 [test]

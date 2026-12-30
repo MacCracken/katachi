@@ -1,0 +1,113 @@
+# formula.cyr — numbers that are worked out from the sliders, such as "width / 2 - 0.01", by abaco.
+#
+# A formula stands for the exact number that it describes, which is rounded once: 0.1 + 0.2 is 0.3. It has the same bits
+# on every target. A slider in it is the number where it stands.
+#
+# abaco's evaluator is made at the first formula and stays for the next ones. So formulas belong to one thread.
+
+var _katachi_evaluator = 0;
+
+# The evaluator, or 0 when memory is refused.
+fn _katachi_abaco(): i64 {
+    if (_katachi_evaluator == 0) { _katachi_evaluator = Evaluator_new(); }
+    return _katachi_evaluator;
+}
+
+# 1 when a formula can have a slider of this name. pi and e are what they are, and `not` is an operator.
+fn _katachi_formula_name_ok(name: cstring): i64 {
+    var e = _katachi_abaco();
+    if (e == 0) { return 0; }
+    return Evaluator_set_variable(e, name, 0.0) == 0;
+}
+
+# Why a formula failed, by abaco's number.
+fn _katachi_formula_why(code): cstring {
+    if (code == ABACO_ERR_DIV_ZERO) { return "something is divided by 0"; }
+    if (code == ABACO_ERR_UNKNOWN_FN) { return "there is no function with this name"; }
+    if (code == ABACO_ERR_UNKNOWN_VAR) { return "there is no slider with this name"; }
+    if (code == ABACO_ERR_ARITY) { return "this function takes another number of arguments"; }
+    if (code == ABACO_ERR_MATH) { return "this function has no value there"; }
+    if (code == ABACO_ERR_UNDECIDED) { return "it would take too long"; }
+    if (code == _KATACHI_NOT_FINITE) { return "that is no number, or too large a one"; }
+    return "it isn't written like a formula";
+}
+const _KATACHI_NOT_FINITE = 1000;
+
+# Gets the evaluator ready for formulas with the parameters of `p` and those of `more`, or 0, that `p` doesn't have: an
+# error code.
+fn _katachi_formula_begin(p: *KatachiParams, more: *KatachiParams): i64 {
+    var e = _katachi_abaco();
+    if (e == 0) { return KATACHI_ERR_MEMORY; }
+    var names = eval_vars(e);
+    # What another list had goes, or its names would still be known. When they are the same ones, they stay, as abaco
+    # keeps the memory of each new name.
+    var same = 1;
+    var n = 0;
+    for (var round = 0; round < 2; round = round + 1) {
+        var from: *KatachiParams = p;
+        if (round == 1) { from = more; }
+        if (from == 0) { continue; }
+        for (var i = 0; i < katachi_params_count(from); i = i + 1) {
+            var a: *KatachiParam = _katachi_param_at(from, i);
+            if (round == 1 && p != 0) { if (_katachi_param_find(p, a.name, strlen(a.name)) >= 0) { continue; } }
+            n = n + 1;
+            if (map_has(names, a.name) == 0) { same = 0; }
+        }
+    }
+    if (same == 0 || map_count(names) != n) { map_clear(names); }
+    for (var round = 0; round < 2; round = round + 1) {      # those of `p` last, so that they count
+        var from: *KatachiParams = more;
+        if (round == 1) { from = p; }
+        if (from == 0) { continue; }
+        for (var i = 0; i < katachi_params_count(from); i = i + 1) {
+            var a: *KatachiParam = _katachi_param_at(from, i);
+            # A model's own parameters may be called what no formula can use, such as wide-top. They aren't for these.
+            Evaluator_set_variable(e, a.name, a.value);
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Works out the number or formula `text` into `out`: 0, or why it failed, by abaco's number. `about` gets the name that
+# it is about, or the text itself. _katachi_formula_begin has to come first.
+fn _katachi_formula(text: cstring, out: *f64, about: *i64): i64 {
+    if (_katachi_number_ok(text) == 1) {
+        out[0] = f64_parse(text);
+        return 0;
+    }
+    var e = _katachi_abaco();
+    about[0] = text;
+    var x: f64 = Evaluator_eval_exact(e, text);
+    var why = eval_err(e);
+    if (why != ABACO_ERR_NONE) {
+        if (eval_err_name(e) != 0) { about[0] = eval_err_name(e); }
+        return why;
+    }
+    if (x - x != 0.0) { return _KATACHI_NOT_FINITE; }
+    out[0] = x + 0.0;
+    return 0;
+}
+
+# The value of the formula `text` with the parameters of a model, such as katachi_worked(p, "width / 2 - 0.01"). One
+# that can't be worked out gives 0 and is an error of the list. The text has to stay.
+fn katachi_worked(p: *KatachiParams, text: cstring): f64 {
+    var x: f64[1];
+    var about: i64[1];
+    if (_katachi_formula_begin(p, 0) != KATACHI_ERR_NONE) {
+        _katachi_params_fail(p, KATACHI_ERR_MEMORY);
+        return 0.0;
+    }
+    if (_katachi_formula(text, &x, &about) == 0) { return x[0]; }
+    if (p.error == KATACHI_ERR_NONE) { p.missing = text; }
+    _katachi_params_fail(p, KATACHI_ERR_FORMULA);
+    return 0.0;
+}
+
+# The same as an integer. One that isn't a whole number is an error of the list, too.
+fn katachi_worked_whole(p: *KatachiParams, text: cstring): i64 {
+    var x: f64 = katachi_worked(p, text);
+    if (_katachi_whole(x) == 1) { return f64_to(x); }
+    if (p.error == KATACHI_ERR_NONE) { p.missing = text; }
+    _katachi_params_fail(p, KATACHI_ERR_PARAM_VALUE);
+    return 0;
+}

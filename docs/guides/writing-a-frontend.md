@@ -41,3 +41,118 @@ katachi_extrude_chosen(&m, &marked, KATACHI_COAT, 0.02, 0);
 ```
 
 `katachi_choice_take` takes one out again.
+
+## A model as a list of steps
+
+What somebody makes with a mouse is a list. Each step is a call of the library, by its name and the names of what it takes ([writing a model](writing-a-model.md) has them all). This is
+[examples/mug.cyml](../../examples/mug.cyml), cut short:
+
+```toml
+name = "mug"
+
+[[entries]]
+slider = "width"
+value = 0.084
+least = 0.06
+most = 0.12
+help = "how wide the mug is, in metres"
+
+[[entries]]
+do = "cylinder"
+name = "cup"
+radius = "width / 2"
+height = 0.095
+segments = 48
+---
+The cup is a cylinder that stands on the ground.
+
+[[entries]]
+do = "choose_faces"
+part = "cup"
+name = "top"
+
+[[entries]]
+do = "keep_looking"
+choice = "top"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "inset_chosen"
+choice = "top"
+how = "coat"
+width = 0.004
+```
+
+The same can be TOML: `[[sliders]]` with a `name` each, then `[[steps]]`, and `note` for the text below a step.
+
+- **Numbers** are numbers, or formulas in quotes with the names of sliders: `"width / 2 - 0.01"`, `"sin(pi / 5) * r"`, `"n > 4"`. [abaco](https://github.com/MacCracken/abaco) works them out.
+- **Names** stand for what a step has made: parts, materials, choices, outlines (`do = "path"`) and solids. Each can be had once. `leg:2` is the second part called leg, for copies, and `all` is every part.
+- **Words** are the ends of the library's constants: `"coat"`, `"y"`, `"close"`.
+- **What a function gives back** is named by `name`. That is needed for solids, and may be left out for copies.
+- **`off`** leaves a step out: `off = true`, or a formula such as `off = "handle == 0"`.
+- **A click** is `do = "choose_these"`: the numbers of the faces in `these`, and in `of` how many faces the part had. When a slider gives it others, the step is refused instead of doing something to the
+  wrong face. What a face is like (`keep_looking` and the others) holds for all sliders.
+
+```cyrius
+var s: KatachiSteps;
+katachi_steps_init(&s);
+if (katachi_steps_load(&s, "mug.cyml") != KATACHI_ERR_NONE) { ... katachi_steps_explain(&s, &out) ... }
+katachi_steps_run(&s, &m, 0);
+```
+
+An explanation reads like `step 6, bevel_chosen, width: the formula can't be worked out: widht (there is no slider with this name)`.
+
+| | |
+|---|---|
+| `katachi_step_init(&a, "box")`, `katachi_step_set(&a, "width", "w / 2")` | a new step, and its arguments as texts |
+| `katachi_steps_step(&s, i)`, `katachi_step_get(a, "width")` | reads one |
+| `katachi_steps_sliders(&s)` | the sliders, as a model's parameters: `katachi_set(…, "width=0.1")` |
+| `katachi_steps_save(&s, "mug.toml")`, `katachi_steps_write` | as a file, or as bytes |
+| `katachi_calls()`, `katachi_call_name(i)`, `katachi_call_arg(i, k, &arg)` | every call there is, and what each argument is: enough to build a panel for any step |
+
+**From a list to a program** and back into one: `katachi_steps_program(&s, &out)` writes it as a Cyrius program that makes the same bytes, with the sliders as parameters. And a program takes a list in with
+one line, on top of what it has made, with its own parameters in reach of the formulas:
+
+```cyrius
+katachi_steps_file(m, p, "details.cyml");
+```
+
+## Taking changes back
+
+Every change of a list is made first, and then applied. The change then holds what was there before:
+
+```cyrius
+var c: KatachiChange;
+if (katachi_change_set(&c, &s, 3, "width", "0.006") == KATACHI_ERR_NONE) {
+    katachi_change_apply(&c, &s);
+}
+```
+
+| | |
+|---|---|
+| `katachi_change_insert(&c, &s, at, &a)`, `katachi_change_remove(&c, &s, at, n)` | puts a step in, takes some out |
+| `katachi_change_set(&c, &s, at, key, text)`, `katachi_change_move(&c, &s, from, to)` | changes one, or puts it somewhere else |
+| `katachi_change_slider(&c, &s, name, value)`, `_slider_add`, `_slider_remove` | the same for sliders |
+| `katachi_change_apply(&c, &s)`, `katachi_change_reverse(&c, &s)` | there and back |
+| `katachi_change_about(&c)` | "set width of bevel_chosen", for a menu |
+
+[muharrir](https://github.com/MacCracken/muharrir) keeps them in a history. Its table of functions takes katachi's as they are:
+
+```cyrius
+var ops: MuharrirCommandOps;
+ops.apply = &katachi_change_apply;
+ops.reverse = &katachi_change_reverse;
+ops.describe = &katachi_change_about;
+ops.drop = &katachi_change_free;
+
+var command: MuharrirCommand;
+command.data = katachi_change_keep(&c);                       # on the heap; 0 when there is no memory
+command.ops = &ops;
+muharrir_command_history_execute(&history, &command, &s);
+```
+
+## What a project needs
+
+`dist/katachi-steps.cyr` has everything: the library, solids and lists. A project lists it instead of the others, with hisab, abaco 2.11.0, and the standard library's `bayan` and `hashmap`. With
+cyrius 6.7.20 to 6.7.24 such a program has to be built with `CYRIUS_DCE=0`: their dead-code elimination refuses one that works out formulas.

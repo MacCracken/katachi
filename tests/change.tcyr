@@ -1,0 +1,250 @@
+# change.tcyr — changes of a list that are taken back. What comes back is compared with the list as it was written
+# before, also when muharrir keeps the changes and goes back and forth through many of them.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/hashmap.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
+include "lib/atomic.cyr"
+include "lib/muharrir.cyr"
+include "tests/measure.cyr"
+include "tests/lists.cyr"
+
+const START = "name = \"thing\"\n[[entries]]\nslider = \"n\"\nvalue = 5\nleast = 1\nmost = 9\nwhole = true\n"
+    + "[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0\nmost = 1\n"
+    + "[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = \"w\"\nheight = 1\ndepth = 1\n---\nA box.\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"a\"\nx = 1\n[[entries]]\ndo = \"turn\"\npart = \"a\"\naxis = "
+    + "\"y\"\ndegrees = \"n * 10\"\n"
+    + "[[entries]]\ndo = \"scale\"\npart = \"a\"\ny = 2\n";
+
+# 1 when the change goes on, the list is `want` then, and it comes off again. The change is dropped.
+fn there_and_back(s: *KatachiSteps, c: *KatachiChange, bad, about: cstring, want: cstring): i64 {
+    if (bad != 0) { return 0; }
+    var before = as_text(s);
+    var right = streq(katachi_change_about(c), about);
+    if (right == 0) { println(katachi_change_about(c)); }
+    right = right && katachi_change_apply(c, s) == 0;
+    if (want != 0) {
+        var other: KatachiSteps;
+        katachi_steps_init(&other);
+        cyml(&other, want);
+        var is = as_text(s);
+        var should = as_text(&other);
+        right = right && streq(is, should) == 1;
+        if (right == 0) { println(is); }
+        fl_free(is);
+        fl_free(should);
+        katachi_steps_drop(&other);
+    }
+    right = right && katachi_change_reverse(c, s) == 0;
+    var after = as_text(s);
+    right = right && streq(before, after) == 1;
+    fl_free(before);
+    fl_free(after);
+    katachi_change_drop(c);
+    return right;
+}
+
+const TOP = "[[entries]]\nslider = \"n\"\nvalue = 5\nleast = 1\nmost = 9\nwhole = true\n"
+    + "[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0\nmost = 1\n";
+const ONE = "[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = \"w\"\nheight = 1\ndepth = 1\n---\nA box.\n";
+const TWO = "[[entries]]\ndo = \"move\"\npart = \"a\"\nx = 1\n";
+const THREE = "[[entries]]\ndo = \"turn\"\npart = \"a\"\naxis = \"y\"\ndegrees = \"n * 10\"\n";
+const FOUR = "[[entries]]\ndo = \"scale\"\npart = \"a\"\ny = 2\n";
+
+# Puts texts behind each other: on the freelist.
+fn join(a: cstring, b: cstring, c: cstring, d: cstring, e: cstring): i64 {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    _katachi_add_text(&out, "name = \"thing\"\n");
+    _katachi_add_text(&out, a);
+    _katachi_add_text(&out, b);
+    _katachi_add_text(&out, c);
+    _katachi_add_text(&out, d);
+    _katachi_add_text(&out, e);
+    var ok = _katachi_buf_bytes(&out, "\0", 1);
+    return out.ptr;
+}
+
+# Each kind of change alone.
+fn one_by_one() {
+    var s: KatachiSteps;
+    var c: KatachiChange;
+    var a: KatachiStep;
+    katachi_steps_init(&s);
+    cyml(&s, START);
+    test_group("each kind of change");
+    katachi_step_init(&a, "move");
+    katachi_step_set(&a, "part", "a");
+    katachi_step_set(&a, "x", "1");
+    var want = 0;
+    var bad = katachi_change_insert(&c, &s, 1, &a);
+    assert_eq(there_and_back(&s, &c, bad, "add move", 0), 1, "a step put in, and out again");
+    bad = katachi_change_remove(&c, &s, 3, 1);
+    want = join(TOP, ONE, TWO, THREE, "");
+    assert_eq(there_and_back(&s, &c, bad, "remove scale", want), 1, "the last one taken out");
+    fl_free(want);
+    want = join(TOP, ONE, FOUR, "", "");
+    bad = katachi_change_remove(&c, &s, 1, 2);
+    assert_eq(there_and_back(&s, &c, bad, "remove move and what follows", want), 1, "two in the middle");
+    fl_free(want);
+    want = join(TOP, ONE, THREE, FOUR, TWO);
+    bad = katachi_change_move(&c, &s, 1, 3);
+    assert_eq(there_and_back(&s, &c, bad, "move move", want), 1, "one moved down");
+    fl_free(want);
+    want = join(TOP, FOUR, ONE, TWO, THREE);
+    bad = katachi_change_move(&c, &s, 3, 0);
+    assert_eq(there_and_back(&s, &c, bad, "move scale", want), 1, "one moved up");
+    fl_free(want);
+    want = join(TOP, ONE, "[[entries]]\ndo = \"move\"\npart = \"a\"\nx = \"w * 3\"\n", THREE, FOUR);
+    bad = katachi_change_set(&c, &s, 1, "x", "w * 3");
+    assert_eq(there_and_back(&s, &c, bad, "set x of move", want), 1, "one argument");
+    fl_free(want);
+    want = join(TOP, "[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = \"w\"\nheight = 1\ndepth = 1\n", TWO, THREE,
+      FOUR);
+    bad = katachi_change_set(&c, &s, 0, "note", 0);
+    assert_eq(there_and_back(&s, &c, bad, "set note of box", want), 1, "a note taken away");
+    fl_free(want);
+
+    test_group("sliders");
+    bad = katachi_change_slider(&c, &s, "w", 0.75);
+    want = join("[[entries]]\nslider = \"n\"\nvalue = 5\nleast = 1\nmost = 9\nwhole = true\n"
+      + "[[entries]]\nslider = \"w\"\nvalue = 0.75\nleast = 0\nmost = 1\n", ONE, TWO, THREE, FOUR);
+    assert_eq(there_and_back(&s, &c, bad, "move w", want), 1, "one is moved");
+    fl_free(want);
+    bad = katachi_change_slider_add(&c, &s, "deep", 2.0, 0.0, 4.0, 0, "how deep");
+    assert_eq(there_and_back(&s, &c, bad, "add slider deep", 0), 1, "one is added");
+    bad = katachi_change_slider_remove(&c, &s, "n");
+    want = join("[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0\nmost = 1\n", ONE, TWO, THREE, FOUR);
+    assert_eq(there_and_back(&s, &c, bad, "remove slider n", want), 1, "one goes");
+    fl_free(want);
+
+    test_group("changes that can't be made");
+    assert_eq(katachi_change_remove(&c, &s, 3, 2), KATACHI_ERR_STEP, "more steps than there are");
+    assert_eq(katachi_change_move(&c, &s, 0, 4), KATACHI_ERR_STEP, "to a place that isn't there");
+    assert_eq(katachi_change_set(&c, &s, 1, "width", "1"), KATACHI_ERR_STEP, "an argument that the call doesn't have");
+    assert_eq(katachi_change_set(&c, &s, 4, "x", "1"), KATACHI_ERR_STEP, "...or a step that isn't there");
+    katachi_step_init(&a, "move");
+    assert_eq(katachi_change_insert(&c, &s, 5, &a), KATACHI_ERR_STEP, "behind the end");
+    assert_eq(katachi_change_slider(&c, &s, "w", 1.5), KATACHI_ERR_PARAM_RANGE, "a slider beyond its end");
+    assert_eq(katachi_change_slider(&c, &s, "n", 1.5), KATACHI_ERR_PARAM_VALUE, "...between two whole numbers");
+    assert_eq(katachi_change_slider(&c, &s, "x", 1.0), KATACHI_ERR_PARAM_UNKNOWN, "...or one that isn't there");
+    assert_eq(katachi_change_slider_add(&c, &s, "w", 1.0, 0.0, 2.0, 0, 0), KATACHI_ERR_PARAM_TWICE,
+      "a second one of a name");
+    assert_eq(katachi_change_slider_add(&c, &s, "pi", 1.0, 0.0, 2.0, 0, 0), KATACHI_ERR_NAME, "a name for a number");
+    assert_eq(katachi_change_apply(&c, &s), KATACHI_ERR_STEP, "a change that is none does nothing");
+    return katachi_steps_drop(&s);
+}
+
+# Makes a random change of the list, on the freelist, or 0 when it came to none.
+fn some_change(s: *KatachiSteps): *KatachiChange {
+    var c: KatachiChange;
+    var a: KatachiStep;
+    var n = katachi_steps_count(s);
+    var kind = below(8);
+    var bad = 1;
+    if (kind <= 1) {
+        katachi_step_init(&a, "sphere");
+        katachi_step_set(&a, "name", "ball");
+        katachi_step_set(&a, "radius", "w * n");
+        bad = katachi_change_insert(&c, s, below(n + 1), &a);
+    }
+    if (kind == 2 && n > 2) { bad = katachi_change_remove(&c, s, below(n), 1); }
+    if (kind == 3 && n > 0) { bad = katachi_change_set(&c, s, below(n), "note", "again"); }
+    if (kind == 4 && n > 0) { bad = katachi_change_move(&c, s, below(n), below(n)); }
+    if (kind == 5) { bad = katachi_change_slider(&c, s, "w", f64_from(below(100)) / 100.0); }
+    if (kind == 6) { bad = katachi_change_slider_add(&c, s, "extra", 1.0, 0.0, 2.0, 0, 0); }
+    if (kind == 7) { bad = katachi_change_slider_remove(&c, s, "extra"); }
+    if (bad != 0) { return 0; }
+    return katachi_change_keep(&c);
+}
+
+var seed = 88172645463325252;
+
+# A random number from 0 to n - 1 (Marsaglia's xorshift64).
+fn below(n): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return (seed >> 1) % n;
+}
+
+# Many changes in muharrir's history. The list after each one is kept as a text.
+fn with_muharrir() {
+    var s: KatachiSteps;
+    var h: MuharrirCommandHistory;
+    var ops: MuharrirCommandOps;
+    ops.apply = &katachi_change_apply;
+    ops.reverse = &katachi_change_reverse;
+    ops.describe = &katachi_change_about;
+    ops.drop = &katachi_change_free;
+    katachi_steps_init(&s);
+    cyml(&s, START);
+    muharrir_command_history_init(&h);
+    test_group("in muharrir's history");
+    var texts: i64[201];
+    var done_: i64[1];
+    texts[0] = as_text(&s);
+    var n = 0;
+    var bad = 0;
+    while (n < 200) {
+        var c: MuharrirCommand;
+        c.data = some_change(&s);
+        c.ops = &ops;
+        if (c.data == 0) { continue; }
+        bad = bad + muharrir_command_history_execute(&h, &c, &s);
+        n = n + 1;
+        texts[n] = as_text(&s);
+    }
+    assert_eq(bad, 0, "200 random changes are applied");
+    assert_eq(muharrir_command_history_undo_count(&h), 200, "...and kept");
+    var right = 0;
+    for (var i = 199; i >= 0; i = i - 1) {
+        bad = bad + muharrir_command_history_undo(&h, &s, &done_);
+        var now = as_text(&s);
+        right = right + streq(now, texts[i]);
+        fl_free(now);
+    }
+    assert_eq(right, 200, "taken back one by one, the list is as it was each time");
+    assert_eq(muharrir_command_history_is_saved(&h), 1, "...and at last as it was saved");
+    right = 0;
+    for (var i = 1; i <= 200; i = i + 1) {
+        bad = bad + muharrir_command_history_redo(&h, &s, &done_);
+        var now = as_text(&s);
+        right = right + streq(now, texts[i]);
+        fl_free(now);
+    }
+    assert_eq(right * 10 + bad, 2000, "...and forward again, too");
+    for (var i = 0; i < 77; i = i + 1) { bad = bad + muharrir_command_history_undo(&h, &s, 0); }
+    var c: MuharrirCommand;
+    var change: KatachiChange;
+    bad = katachi_change_slider(&change, &s, "w", 0.125);
+    c.data = katachi_change_keep(&change);
+    c.ops = &ops;
+    bad = bad + muharrir_command_history_execute(&h, &c, &s);
+    assert_eq(muharrir_command_history_redo_count(&h) + bad, 0,
+      "a new change in the middle forgets what came after it");
+    for (var i = 0; i <= 200; i = i + 1) { fl_free(texts[i]); }
+    muharrir_command_history_drop(&h);
+    return katachi_steps_drop(&s);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var s: KatachiSteps;
+    katachi_steps_init(&s);
+    cyml(&s, START);
+    assert_eq(katachi_steps_count(&s), 4, "the list that is changed");
+    katachi_steps_drop(&s);
+    var before = fl_live_count();
+    one_by_one();
+    with_muharrir();
+    test_group("memory");
+    assert_eq(fl_live_count(), before, "all of it is given back");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

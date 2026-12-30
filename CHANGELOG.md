@@ -8,7 +8,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **pick** — `katachi_pick` tells which face, edge or vertex a line of sight meets first, for marking what is under the mouse: 9 µs for a face and 0.1 ms for an edge on 10,000 faces. An edge counts when it is
   near enough on the screen and nothing hides it ([ADR 0027](docs/adr/0027-an-edge-is-picked-as-it-is-seen.md)).
 - **choose** — `katachi_choose_none`, `katachi_choice_add` and `katachi_choice_take`, for faces and edges that somebody clicks on.
+- **steps** — a model can be a list of steps in CYML or TOML, each one call of the library, with sliders and with formulas that abaco works out. It runs without a compiler and makes the bytes that a program with the
+  same calls makes ([ADR 0028](docs/adr/0028-a-model-can-be-a-list-of-steps.md)). `katachi_steps_program` writes it as such a program, and `katachi_steps_file` runs one inside a program. They are in a third
+  bundle, `dist/katachi-steps.cyr`, which has everything of the other two and needs abaco and the standard library's bayan and hashmap.
+- **steps** — changes of a list can be taken back, by themselves or in muharrir's history ([ADR 0029](docs/adr/0029-a-change-holds-what-comes-in-its-place.md)).
+- **choose** — `katachi_choose_these` chooses faces or edges by their numbers, and refuses when the part has others by now.
+- **read** — `katachi_part_called` finds the second leg as `leg:2`, and `katachi_material_find` a material by its name.
+- `examples/mug.cyml`: a mug with five sliders, as a list of steps.
 - [Writing a program around katachi](docs/guides/writing-a-frontend.md), a guide for the other side of the library.
+
+### Changed
+- There are five new errors, from `KATACHI_ERR_STEP` to `KATACHI_ERR_READ`, for steps and their files.
+- The mesh keeps the path of a picture that couldn't be used, so the text given to `katachi_map_file` doesn't have to stay.
 
 ## [0.4.0] - 2026-12-30
 

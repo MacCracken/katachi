@@ -22,6 +22,8 @@
 # the CHANGELOG and run
 #   bash scripts/gates.sh golden       # the bytes of the sample models
 #   bash scripts/gates.sh pictures     # the approved pictures; look at them before you commit them
+# After a change in src/ write the bundles in dist/ again with
+#   bash scripts/gates.sh bundles
 set -u
 cd "$(dirname "$0")/.." || exit 2
 OUT=build/gates
@@ -34,6 +36,8 @@ ARM_FLAGS=(--aarch64)
 if [ "$(uname -m)" = aarch64 ]; then ARM=""; ARM_FLAGS=(); fi
 WINE=wine
 case "$(uname -s)" in MINGW* | MSYS*) WINE="" ;; esac
+# What cyrius.cyml has as optional: for katachi-view, for lists of steps, and for the suite with muharrir's undo.
+FEATURES=view,steps,undo
 VALIDATOR=${GLTF_VALIDATOR:-$(command -v gltf_validator || true)}
 # The models are made in build/gates/<what>/models, so the stool's pictures are four folders up.
 MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --set legs=5 --set splay=15 --set height=0.8"
@@ -80,8 +84,21 @@ part_hygiene() {
         || bad "src/lib.cyr and [lib] differ"
     diff <(cat src/lib.cyr src/lib_solid.cyr | sed -n 's/^include "\(.*\)"$/\1/p') \
         <(sed -n '/^\[lib.solid\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_solid.cyr and [lib.solid] differ"
-    cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/katachi.cyr is not current"; }
+    diff <(cat src/lib.cyr src/lib_solid.cyr src/lib_steps.cyr | sed -n 's/^include "\(.*\)"$/\1/p') \
+        <(sed -n '/^\[lib.steps\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_steps.cyr and [lib.steps] differ"
+    # The third one stands on abaco, and the list of what a bundle needs of the standard library depends on that. So each
+    # is made and compared as a project has it.
+    cyrius distlib --check > "$OUT/dist.log" 2>&1
+    cyrius distlib --check --features steps > "$OUT/dist-steps.log" 2>&1
+    grep -q ' current: dist/katachi.cyr' "$OUT/dist.log" && grep -q ' current: dist/katachi-solid.cyr' "$OUT/dist.log" \
+        && grep -q ' current: dist/katachi-steps.cyr' "$OUT/dist-steps.log" \
+        || { grep -h 'STALE' "$OUT/dist.log" "$OUT/dist-steps.log"; bad "dist/ is not current: bash scripts/gates.sh bundles"; }
 }
+bundles() { cyrius distlib && cyrius distlib solid && cyrius distlib steps --features steps; }
+
+# What a program that works out formulas is built with: the dead-code elimination of cyrius 6.7.20 to 6.7.24 refuses to
+# write one (cyrius issue 2026-12-23-dce-refuses-a-live-fn-after-a-dead-jump-table). It can go with the next pin.
+steps_build() { CYRIUS_DCE=0 cyrius build "$@"; }
 
 # The suites on one target, as programs in <dir>/suites. `cyrius test` runs one after the other, and this as many at a time
 # as there are processors. What that adds to a suite is named here: the modules of [test], and the dependency of its scope.
@@ -106,7 +123,9 @@ build_suites() ( # build_suites <dir> [flags...]
         local at
         at="$dir/$(basename "$1" .tcyr)"
         cat "$dir/head" "$1" > "$at.cyr"
-        cyrius build "${flags[@]}" "$at.cyr" "$at$end" > "$at.build" 2>&1 && ! grep -q 'warning:' "$at.build" \
+        local how=(cyrius build)
+        ! grep -q 'include "lib/abaco.cyr"' "$1" || how=(steps_build)
+        "${how[@]}" "${flags[@]}" "$at.cyr" "$at$end" > "$at.build" 2>&1 && ! grep -q 'warning:' "$at.build" \
             || { grep -E 'warning:|error' "$at.build" | head -5; bad "building $1"; }
     }
     each one_suite tests/*.tcyr
@@ -247,6 +266,32 @@ picture_current() {
     "$exe" "$exe.png" && cmp "$exe.png" examples/textures/urn-color.png || { echo "the urn's picture is not current"; return 1; }
 }
 
+# Each list of steps, the same in the other format, and the program that is written from it make the same bytes. The lists
+# in tests/lists have every call of the library's table, so its functions get what the compiler gives them.
+LISTS=(examples/mug.cyml tests/lists/*.cyml tests/lists/*.toml)
+lists() {
+    local dir=$OUT/order/lists
+    mkdir -p "$dir"
+    steps_build tests/models/play.cyr "$dir/play" > "$dir/play.log" 2>&1 && ! grep 'warning:' "$dir/play.log" \
+        || { tail -5 "$dir/play.log"; return 1; }
+    diff <(sed -n 's/^do = "\(.*\)"$/\1/p' "${LISTS[@]}" | sort -u) \
+        <(sed -n 's/^    \(return \)\?_katachi_call("\([a-z_0-9]*\)".*/\2/p' src/calls.cyr | sort -u) \
+        || { echo "a call that is in no list"; return 1; }
+    each one_list "${LISTS[@]}"
+}
+one_list() {
+    local at i
+    at=$OUT/order/lists/$(basename "${1%.*}")
+    "${at%/*}/play" "$1" "$at.glb" "$at.toml" "$at.cyr" && "${at%/*}/play" "$at.toml" "$at.2.glb" "$at.2.toml" "$at.2.cyr" \
+        && cmp "$at.glb" "$at.2.glb" && cmp "$at.toml" "$at.2.toml" && cmp "$at.cyr" "$at.2.cyr" \
+        || { echo "the list $1 in both formats"; return 1; }
+    for i in src/lib.cyr src/lib_solid.cyr lib/bayan.cyr lib/hashmap.cyr lib/abaco.cyr src/lib_steps.cyr; do
+        echo "include \"$i\""
+    done | cat - "$at.cyr" > "$at.whole.cyr"
+    steps_build "$at.whole.cyr" "$at" > "$at.log" 2>&1 && ! grep 'warning:' "$at.log" && "$at" build "$at.3.glb" > /dev/null \
+        && cmp "$at.glb" "$at.3.glb" || { tail -3 "$at.log"; echo "the program from the list $1"; return 1; }
+}
+
 part_models() {
     local jobs=() t
     models "$OUT/elf" "" & jobs+=($!)
@@ -257,9 +302,11 @@ part_models() {
     mistakes & jobs+=($!)
     pictures_missing & jobs+=($!)
     picture_current & jobs+=($!)
+    lists & jobs+=($!)
     for t in "${jobs[@]}"; do wait "$t" || bad "the sample models: building, checking, or the order of the cart's table"; done
     same_bytes "$OUT/elf" || bad "the sample models on elf"
     echo "3 mistakes named, and the cart's table drawn in the right order"
+    echo "${#LISTS[@]} lists of steps, and the programs written from them make the same bytes"
     if [ -z "$VALIDATOR" ]; then skip gltf_validator; return; fi
     each validated "$OUT"/elf/models/*.glb || exit 1
     echo "Khronos's validator: no errors, no warnings"
@@ -357,6 +404,11 @@ part_view() {
     echo "3 mistakes seen, ${#PICTURES[@]} pictures as approved"
 }
 
+if [ "${1:-}" = bundles ]; then
+    bundles
+    exit $?
+fi
+
 if [ "${1:-}" = golden ]; then
     rm -rf "$OUT/golden"
     models "$OUT/golden" "" || exit 1
@@ -377,7 +429,7 @@ PARTS=("$@")
 # lib/ is compared before anything could fill it again, or an edited file in it would never be seen. Windows only runs
 # what was built elsewhere.
 if [ "${PARTS[*]}" != pe-run ]; then
-    { cyrius deps --verify && cyrius deps --locked --features view; } > "$OUT/deps.log" 2>&1 \
+    { cyrius deps --verify && cyrius deps --locked --features "$FEATURES"; } > "$OUT/deps.log" 2>&1 \
         || { tail -5 "$OUT/deps.log"; echo "FAILED: lib/ is not what cyrius.lock and the tags in cyrius.cyml say"; exit 1; }
 fi
 PIDS=()

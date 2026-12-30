@@ -1,0 +1,47 @@
+# play.cyr — runs a list of steps and writes what came of it: the model, the list in the other format, and the list as
+# a program. The gate compiles that program and compares its model.
+#
+#     play LIST OUT.glb OUT.toml OUT.cyr
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/bayan.cyr"
+include "lib/hashmap.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
+
+# Says what is wrong with the list: 1.
+fn wrong(s: *KatachiSteps, m: *KatachiMesh) {
+    var why: KatachiBuf;
+    katachi_buf_init(&why);
+    if (katachi_steps_explain(s, &why) == 1) { eprint(why.ptr, why.len); }
+    eprint("\n", 1);
+    if (katachi_steps_error(s) == KATACHI_ERR_NONE) {
+        eprint(katachi_error_text(katachi_error(m)), strlen(katachi_error_text(katachi_error(m))));
+        eprint("\n", 1);
+    }
+    return 1;
+}
+
+# Does it: 0, 1 when the list or its model has a mistake, or 2.
+fn main() {
+    alloc_init();
+    args_init();
+    if (argc() != 5) { return 2; }
+    var s: KatachiSteps;
+    var m: KatachiMesh;
+    var told: KatachiSummary;
+    var program: KatachiBuf;
+    katachi_steps_init(&s);
+    katachi_init(&m);
+    katachi_buf_init(&program);
+    if (katachi_steps_load(&s, argv(1)) != KATACHI_ERR_NONE) { return wrong(&s, &m); }
+    if (katachi_steps_run(&s, &m, 0) != KATACHI_ERR_NONE) { return wrong(&s, &m); }
+    if (katachi_save(&m, argv(2), &told) != KATACHI_ERR_NONE) { return wrong(&s, &m); }
+    if (katachi_steps_save(&s, argv(3)) != KATACHI_ERR_NONE) { return wrong(&s, &m); }
+    if (katachi_steps_program(&s, &program) != KATACHI_ERR_NONE) { return wrong(&s, &m); }
+    return file_write_atomic(argv(4), program.ptr, program.len) != 0;
+}
+
+var r = main();
+sys_exit_group(r);

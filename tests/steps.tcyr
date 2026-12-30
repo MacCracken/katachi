@@ -1,0 +1,472 @@
+# steps.tcyr — a model as a list of steps: its formulas, what it takes and refuses, what it makes, and how it is read
+# and written. What a list makes is compared with the same calls in a program, and files with texts written by hand.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/hashmap.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+include "tests/lists.cyr"
+
+# The value of a formula with the sliders of `s`, or -1000 when it has none.
+fn worth(s: *KatachiSteps, text: cstring): f64 {
+    var x: f64[1];
+    var about: i64[1];
+    _katachi_formula_begin(0, katachi_steps_sliders(s));
+    if (_katachi_formula(text, &x, &about) != 0) { return -1000.0; }
+    return x[0];
+}
+
+# Formulas and sliders.
+fn formulas() {
+    var s: KatachiSteps;
+    katachi_steps_init(&s);
+    test_group("sliders");
+    assert_eq(katachi_slider(&s, "width", 0.08, 0.05, 0.12, 0, "how wide"), 0, "one is added");
+    assert_eq(katachi_slider(&s, "n", 5.0, 1.0, 9.0, 1, 0), 0, "...and one of whole numbers");
+    assert_eq(katachi_slider(&s, "n", 5.0, 1.0, 9.0, 1, 0), KATACHI_ERR_PARAM_TWICE, "a name can be had once");
+    assert_eq(katachi_slider(&s, "m", 10.0, 1.0, 9.0, 0, 0), KATACHI_ERR_PARAM_TWICE, "it stands in its range");
+    assert_eq(katachi_slider(&s, "m", 2.5, 1.0, 9.0, 1, 0), KATACHI_ERR_PARAM_VALUE, "a whole one on a whole number");
+    var names: i64[7];
+    names[0] = "pi"; names[1] = "e"; names[2] = "not"; names[3] = "a-b"; names[4] = ""; names[5] = "1a"; names[6] = "ä";
+    var refused = 0;
+    for (var i = 0; i < 7; i = i + 1) {
+        refused = refused + (katachi_slider(&s, names[i], 1.0, 0.0, 2.0, 0, 0) == KATACHI_ERR_NAME);
+    }
+    assert_eq(refused, 7, "names that a formula can't have");
+    assert_eq(katachi_params_count(katachi_steps_sliders(&s)), 2, "...and none of them was added");
+
+    test_group("formulas");
+    assert(worth(&s, "width / 2") == 0.04, "half of a slider");
+    assert(worth(&s, "0.1 + 0.2") == 0.3, "rounded once, so this is 0.3");
+    assert(worth(&s, "(n - 2) * 3") == 9.0, "brackets");
+    assert(worth(&s, "sin(pi / 6)") == 0.5, "functions");
+    assert(worth(&s, "sqrt(2)") == 1.4142135623730951, "...correctly rounded");
+    assert(worth(&s, "n > 4") == 1.0 && worth(&s, "n == 4") == 0.0, "conditions are 1 or 0");
+    assert(worth(&s, "2n") == 10.0, "a number before a name is times");
+    assert(worth(&s, "-1.5e-3") == -0.0015, "a number alone");
+    assert(worth(&s, "widht") == -1000.0 && worth(&s, "1/0") == -1000.0, "what can't be worked out");
+    assert(worth(&s, "2 *") == -1000.0 && worth(&s, "") == -1000.0, "...or isn't finished");
+    assert(worth(&s, "10^400") == -1000.0 && worth(&s, "sqrt(0-1)") == -1000.0, "...or is no number");
+    katachi_set(katachi_steps_sliders(&s), "width=0.1");
+    assert(worth(&s, "width / 2") == 0.05, "a slider that was moved");
+    var other: KatachiSteps;
+    katachi_steps_init(&other);
+    katachi_slider(&other, "high", 3.0, 0.0, 9.0, 0, 0);
+    assert(worth(&other, "high") == 3.0 && worth(&other, "width") == -1000.0, "another list has its own sliders only");
+    katachi_steps_drop(&other);
+
+    test_group("in a program");
+    var p: KatachiParams;
+    katachi_params_init(&p);
+    katachi_number(&p, "wide-top", 2.0, 0.0, 9.0, "x");
+    katachi_number(&p, "wide", 4.0, 0.0, 9.0, "x");
+    assert(katachi_worked(&p, "wide / 8") == 0.5, "a formula with a model's parameter");
+    assert_eq(katachi_worked_whole(&p, "wide * 2"), 8, "...as an integer");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_NONE, "...without an error");
+    assert(katachi_worked(&p, "wider") == 0.0, "one that can't be worked out is 0");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_FORMULA, "...and an error of the parameters");
+    katachi_params_drop(&p);
+    katachi_number(&p, "wide", 4.5, 0.0, 9.0, "x");
+    katachi_worked_whole(&p, "wide");
+    assert_eq(katachi_params_error(&p), KATACHI_ERR_PARAM_VALUE, "one that isn't whole where it has to be");
+    katachi_params_drop(&p);
+    return katachi_steps_drop(&s);
+}
+
+# 1 when setting `key` of a new step of `call` to `text` keeps `want`, or is refused when that is 0.
+fn kept_as(call: cstring, key: cstring, text: cstring, want: cstring): i64 {
+    var a: KatachiStep;
+    katachi_step_init(&a, call);
+    var bad = katachi_step_set(&a, key, text);
+    var is = bad != 0;
+    var got = katachi_step_get(&a, key);
+    if (want != 0) {
+        is = 0;
+        if (bad == 0 && got != 0) { is = streq(got, want); }
+    } elif (got != 0) { is = 0; }
+    katachi_step_drop(&a);
+    return is;
+}
+
+# What a step takes.
+fn arguments() {
+    test_group("what a step takes");
+    var a: KatachiStep;
+    assert_eq(katachi_step_init(&a, "teapot"), KATACHI_ERR_STEP, "there is no such call");
+    katachi_step_drop(&a);
+    assert_eq(kept_as("box", "width", "0.50", "0.5"), 1, "0.50 is 0.5");
+    assert_eq(kept_as("box", "width", "5e-1", "0.5"), 1, "5e-1 too");
+    assert_eq(kept_as("box", "width", "+3.0", "3"), 1, "a whole number has no point");
+    assert_eq(kept_as("box", "width", "-0", "0"), 1, "there is one 0");
+    assert_eq(kept_as("box", "width", "w  / 2", "w  / 2"), 1, "a formula stays as it was typed");
+    assert_eq(kept_as("box", "width", "1e12", 0), 1, "a number that no mesh takes");
+    assert_eq(kept_as("box", "width", "", 0), 1, "nothing");
+    assert_eq(kept_as("box", "width", "1\n2", 0), 1, "two lines");
+    assert_eq(kept_as("box", "wide", "1", 0), 1, "a box has no `wide`");
+    assert_eq(kept_as("box", "name", "all", 0), 1, "no part can be called all");
+    assert_eq(kept_as("turn", "axis", "y", "y"), 1, "one of a few words");
+    assert_eq(kept_as("turn", "axis", "Y", 0) + kept_as("turn", "axis", "w", 0), 2, "...and no other");
+    assert_eq(kept_as("keep_within", "low", "1, 2, 3", "1, 2, 3"), 1, "three numbers");
+    assert_eq(kept_as("keep_within", "low", "1, max(2, 5)", 0), 1, "a comma in brackets doesn't count");
+    assert_eq(kept_as("path", "name", "a, b", 0), 1, "an outline is named in lists, so without a comma");
+    assert_eq(kept_as("box", "off", "n > 3", "n > 3") + kept_as("box", "note", "two\nlines", "two\nlines"), 2,
+      "every step");
+    var paths: i64[12];
+    paths[0] = "/etc/passwd"; paths[1] = "../secret.png"; paths[2] = "a/../../b.png"; paths[3] = "a/..";
+    paths[4] = "C:\\x.png"; paths[5] = "\\\\host\\x.png"; paths[6] = "..";
+    paths[7] = "a.png"; paths[8] = "a/b.png"; paths[9] = "a..b/c..png"; paths[10] = "./a.png"; paths[11] = "...";
+    var right = 0;
+    for (var i = 0; i < 12; i = i + 1) {
+        var want = paths[i];
+        if (i < 7) { want = 0; }
+        right = right + kept_as("map_file", "file", paths[i], want);
+    }
+    assert_eq(right, 12, "a picture lies in the folder or below it");
+
+    test_group("the table of calls");
+    var arg: KatachiArg;
+    var word: u8[16];
+    var i = katachi_call_find("extrude_chosen");
+    assert_streq(katachi_call_name(i), "extrude_chosen", "a call by its name");
+    assert_eq(katachi_call_args(i), 4, "...has four arguments");
+    assert_eq(katachi_call_arg(i, 1, &arg), 1, "the second");
+    assert_streq(_katachi_arg_key(&arg), "how", "...says how");
+    assert_eq(katachi_arg_word(&arg, 1, &word), 1, "...in one of three words");
+    assert_streq(&word, "block", "...the second is block");
+    assert_eq(katachi_arg_word(&arg, 3, &word) + katachi_call_arg(i, 4, &arg), 0,
+      "there is no fourth, and no fifth argument");
+    assert_eq(_katachi_call_find_all(), 1, "every call is found, and no argument is without a kind");
+    assert_eq(katachi_call_args(-1) + katachi_call_args(katachi_calls()), -2, "there are no others");
+    return 0;
+}
+
+# 1 when each call is found by its name and has only arguments of a known kind.
+fn _katachi_call_find_all(): i64 {
+    var arg: KatachiArg;
+    for (var i = 0; i < katachi_calls(); i = i + 1) {
+        if (katachi_call_find(katachi_call_name(i)) != i) { return 0; }
+        for (var k = 0; katachi_call_arg(i, k, &arg) == 1; k = k + 1) {
+            if (arg.kind == KATACHI_ARG_NONE || strlen(_katachi_arg_key(&arg)) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# The same model by calls, for `runs`.
+fn by_calls(m: *KatachiMesh) {
+    var red = katachi_material(m, "red", 0xC03020, 0.0, 0.5);
+    var leg = katachi_box(m, "leg", 0.1, 1.0, 0.1);
+    katachi_move(m, leg, 0.4, 0.0, 0.4);
+    katachi_around(m, leg, 4, KATACHI_Y);
+    katachi_paint(m, 3, red);
+    var c: KatachiChoice;
+    katachi_choose_faces(m, leg, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
+    katachi_extrude_chosen(m, &c, KATACHI_BLOCK, 0.05, 0);
+    return katachi_choice_drop(&c);
+}
+
+const LEGS = "[[entries]]\nslider = \"thick\"\nvalue = 0.1\nleast = 0.05\nmost = 0.2\n"
+    + "[[entries]]\ndo = \"material\"\nname = \"red\"\nrgb = 0xC03020\nrough = 0.5\n"
+    + "[[entries]]\ndo = \"box\"\nname = \"leg\"\nwidth = \"thick\"\nheight = 1\ndepth = \"thick\"\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"leg\"\nx = 0.4\nz = 0.4\n"
+    + "[[entries]]\ndo = \"around\"\npart = \"leg\"\ncount = 4\naxis = \"y\"\n"
+    + "[[entries]]\ndo = \"paint\"\npart = \"leg:3\"\nmaterial = \"red\"\n"
+    + "[[entries]]\ndo = \"choose_faces\"\npart = \"leg\"\nname = \"top\"\n"
+    + "[[entries]]\ndo = \"keep_looking\"\nchoice = \"top\"\ny = 1\ndegrees = 1\n"
+    + "[[entries]]\ndo = \"extrude_chosen\"\nchoice = \"top\"\nhow = \"block\"\ndistance = \"thick / 2\"\n";
+
+# What a list makes, and how it fails.
+fn runs() {
+    var s: KatachiSteps;
+    var m: KatachiMesh;
+    var kept: KatachiBuf;
+    katachi_steps_init(&s);
+    katachi_init(&m);
+    test_group("a list is run");
+    by_calls(&m);
+    keep(&m, &kept);
+    katachi_drop(&m);
+    assert_eq(cyml(&s, LEGS), 0, "a table's legs as a list");
+    assert_eq(katachi_steps_count(&s), 8, "...of eight steps");
+    assert_eq(katachi_steps_run(&s, &m, 0), 0, "...can be run");
+    # Names of parts lie at other addresses, so what the parts hold is looked at without them.
+    assert_eq(like(&m, &kept), 1, "...and make the mesh that the same calls make");
+    katachi_buf_drop(&kept);
+    katachi_drop(&m);
+    katachi_set(katachi_steps_sliders(&s), "thick=0.2");
+    katachi_steps_run(&s, &m, 0);
+    var got: Measure;
+    measure(&m, 1, 1, &got);
+    assert_close(got.volume, 0.2 * 0.2 * 1.1, 1000000000, "with a slider moved, the leg is thicker and longer");
+
+    test_group("on what a program made");
+    katachi_drop(&m);
+    var p: KatachiParams;
+    katachi_params_init(&p);
+    katachi_number(&p, "far", 3.0, 0.0, 9.0, "x");
+    katachi_number(&p, "near", 1.0, 0.0, 9.0, "x");
+    katachi_box(&m, "table", 1.0, 1.0, 1.0);
+    katachi_box(&m, "table", 1.0, 1.0, 1.0);
+    katachi_material(&m, "oak", 0x808080, 0.0, 0.5);
+    cyml(&s, "[[entries]]\nslider = \"near\"\nvalue = 2\nleast = 0\nmost = 9\n"
+      + "[[entries]]\nslider = \"mine\"\nvalue = 0.5\nleast = 0\nmost = 9\n"
+      + "[[entries]]\ndo = \"move\"\npart = \"table:2\"\nx = \"far + near + mine\"\n"
+      + "[[entries]]\ndo = \"paint\"\npart = \"table\"\nmaterial = \"oak\"\n");
+    assert_eq(katachi_steps_run(&s, &m, &p), 0, "a list uses its parts and materials");
+    var at: f64[3];
+    katachi_face_middle(&m, 2, 0, &at);
+    var back: f64[3];
+    katachi_face_middle(&m, 1, 0, &back);
+    assert(at[0] - back[0] == 4.5, "...and its parameters, before the list's own sliders of the same name");
+    assert_eq(katachi_face_material(&m, 1, 0) * 10 + katachi_face_material(&m, 2, 0), 10,
+      "...the first of two is painted");
+    katachi_params_drop(&p);
+
+    test_group("steps that are off");
+    katachi_drop(&m);
+    cyml(&s, "[[entries]]\nslider = \"n\"\nvalue = 2\nleast = 0\nmost = 9\nwhole = true\n"
+      + "[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = 1\nheight = 1\ndepth = 1\noff = \"n < 2\"\n"
+      + "[[entries]]\ndo = \"box\"\nname = \"b\"\nwidth = 1\nheight = 1\ndepth = 1\noff = \"n >= 2\"\n"
+      + "[[entries]]\ndo = \"box\"\nname = \"c\"\nwidth = 1\nheight = 1\ndepth = 1\noff = true\n");
+    katachi_steps_run(&s, &m, 0);
+    assert_eq(katachi_parts(&m), 1, "one of three is on");
+    assert_streq(katachi_part_name(&m, 1), "a", "...by its formula");
+    katachi_drop(&m);
+    return katachi_steps_drop(&s);
+}
+
+# 1 when the mesh holds what `k` has kept, but for the addresses of names.
+fn like(m: *KatachiMesh, k: *KatachiBuf): i64 {
+    var now: KatachiBuf;
+    keep(m, &now);
+    var many = katachi_parts(m) * sizeof(KatachiPart);
+    var same = k.len == now.len;
+    if (same == 1) { same = memeq(k.ptr, now.ptr, k.len - many) == 1; }
+    for (var i = 1; i <= katachi_parts(m) && same == 1; i = i + 1) {
+        var from = k.len - many + (i - 1) * sizeof(KatachiPart) + 8;
+        same = memeq(k.ptr + from, now.ptr + from, sizeof(KatachiPart) - 8) == 1;
+    }
+    katachi_buf_drop(&now);
+    return same;
+}
+
+const BOX = "[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = 1\nheight = 1\ndepth = 1\n";
+
+# 1 when the list of a box and `more` fails with `code` and says `want`, and the mesh has the box.
+fn fails(more: cstring, code, want: cstring): i64 {
+    var s: KatachiSteps;
+    var m: KatachiMesh;
+    var text: KatachiBuf;
+    katachi_steps_init(&s);
+    katachi_init(&m);
+    katachi_buf_init(&text);
+    _katachi_add_text(&text, BOX);
+    _katachi_add_text(&text, more);
+    var right = katachi_steps_read(&s, text.ptr, text.len, KATACHI_CYML) == 0;
+    right = right && katachi_steps_run(&s, &m, 0) == code && katachi_error(&m) == code && katachi_parts(&m) == 1;
+    right = right && explained(&s, want) == 1;
+    katachi_buf_drop(&text);
+    katachi_drop(&m);
+    katachi_steps_drop(&s);
+    return right;
+}
+
+# What goes wrong in a run.
+fn mistakes() {
+    test_group("what goes wrong is said");
+    assert_eq(fails("[[entries]]\ndo = \"move\"\npart = \"b\"\n", KATACHI_ERR_KNOWN,
+        "step 2, move, part: there is nothing with this name, or something else has it already: b"), 1, "no such part");
+    assert_eq(fails("[[entries]]\ndo = \"move\"\npart = \"a:2\"\n", KATACHI_ERR_KNOWN,
+        "step 2, move, part: there is nothing with this name, or something else has it already: a:2"), 1,
+      "no second one");
+    assert_eq(fails("[[entries]]\ndo = \"move\"\npart = \"a\"\nx = \"widht\"\n", KATACHI_ERR_FORMULA,
+        "step 2, move, x: the formula can't be worked out: widht (there is no slider with this name)"), 1,
+      "no such slider");
+    assert_eq(fails("[[entries]]\ndo = \"move\"\npart = \"a\"\nx = \"1 / 0\"\n", KATACHI_ERR_FORMULA,
+        "step 2, move, x: the formula can't be worked out: 1 / 0 (something is divided by 0)"), 1, "divided by 0");
+    assert_eq(fails("[[entries]]\ndo = \"sphere\"\nname = \"b\"\nradius = 1\nsegments = \"7 / 2\"\nrings = 4\n",
+        KATACHI_ERR_PARAM_VALUE,
+        "step 2, sphere, segments: the value is not a number, or not a whole one where one is needed: 7 / 2"), 1,
+      "not whole");
+    assert_eq(fails("[[entries]]\ndo = \"sphere\"\nname = \"b\"\nradius = -1\nsegments = 8\nrings = 4\n",
+        KATACHI_ERR_SIZE,
+        "step 2, sphere: a size, angle or position is not finite, not above zero, or too large"), 1,
+      "what the library refuses");
+    assert_eq(fails("[[entries]]\ndo = \"box\"\nname = \"b\"\nwidth = 1\nheight = 1\n", KATACHI_ERR_STEP,
+        "step 2, box, depth: there is no such call, or it needs something that isn't there, or doesn't take "
+        + "this: it is needed"),
+      1, "something is missing");
+    assert_eq(fails("[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = 1\nheight = 1\ndepth = 1\n", KATACHI_ERR_KNOWN,
+        "step 2, box, name: there is nothing with this name, or something else has it already: a"), 1, "a name twice");
+    assert_eq(fails("[[entries]]\ndo = \"path\"\nname = \"o\"\n[[entries]]\ndo = \"smooth\"\npath = \"o\"\n",
+        KATACHI_ERR_COUNT,
+        "step 3, smooth: too few or too many segments, rings or sides"), 1, "an outline without a point");
+    assert_eq(fails("[[entries]]\ndo = \"solid_sphere\"\nname = \"o\"\nradius = 0\n", KATACHI_ERR_SIZE,
+        "step 2, solid_sphere: a size, angle or position is not finite, not above zero, or too large"), 1, "a solid");
+    assert_eq(fails("[[entries]]\ndo = \"path\"\nname = \"o\"\n[[entries]]\ndo = \"loft\"\nname = "
+        + "\"v\"\noutlines = [\"o\"]\n"
+        + "at = [1, 2]\n", KATACHI_ERR_STEP,
+        "step 3, loft, at: there is no such call, or it needs something that isn't there, or doesn't take this: "
+        + "1, 2"), 1,
+      "a place without an outline");
+    assert_eq(fails("[[entries]]\ndo = \"material\"\nname = \"p\"\nrgb = 0\nrough = 1\n"
+        + "[[entries]]\ndo = \"map_file\"\nmaterial = \"p\"\nmap = \"color\"\nfile = \"nowhere/x.png\"\n",
+        KATACHI_ERR_IMAGE,
+        "step 3, map_file: a picture can't be read, or is no PNG or JPEG: nowhere/x.png"), 1,
+      "a picture that isn't there");
+    return 0;
+}
+
+# 1 when a file with this text is refused with `code` and says `want`, and nothing of it is left.
+fn refused(format, text: cstring, code, want: cstring): i64 {
+    var s: KatachiSteps;
+    katachi_steps_init(&s);
+    var got = katachi_steps_read(&s, text, strlen(text), format);
+    var right = got == code && katachi_steps_count(&s) == 0 && katachi_params_count(katachi_steps_sliders(&s)) == 0;
+    if (want != 0) { right = right && explained(&s, want) == 1; }
+    katachi_steps_drop(&s);
+    return right;
+}
+
+# Reading and writing.
+fn files() {
+    var s: KatachiSteps;
+    katachi_steps_init(&s);
+    test_group("both formats");
+    katachi_steps_title(&s, "a \"mug\"");
+    katachi_slider(&s, "width", 0.08, 0.05, 0.12, 0, "how wide");
+    katachi_slider(&s, "n", 12.0, 3.0, 64.0, 1, 0);
+    step(&s, "cylinder", "name", "cup", "radius", "width / 2", "height", "0.090", "segments", "n");
+    step(&s, "material", "name", "glaze", "rgb", "0x2F5D7C", "rough", "0.25", "note", "It shines.\n\nA lot.");
+    step(&s, "loft", "name", "v", "outlines", "low,high", "at", "-1, max(n, 2)", "off", "true");
+    step(&s, "textured", "part", "cup", "once", "false", "note", " indented", 0, 0);
+    var want = "name = \"a \\\"mug\\\"\"\n"
+        + "\n[[entries]]\nslider = \"width\"\nvalue = 0.08\nleast = 0.05\nmost = 0.12\nhelp = \"how wide\"\n"
+        + "\n[[entries]]\nslider = \"n\"\nvalue = 12\nleast = 3\nmost = 64\nwhole = true\n"
+        + "\n[[entries]]\ndo = \"cylinder\"\nname = \"cup\"\nradius = \"width / 2\"\nheight = 0.09\nsegments = \"n\"\n"
+        + "\n[[entries]]\ndo = \"material\"\nname = \"glaze\"\nrgb = 0x2F5D7C\nrough = 0.25\n---\nIt "
+        + "shines.\n\nA lot.\n"
+        + "\n[[entries]]\ndo = \"loft\"\nname = \"v\"\noutlines = [\"low\", \"high\"]\nat = [-1, \"max(n, "
+        + "2)\"]\noff = true\n"
+        + "\n[[entries]]\ndo = \"textured\"\npart = \"cup\"\nonce = false\nnote = \" indented\"\n";
+    assert_eq(written(&s, KATACHI_CYML, want), 1, "a list in CYML");
+    var toml = "name = \"a \\\"mug\\\"\"\n"
+        + "\n[[sliders]]\nname = \"width\"\nvalue = 0.08\nleast = 0.05\nmost = 0.12\nhelp = \"how wide\"\n"
+        + "\n[[sliders]]\nname = \"n\"\nvalue = 12\nleast = 3\nmost = 64\nwhole = true\n"
+        + "\n[[steps]]\ndo = \"cylinder\"\nname = \"cup\"\nradius = \"width / 2\"\nheight = 0.09\nsegments = \"n\"\n"
+        + "\n[[steps]]\ndo = \"material\"\nname = \"glaze\"\nrgb = 0x2F5D7C\nrough = 0.25\n"
+        + "note = \"It shines.\\n\\nA lot.\"\n"
+        + "\n[[steps]]\ndo = \"loft\"\nname = \"v\"\noutlines = [\"low\", \"high\"]\nat = [-1, \"max(n, "
+        + "2)\"]\noff = true\n"
+        + "\n[[steps]]\ndo = \"textured\"\npart = \"cup\"\nonce = false\nnote = \" indented\"\n";
+    assert_eq(written(&s, KATACHI_TOML, toml), 1, "the same in TOML");
+    assert_eq(katachi_steps_read(&s, toml, strlen(toml), KATACHI_TOML), 0, "TOML is read");
+    assert_eq(written(&s, KATACHI_CYML, want), 1, "...and is the same list");
+    assert_eq(katachi_steps_read(&s, want, strlen(want), KATACHI_CYML), 0, "CYML is read");
+    assert_eq(written(&s, KATACHI_TOML, toml), 1, "...and is the same list");
+    assert_eq(cyml(&s, "\xEF\xBB\xBF[[entries]]\r\ndo = \"part\"\r\nname = \"p\"\r\n---\r\nHi.\r\n"), 0,
+      "with a mark, and Windows' lines");
+    assert_eq(written(&s, KATACHI_CYML, "[[entries]]\ndo = \"part\"\nname = \"p\"\n---\nHi.\n"), 1,
+      "...it is as plain as others");
+    assert_eq(cyml(&s, "") + katachi_steps_count(&s), 0, "an empty file is an empty list");
+    assert_eq(cyml(&s, "name = \"nothing\"\n") + katachi_steps_count(&s), 0, "...and one with only a name");
+
+    test_group("notes of every kind come back");
+    var notes: i64[9];
+    notes[0] = "one line"; notes[1] = "with\n---\nin it"; notes[2] = "[[entries]]"; notes[3] = "a\n[[steps]]\nb";
+    notes[4] = " spaces "; notes[5] = "a \"b\" \\ c\ttab"; notes[6] = "Straße, 形"; notes[7] = "ends with a line\n";
+    notes[8] = "a\rb\x01\x7F";
+    var right = 0;
+    for (var i = 0; i < 18; i = i + 1) {
+        katachi_steps_drop(&s);
+        step(&s, "part", "name", "p", "note", notes[i / 2], 0, 0, 0, 0);
+        step(&s, "part", "name", "q", 0, 0, 0, 0, 0, 0);
+        var out: KatachiBuf;
+        katachi_buf_init(&out);
+        katachi_steps_write(&s, i % 2, &out);
+        if (katachi_steps_read(&s, out.ptr, out.len, i % 2) == 0 && katachi_steps_count(&s) == 2) {
+            var got = katachi_step_get(katachi_steps_step(&s, 0), "note");
+            if (got != 0) { right = right + streq(got, notes[i / 2]); }
+        }
+        katachi_buf_drop(&out);
+    }
+    assert_eq(right, 18, "in both formats");
+
+    test_group("files with a mistake");
+    assert_eq(refused(KATACHI_CYML, "name = mug\n", KATACHI_ERR_STEPS_FILE, 0), 1, "a text without quotes");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\ndo = \"part\"\nname = \"a\"\n\n[[entries]]\ndo = \"part\"\nname = \n",
+        KATACHI_ERR_STEPS_FILE, 0), 1, "a value that is missing");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\ndo = \"part\"\nname = \"a\"\n\n[[entries]]\ndo = \"pot\"\n",
+        KATACHI_ERR_STEP,
+        "line 6: step 2: there is no such call, or it needs something that isn't there, or doesn't take this: pot"),
+      1, "no such call, with the line");
+    assert_eq(refused(KATACHI_TOML, "[[steps]]\ndo = \"part\"\nname = \"a\"\nwidth = 3\n", KATACHI_ERR_STEP,
+        "step 1: there is no such call, or it needs something that isn't there, or doesn't take this: width"), 1,
+      "a part has no width");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\nname = \"a\"\n", KATACHI_ERR_STEP,
+        "line 2: step 1: there is no such call, or it needs something that isn't there, or doesn't take this: do"), 1,
+      "neither a slider nor a step");
+    assert_eq(refused(KATACHI_CYML, "titel = \"a\"\n", KATACHI_ERR_STEP,
+        "there is no such call, or it needs something that isn't there, or doesn't take this: titel"), 1,
+      "something else at the top");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\nslider = \"a\"\nvalue = 1\nleast = 0\n", KATACHI_ERR_PARAM_VALUE,
+        "line 2: the value is not a number, or not a whole one where one is needed: most"), 1,
+      "a slider without an end");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\nslider = \"a\"\nvalue = 3\nleast = 0\nmost = 2\n",
+        KATACHI_ERR_PARAM_TWICE, 0), 1,
+      "...or beyond it");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\ndo = \"part\"\nname = 5\n", KATACHI_ERR_STEP, 0), 1,
+      "a number for a name");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\ndo = \"turn\"\npart = \"a\"\naxis = \"up\"\n", KATACHI_ERR_STEP, 0),
+      1, "no such axis");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\ndo = \"move\"\npart = \"a\"\nx = nan\n", KATACHI_ERR_STEP, 0), 1,
+      "no number");
+    assert_eq(refused(KATACHI_CYML, "[[entries]]\ndo = \"move\"\npart = \"a\"\nx = [1]\n", KATACHI_ERR_STEP, 0), 1,
+      "a list for a number");
+    assert_eq(refused(KATACHI_TOML, "steps = 5\n", KATACHI_ERR_STEPS_FILE, 0), 1, "steps that are none");
+    assert_eq(refused(KATACHI_TOML, "steps = [5]\n", KATACHI_ERR_STEPS_FILE, 0), 1, "...or one that is none");
+    assert_eq(refused(KATACHI_CYML, "---\nSome text.\n", KATACHI_ERR_STEPS_FILE,
+        "line 2: this is no list of steps in CYML or TOML: this text belongs to no step"), 1, "a text without a step");
+    assert_eq(refused(KATACHI_CYML,
+        "[[entries]]\ndo = \"map_file\"\nmaterial = \"m\"\nmap = \"color\"\nfile = \"../x.png\"\n",
+        KATACHI_ERR_STEP, 0), 1, "a picture from elsewhere");
+    assert_eq(refused(2, "", KATACHI_ERR_STEPS_FILE, 0), 1, "there is no third format");
+
+    test_group("on the disk");
+    assert_eq(katachi_steps_format("a.cyml") * 10 + katachi_steps_format("b/c.toml") + katachi_steps_format("a.txt"),
+      0, "by its name");
+    katachi_steps_drop(&s);
+    cyml(&s, LEGS);
+    var m: KatachiMesh;
+    katachi_init(&m);
+    assert_eq(katachi_steps_load(&s, "nowhere.cyml"), KATACHI_ERR_READ, "a file that isn't there");
+    assert_eq(katachi_steps_load(&s, "list.txt"), KATACHI_ERR_STEPS_FILE, "one with another name");
+    assert_eq(katachi_steps_save(&s, "list.txt"), KATACHI_ERR_STEPS_FILE, "...can't be written either");
+    katachi_box(&m, "a", 1.0, 1.0, 1.0);
+    assert_eq(katachi_steps_file(&m, 0, "nowhere.cyml"), KATACHI_ERR_READ,
+      "a program that takes in a list that isn't there");
+    assert_streq(katachi_error_image(&m), "nowhere.cyml: the file can't be read: nowhere.cyml", "...can say so");
+    katachi_drop(&m);
+    return katachi_steps_drop(&s);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    formulas();                                      # abaco's memory stays, and isn't from the freelist
+    var before = fl_live_count();
+    arguments();
+    runs();
+    mistakes();
+    files();
+    test_group("memory");
+    assert_eq(fl_live_count(), before, "all of it is given back");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

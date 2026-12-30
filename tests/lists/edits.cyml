@@ -1,0 +1,244 @@
+name = "edits"
+
+[[entries]]
+slider = "deep"
+value = 0.1
+least = 0.01
+most = 0.2
+
+[[entries]]
+do = "box"
+name = "block"
+width = 1
+height = 0.6
+depth = 0.8
+
+[[entries]]
+do = "choose_faces"
+part = "block"
+name = "front"
+
+[[entries]]
+do = "keep_looking"
+choice = "front"
+z = 1
+degrees = 5
+
+[[entries]]
+do = "choose_faces"
+part = "block"
+name = "back"
+
+[[entries]]
+do = "keep_farthest"
+choice = "back"
+z = -1
+
+[[entries]]
+do = "inset_chosen"
+choice = "front"
+how = "coat"
+width = "deep"
+rim = "front rim"
+
+[[entries]]
+do = "inset_chosen"
+choice = "back"
+how = "each"
+width = "deep"
+
+[[entries]]
+do = "bridge"
+from = "front"
+to = "back"
+made = "tunnel"
+
+[[entries]]
+do = "material"
+name = "red"
+rgb = 0xC03020
+rough = 0.6
+
+[[entries]]
+do = "paint_chosen"
+choice = "tunnel"
+material = "red"
+
+[[entries]]
+do = "choose_border"
+faces = "front rim"
+name = "ring"
+
+[[entries]]
+do = "keep_bent"
+choice = "ring"
+from = 45
+to = 180
+
+[[entries]]
+do = "sharpen_chosen"
+choice = "ring"
+
+[[entries]]
+do = "choose_bent"
+part = "block"
+degrees = 40
+name = "all bent"
+
+[[entries]]
+do = "bevel_chosen"
+choice = "all bent"
+width = 0.02
+steps = 2
+made = "round"
+
+[[entries]]
+do = "paint_chosen"
+choice = "round"
+material = "red"
+
+[[entries]]
+do = "cylinder"
+name = "wheel"
+radius = 0.4
+height = 0.2
+segments = 16
+
+[[entries]]
+do = "move"
+part = "wheel"
+x = 2
+
+[[entries]]
+do = "choose_these"
+part = "wheel"
+these = [3, 5, 7]
+of = 18
+name = "clicked"
+---
+These were clicked on, so their numbers are kept, and how many faces the wheel had.
+
+[[entries]]
+do = "extrude_chosen"
+choice = "clicked"
+how = "each"
+distance = "deep"
+walls = "teeth"
+
+[[entries]]
+do = "choose_edges"
+part = "wheel"
+name = "upright"
+
+[[entries]]
+do = "keep_running"
+choice = "upright"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "choose_these"
+part = "wheel"
+edges = true
+these = [3, 1, 5, 0]
+of = 30
+name = "two edges"
+
+[[entries]]
+do = "choice_without"
+choice = "upright"
+other = "two edges"
+
+[[entries]]
+do = "choice_with"
+choice = "upright"
+other = "two edges"
+
+[[entries]]
+do = "sharpen_chosen"
+choice = "upright"
+
+[[entries]]
+do = "soften_chosen"
+choice = "two edges"
+
+[[entries]]
+do = "cut"
+part = "wheel"
+how = "close"
+y = 1
+far = 0.05
+made = "lid"
+
+[[entries]]
+do = "paint_chosen"
+choice = "lid"
+material = "red"
+
+[[entries]]
+do = "box"
+name = "stone"
+width = 0.5
+height = 0.5
+depth = 0.5
+
+[[entries]]
+do = "move"
+part = "stone"
+x = -2
+
+[[entries]]
+do = "cut"
+part = "stone"
+how = "open"
+x = 1
+y = 1
+z = 0.5
+far = "-4/3"
+
+[[entries]]
+do = "choose_edges"
+part = "stone"
+name = "hole"
+
+[[entries]]
+do = "keep_open"
+choice = "hole"
+
+[[entries]]
+do = "keep_within"
+choice = "hole"
+low = [-9, -9, -9]
+high = [9, "deep * 90", 9]
+
+[[entries]]
+do = "sharpen_chosen"
+choice = "hole"
+
+[[entries]]
+do = "subdivide"
+part = "stone"
+levels = 2
+
+[[entries]]
+do = "sphere"
+name = "ball"
+radius = 0.5
+segments = 24
+rings = 16
+
+[[entries]]
+do = "move"
+part = "ball"
+y = 2
+
+[[entries]]
+do = "sharpen"
+part = "ball"
+degrees = 80
+
+[[entries]]
+do = "reduce"
+part = "ball"
+triangles = 200
+far = 0.05

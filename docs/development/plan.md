@@ -96,7 +96,7 @@ Open, and decided before the frontend begins:
 
 | Question | Why it matters |
 |---|---|
-| What is a model that was made in the window: a program, a list of edits, or both? | [ADR 0001](../adr/0001-models-are-programs.md) says a program. Edits by mouse have to become one, or stand beside it |
+| ~~What is a model that was made in the window: a program, a list of edits, or both?~~ Both ([ADR 0028](../adr/0028-a-model-can-be-a-list-of-steps.md)) | [ADR 0001](../adr/0001-models-are-programs.md) says a program. Edits by mouse have to become one, or stand beside it |
 | How far does rendering go: single pictures, or animation and films too? | Animation is in none of the milestones (§9) |
 | How does soorat's picture reach a window? | §7, M7 |
 | Its name, and when it starts | The kiran port keeps priority |

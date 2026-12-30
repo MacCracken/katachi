@@ -1,0 +1,11 @@
+# lib_steps.cyr — models as lists of steps: what dist/katachi-steps.cyr has beyond the modules of src/lib.cyr and
+# src/lib_solid.cyr. Those have to be included before it, and so do the standard library's bayan and hashmap, and abaco.
+# The order is that of [lib.steps] in cyrius.cyml.
+
+include "src/calls.cyr"
+include "src/formula.cyr"
+include "src/step.cyr"
+include "src/play.cyr"
+include "src/stepfile.cyr"
+include "src/change.cyr"
+include "src/transcript.cyr"

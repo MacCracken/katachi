@@ -48,3 +48,5 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0025](0025-a-solid-becomes-a-closed-mesh.md) | A solid becomes a closed mesh, whatever it is | — |
 | [0026](0026-edges-are-where-two-sheets-meet.md) | An edge is where two sheets meet, and is computed | — |
 | [0027](0027-an-edge-is-picked-as-it-is-seen.md) | An edge is picked as it is seen: near the line, and not hidden | — |
+| [0028](0028-a-model-can-be-a-list-of-steps.md) | A model can also be a list of steps, which a program can take in and can be written from | — |
+| [0029](0029-a-change-holds-what-comes-in-its-place.md) | A change holds what comes in the place of something, and taking it back is the same once more | — |
