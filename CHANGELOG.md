@@ -15,6 +15,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   levels of detail share one picture ([ADR 0021](docs/adr/0021-a-reduction-takes-vertices-away.md)).
 - **bake** — light is worked out once and kept at the corners: `katachi_light_sky` by how much of the sky each one sees, and `katachi_light_sun` with shadows. The file has it as `COLOR_0`
   ([ADR 0022](docs/adr/0022-light-is-kept-at-the-corners.md)). `katachi_face_light` reads it, and the radio has it with `--set lit=1`.
+- **check** — two more mistakes have a name: `self_overlap`, for a face that passes through another one of its part, lies on it or is inside of the body, and `thin_part`, for a wall thinner than
+  `katachi_thinnest` allows. `katachi_apart` says that nothing may be in a part or pass through it ([ADR 0023](docs/adr/0023-no-place-is-inside-twice.md)).
 - **read** — `katachi_triangles` tells how many triangles a part or the model has.
 - `examples/nets.cyr`: six shapes with their skins in front of them, or packed on one board.
 - `examples/urn.cyr`: a painted urn in three levels of detail, and `examples/urn_paint.cyr`, which paints its picture texel by texel from where each lies on the urn.
@@ -22,12 +24,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - There is a new error, `KATACHI_ERR_ROOM`, for a texture with too few texels for its pieces.
 - The fuzzer lays its models flat, packs, reduces and lights them, and measures every promise.
-- A corner of the mesh has a new field, `lit`. Programs that read a mesh with the public functions don't see it.
+- A corner of the mesh has a new field, `lit`, and a part has two, `apart` and `thinnest`. Programs that read a mesh with the public functions don't see them.
+- `check` looks into every part for faces that pass through others, so a model may have problems now that it didn't have. A body that stands in another one belongs into a part of its own.
+
+### Fixed
+- **bevel** — the corner where three round edges meet passed through itself when an edge was sharp: under about 30 degrees with three steps, and under 50 with five. Such a corner is another shape now. Corners of boxes
+  and all others that are nearly a piece of a ball stay what they were, to the last byte.
 
 ### Performance
 - On a Ryzen 7 5800H with a load of 5, with lengths a fifth off at most: a box with round edges is laid flat in 21 ms, a ball of 1,024 faces in 37 ms, and one of 16,384 in 1.15 s.
 - 128 loose pieces are packed in 0.25 s, and 1,024 in 1.1 s.
 - A ball of 1,984 triangles is reduced to a tenth in 53 ms, and one of 32,512 in 0.9 s.
+- On a quiet machine: light from the sky on the corners of a ball of 1,024 faces, with 64 rays each, in 78 ms. A check of it takes 37 ms instead of 19, and one of 16,384 faces 0.7 s instead of 0.34.
 
 ## [0.2.0] - 2026-12-29
 

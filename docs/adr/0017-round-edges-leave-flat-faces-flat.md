@@ -20,6 +20,9 @@ else is refused with `KATACHI_ERR_FOLD`: open edges, four chosen edges in a poin
 
 **A corner of three is a piece of a ball** when the three edges bend by the same angle, as in a box, and near one otherwise. It always meets its three strips exactly.
 
+*Changed on 2026-12-30:* a ball that is near only counts while the corners miss it by less than half the width, and in full up to a quarter. Beyond that the corner is the flat triangle between its three
+ends, bulged as its sides are. With the ball, corners passed through themselves where an edge was sharper than 30 degrees, in three steps, or than 50, in five; [ADR 0023](0023-no-place-is-inside-twice.md) found it.
+
 **Corners can be quiet.** Such a corner takes the light of the faces around it and adds nothing to it. The outermost corners of a round edge are quiet, so the flat face beside it stays flat, and the
 round edge begins with exactly its light. A flat chamfer has none; its edges are sharp where they bend by more than 30 degrees, as everywhere.
 
@@ -32,6 +35,7 @@ names an edge go on over it.
 - **Positive** — Models without round edges have the bytes they had.
 - **Negative** — A corner in the mesh has a fifth field, 8 bytes more. Whoever copies corners has to copy it, too.
 - **Negative** — An edge that ends among four faces is common on balls and other round things. They are refused, and their edges are rarely ones to take off.
+- **Negative** — A blade of 3 degrees that meets nearly flat edges can still pass through itself at its corners, with many steps. That was 1 of 9,500 random shapes, and `check` tells it.
 - **Negative** — All edges of a call have one width. Where a wide and a narrow one meet there is no mitre.
 - **Neutral** — An edge that another one crosses later has to be taken off together with it. Two calls that meet in a corner find more than three faces there.
 

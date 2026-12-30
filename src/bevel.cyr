@@ -3,8 +3,8 @@
 #     katachi_bevel_chosen(m, &edges, 0.01, 4, &round);
 #
 # The faces on both sides of a chosen edge draw back by a width, as in an inset (src/edit.cyr): around each vertex the
-# corners between two chosen edges stay together, a fan, and go to one point. That leaves a gap along each edge, which a
-# strip closes, and at a vertex where three of them meet a hole of three sides, which a patch closes. Where only one
+# corners between two chosen edges stay together, a fan, and go to one point. That leaves a gap along each edge, which
+# a strip closes, and at a vertex where three of them meet a hole of three sides, which a patch closes. Where only one
 # chosen edge ends, the third face there takes the end of the strip into its outline.
 #
 # The strip is a part of a cylinder that touches both faces where they end. With w for the width, O the point where the
@@ -408,14 +408,16 @@ fn _katachi_bevel_strip(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, i): 
 
 # A patch is worked out from 34 f64: its three corners from 0 on, how the faces there look from 9, what the side from
 # each corner to the next goes around from 18, by how much that side bends from 27, the middle of its ball from 30, and
-# at 33 whether there is one. Corner i of 3, and so on:
+# at 33 how much that counts, from 0 to 1. Corner i of 3, and so on:
 fn _katachi_patch_corner(s: *f64, i): *f64 { return s + 3 * (i % 3); }
 fn _katachi_patch_looks(s: *f64, i): *f64 { return s + 9 + 3 * (i % 3); }
 fn _katachi_patch_around(s: *f64, i): *f64 { return s + 18 + 3 * (i % 3); }
 
 # Finds the ball that touches the three faces: its middle lies as deep under each as the strips beside it are round.
-# With edges that bend by the same angle it is the very ball; else it is near it. When inner and outer edges meet there
-# is none. `inner`: how many of the three edges are inner ones.
+# With edges that bend by the same angle it is the very ball; else the corners miss it, and a patch that follows a ball
+# which is far off folds through itself. So it counts in full while they miss it by up to a quarter of the width, then
+# less, and not at all from a half on. When inner and outer edges meet there is none. `inner`: how many of the three
+# edges are inner ones.
 fn _katachi_patch_ball(s: *f64, v: *f64, width: f64, inner): i64 {
     var x: f64[3];
     var depth: f64[3];
@@ -439,18 +441,29 @@ fn _katachi_patch_ball(s: *f64, v: *f64, width: f64, inner): i64 {
         hvec3d_cross(&x, _katachi_patch_looks(s, i + 1), _katachi_patch_looks(s, i + 2));
         for (var k = 0; k < 3; k = k + 1) { s[30 + k] = s[30 + k] + depth[i] * x[k] / det; }
     }
-    s[33] = 1.0;
+    var miss: f64 = 0.0;                             # how far the worst corner is from where the ball touches it
+    for (var i = 0; i < 3; i = i + 1) {
+        var n: *f64 = _katachi_patch_looks(s, i);
+        var p: *f64 = _katachi_patch_corner(s, i);
+        for (var k = 0; k < 3; k = k + 1) { x[k] = s[30 + k] - depth[i] * n[k] - p[k]; }
+        var far: f64 = hvec3d_length(&x) / width;
+        if (far > miss) { miss = far; }
+    }
+    s[33] = 2.0 - 4.0 * miss;
+    if (s[33] > 1.0) { s[33] = 1.0; }
+    if (!(s[33] > 0.0)) { s[33] = 0.0; }
     return 0;
 }
 
 # The point where the corners count as the 3 f64 at `parts`, which make 1 together, at `out`: on the ball, going evenly
-# along its sides, or on the flat triangle when there is no ball.
+# along its sides, or on the flat triangle when there is no ball, and between the two when it counts in part.
 fn _katachi_patch_base(s: *f64, parts: *f64, out: *f64): i64 {
     var counts: f64[3];
     var sum: f64[3];
+    var rest: f64 = 0.0;                             # how much the middle of the ball counts
     memcpy(&counts, parts, 24);
     hvec3d_set(out, 0.0, 0.0, 0.0);
-    if (s[33] == 1.0) {
+    if (s[33] > 0.0) {
         hvec3d_set(&sum, 0.0, 0.0, 0.0);
         for (var i = 0; i < 3; i = i + 1) {
             var next: f64 = parts[(i + 1) % 3];
@@ -463,10 +476,14 @@ fn _katachi_patch_base(s: *f64, parts: *f64, out: *f64): i64 {
             for (var k = 0; k < 3; k = k + 1) { sum[k] = sum[k] + counts[i] * n[k]; }
         }
         var long: f64 = hvec3d_length(&sum);
-        var rest: f64 = 1.0;
+        rest = 1.0;
         for (var i = 0; i < 3; i = i + 1) {
             counts[i] = counts[i] / long;
             rest = rest - counts[i];
+        }
+        if (s[33] < 1.0) {
+            for (var i = 0; i < 3; i = i + 1) { counts[i] = parts[i] + s[33] * (counts[i] - parts[i]); }
+            rest = s[33] * rest;
         }
         for (var k = 0; k < 3; k = k + 1) { out[k] = rest * s[30 + k]; }
     }

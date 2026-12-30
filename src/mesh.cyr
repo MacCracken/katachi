@@ -12,8 +12,11 @@ struct KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; lit: f64; }     # v
 # quiet: 1 for a corner that takes the light of the faces around it and adds nothing (src/bevel.cyr). lit: 1 more than
 # how bright it is (src/bake.cyr), or 0 when that was never worked out.
 struct KatachiFace { first; count; material; part; }            # first: its first corner
-# textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0.
-struct KatachiPart { name; first_vertex; vertices; first_face; faces; textured; instead; }
+# textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0. apart and
+# thinnest: see src/walls.cyr.
+struct KatachiPart {
+    name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64;
+}
 
 # Where a table is seen from, and its units (src/table.cyr). from: a KatachiSide, or 0 when no viewer is set. The viewer
 # stands `distance` from the origin on that side, up to `side` to the left or right and from `low` to `high` above it.

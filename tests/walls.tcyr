@@ -1,0 +1,502 @@
+# walls.tcyr — surfaces that pass through themselves, and walls that are too thin: for each a model that has it, and
+# one that just hasn't.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# How many problems of `kind` there are, and of any other. The first one is left at `first`.
+fn told(m: *KatachiMesh, kind, first: *KatachiProblem): (i64, i64) {
+    var r: KatachiReport;
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return (-1, -1); }
+    var n = katachi_problems(&r, kind);
+    var all = katachi_problems(&r, KATACHI_ALL);
+    if (all > 0) { memcpy(first, katachi_problem(&r, 0), sizeof(KatachiProblem)); }
+    katachi_report_drop(&r);
+    return (n, all - n);
+}
+
+# Checks that there are `n` problems of `kind` and no others.
+fn expect(m: *KatachiMesh, kind, n, what: cstring) {
+    var p: KatachiProblem;
+    var here, others = told(m, kind, &p);
+    assert_eq(here * 1000 + others, n * 1000, what);
+    return 0;
+}
+
+# Checks that there are some of `kind` and no others.
+fn some(m: *KatachiMesh, kind, what: cstring) {
+    var p: KatachiProblem;
+    var here, others = told(m, kind, &p);
+    assert(here > 0 && others == 0, what);
+    return 0;
+}
+
+# Puts the boxes from (x, y, z) on, `wide` by `high` by `deep`, into the last part of `m`: eight vertices, six faces.
+fn block(m: *KatachiMesh, x: f64, y: f64, z: f64, wide: f64, high: f64, deep: f64) {
+    return crate(m, x, y, z, wide, high, deep, 0);
+}
+
+# The same, or for `open` = 1 without its front.
+fn crate(m: *KatachiMesh, x: f64, y: f64, z: f64, wide: f64, high: f64, deep: f64, open) {
+    var from = katachi_part_vertices(m, katachi_parts(m));
+    var ids: i64[4];
+    for (var i = 0; i < 8; i = i + 1) {
+        katachi_vertex(m, x + wide * f64_from(i & 1), y + high * f64_from((i >> 1) & 1), z + deep * f64_from(i >> 2));
+    }
+    for (var f = open; f < 6; f = f + 1) {
+        var a = 4; var b = 5; var c = 7; var d = 6;  # the front, at the larger z
+        if (f == 1) { a = 1; b = 0; c = 2; d = 3; }
+        if (f == 2) { a = 5; b = 1; c = 3; d = 7; }
+        if (f == 3) { a = 0; b = 4; c = 6; d = 2; }
+        if (f == 4) { a = 6; b = 7; c = 3; d = 2; }
+        if (f == 5) { a = 0; b = 1; c = 5; d = 4; }
+        ids[0] = from + a;
+        ids[1] = from + b;
+        ids[2] = from + c;
+        ids[3] = from + d;
+        katachi_face(m, &ids, 4);
+    }
+    return 0;
+}
+
+# One part of two blocks, the second at (x, y, z).
+fn pair(m: *KatachiMesh, x: f64, y: f64, z: f64) {
+    katachi_drop(m);
+    katachi_part(m, "blocks");
+    block(m, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    return block(m, x, y, z, 1.0, 1.0, 1.0);
+}
+
+# Turns face `k` of the first part around, one of four corners.
+fn back_to_front(m: *KatachiMesh, k) {
+    var f: *KatachiFace = _katachi_face_at(m, k - 1);
+    var a: *KatachiCorner = _katachi_corner_at(m, f.first + 1);
+    var b: *KatachiCorner = _katachi_corner_at(m, f.first + 3);
+    var v = a.vertex;
+    a.vertex = b.vertex;
+    b.vertex = v;
+    return 0;
+}
+
+# How far `x` is from 0 or 1, whichever is nearer.
+fn gap(x: f64): f64 { return min(f64_abs(x), f64_abs(x - 1.0)); }
+
+# Paints all sheets for both sides, so that nothing else is wrong with them, and checks how many faces pass through
+# others: first as they are, where they may, and then when nothing may pass through the last part.
+fn paper(m: *KatachiMesh, n, what: cstring) {
+    var id = katachi_material(m, "paper", 0xFFFFFF, 0.0, 1.0);
+    katachi_two_sided(m, id);
+    katachi_paint(m, KATACHI_ALL, id);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "sheets of two parts may cross");
+    katachi_apart(m, katachi_parts(m));
+    return expect(m, KATACHI_SELF_OVERLAP, n, what);
+}
+
+# A part of one face with three corners.
+fn sail(m: *KatachiMesh, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64) {
+    katachi_part(m, "sail");
+    katachi_vertex(m, a, b, c);
+    katachi_vertex(m, d, e, f);
+    katachi_vertex(m, g, h, i);
+    return _katachi_small(m, 0, 1, 2, -1);
+}
+
+# A square sheet at z = 0 from (0, 0) to (1, 1), cut from (0, 0) to (1, 1).
+fn square(m: *KatachiMesh) {
+    katachi_drop(m);
+    katachi_part(m, "square");
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 1.0, 0.0);
+    katachi_vertex(m, 0.0, 1.0, 0.0);
+    _katachi_small(m, 0, 1, 2, -1);
+    return _katachi_small(m, 0, 2, 3, -1);
+}
+
+# Open sheets, where nothing is inside or outside, and edges that go exactly through edges and corners.
+fn sheets(m: *KatachiMesh) {
+    square(m);
+    sail(m, 0.25, 0.25, -1.0, 0.75, 0.75, 1.0, 0.25, 0.25, 1.0);
+    paper(m, 3, "one stands on the line where the square is cut");
+    square(m);
+    sail(m, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0);
+    paper(m, 0, "one that only stands on it");
+    square(m);
+    sail(m, 0.25, 0.25, 0.0, 0.75, 0.25, 0.0, 0.5, 0.25, 1.0);
+    paper(m, 0, "...wherever it does");
+    square(m);
+    sail(m, 1.0, 0.5, -1.0, 1.0, 0.5, 1.0, 2.0, 0.5, 0.0);
+    paper(m, 0, "...or only touches its border");
+    for (var i = 0; i < 4; i = i + 1) {
+        katachi_drop(m);                             # a tent of four faces, whose tip is their first corner
+        katachi_part(m, "tent");
+        katachi_vertex(m, 0.0, 0.0, 1.0);
+        katachi_vertex(m, 1.0, -1.0, 0.0);
+        katachi_vertex(m, 1.0, 1.0, 0.0);
+        katachi_vertex(m, -1.0, 1.0, 0.0);
+        katachi_vertex(m, -1.0, -1.0, 0.0);
+        for (var k = 0; k < 4; k = k + 1) { _katachi_small(m, 0, 1 + k, 1 + (k + 1) % 4, -1); }
+        var y: f64 = 1.0;                            # along two of its edges, or through two of its faces
+        if (i % 2 == 1) { y = 0.25; }
+        var low: f64 = 1.0;                          # the edge lies on the tip, or 1 mm below it
+        if (i >= 2) { low = 0.999; }
+        sail(m, -1.0, -y, low, 1.0, y, low, 0.0, 0.0, 2.0);
+        if (i < 2) { paper(m, 0, "one that touches the tip of a tent with its edge"); }
+        else { paper(m, 5 - 2 * (i % 2), "...and one that cuts it"); }
+    }
+    test_group("a block in an open crate");
+    katachi_drop(m);
+    katachi_part(m, "crate");
+    crate(m, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1);
+    katachi_box(m, "stone", 0.5, 0.5, 0.5);
+    katachi_move(m, 2, 0.5, 0.5, 0.5);
+    paper(m, 0, "is not inside of anything");
+
+    test_group("blades of grass");
+    for (var i = 0; i < 2; i = i + 1) {              # the clod comes last, or first
+        katachi_drop(m);
+        var id = katachi_material(m, "grass", 0x208020, 0.0, 1.0);
+        katachi_two_sided(m, id);
+        katachi_part(m, "grass");
+        if (i == 1) { block(m, -0.5, -0.5, -0.5, 1.0, 1.0, 1.0); }
+        for (var k = 0; k < 2; k = k + 1) {
+            var from = katachi_part_vertices(m, 1);
+            var x: f64 = f64_from(k);
+            katachi_vertex(m, -x, 0.0, x - 1.0);
+            katachi_vertex(m, x, 0.0, 1.0 - x);
+            katachi_vertex(m, x, 1.0, 1.0 - x);
+            katachi_vertex(m, -x, 1.0, x - 1.0);
+            _katachi_small(m, from, from + 1, from + 2, from + 3);
+            both_sides(m, katachi_faces(m), id);
+        }
+        if (i == 0) { block(m, -0.5, -0.5, -0.5, 1.0, 1.0, 1.0); }
+        expect(m, KATACHI_SELF_OVERLAP, 0, "they cross each other, and the clod that they stand in");
+    }
+    test_group("bodies that are seen from both sides");
+    for (var i = 0; i < 3; i = i + 1) {
+        katachi_drop(m);
+        var id = katachi_material(m, "glass", 0x80FFFF, 0.0, 0.0);
+        katachi_two_sided(m, id);
+        katachi_part(m, "marble");
+        block(m, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+        block(m, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5);
+        if (i == 0) { for (var k = 1; k <= 6; k = k + 1) { both_sides(m, k, id); } }
+        if (i == 1) { for (var k = 7; k <= 12; k = k + 1) { both_sides(m, k, id); } }
+        var n = 0;
+        if (i == 2) { n = 6; }
+        expect(m, KATACHI_SELF_OVERLAP, n, "one may be in the other, when either is of glass");
+    }
+    return 0;
+}
+
+# Gives face `k`, counted from 1, the material `id`.
+fn both_sides(m: *KatachiMesh, k, id) {
+    var f: *KatachiFace = _katachi_face_at(m, k - 1);
+    f.material = id;
+    return 0;
+}
+
+# The smaller one.
+fn min(a: f64, b: f64): f64 {
+    if (b < a) { return b; }
+    return a;
+}
+
+# Surfaces that pass through themselves.
+fn crossings(m: *KatachiMesh) {
+    test_group("self_overlap: two blocks of one part");
+    pair(m, 0.7, 0.6, 0.8);
+    expect(m, KATACHI_SELF_OVERLAP, 6, "one stands in a corner of the other: the three faces of each that meet there");
+    pair(m, 1.0001, 0.6, 0.8);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "a tenth of a millimetre beside it");
+    pair(m, 1.0, 0.0, 0.0);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "touching it with a whole side");
+    pair(m, 1.0, 0.3, 0.3);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "...or with a part of a side");
+    pair(m, 0.9999, 0.3, 0.3);
+    some(m, KATACHI_SELF_OVERLAP, "a tenth of a millimetre inside of it");
+    pair(m, 0.0, 0.0, 0.0);
+    expect(m, KATACHI_SELF_OVERLAP, 12, "in the same place: every side is there twice");
+    pair(m, 0.4, 0.0, 0.0);
+    some(m, KATACHI_SELF_OVERLAP, "moved along one of its edges");
+    katachi_drop(m);
+    katachi_part(m, "cross");
+    block(m, -1.5, -0.5, -0.5, 3.0, 1.0, 1.0);
+    block(m, -0.5, -1.5, -0.5, 1.0, 3.0, 1.0);
+    some(m, KATACHI_SELF_OVERLAP, "two that make a cross, with their fronts in one plane");
+    katachi_drop(m);
+    katachi_part(m, "box in a box");
+    block(m, 0.0, 0.0, 0.0, 3.0, 3.0, 3.0);
+    block(m, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+    expect(m, KATACHI_SELF_OVERLAP, 6, "one that lies inside of another touches nothing, but has no business there");
+    for (var i = 7; i <= 12; i = i + 1) { back_to_front(m, i); }
+    expect(m, KATACHI_SELF_OVERLAP, 0, "...unless it is inside out, and so a hollow");
+
+    test_group("two blocks shifted by halves of their width");
+    var wrong = 0;
+    for (var i = 0; i < 54; i = i + 1) {             # nothing goes through the middle of a face here
+        var x: f64 = f64_from(i % 3) / 2.0;
+        var y: f64 = f64_from(i / 3 % 3) / 2.0;
+        var z: f64 = f64_from(i / 9 % 3) / 2.0;
+        var q: KatachiProblem;
+        pair(m, x, y, z);
+        if (i >= 27) {                               # turned, so that no number is exact any more
+            katachi_turn(m, 1, KATACHI_X, 17.0);
+            katachi_turn(m, 1, KATACHI_Y, 29.0);
+        }
+        var here, others = told(m, KATACHI_SELF_OVERLAP, &q);
+        if ((here > 0) != (x < 1.0 && y < 1.0 && z < 1.0) || others != 0) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "they are in each other when every shift is less than a whole width");
+    wrong = 0;
+    for (var i = 0; i < 27; i = i + 1) {             # by a quarter, by three, and by all
+        var x: f64 = f64_from(1 + 2 * (i % 3) - i % 3 / 2) / 4.0;
+        var y: f64 = f64_from(1 + 2 * (i / 3 % 3) - i / 3 % 3 / 2) / 4.0;
+        var z: f64 = f64_from(1 + 2 * (i / 9) - i / 9 / 2) / 4.0;
+        var q: KatachiProblem;
+        katachi_drop(m);
+        katachi_box(m, "one", 1.0, 1.0, 1.0);
+        katachi_subdivide(m, 1, 2);
+        katachi_copy(m, 1);
+        katachi_move(m, 2, x, y, -z);
+        katachi_apart(m, 2);
+        var here, others = told(m, KATACHI_SELF_OVERLAP, &q);
+        if ((here > 0) != (x < 1.0 && y < 1.0 && z < 1.0) || others != 0) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "...and so are two parts in 96 faces each, by quarters: every corner lies on one of the other");
+
+    test_group("where it is");
+    var p: KatachiProblem;
+    pair(m, 0.5, 0.5, 0.5);
+    told(m, KATACHI_SELF_OVERLAP, &p);
+    var inside = p.x >= 0.5 && p.x <= 1.0 && p.y >= 0.5 && p.y <= 1.0 && p.z >= 0.5 && p.z <= 1.0;
+    assert(p.kind == KATACHI_SELF_OVERLAP && p.part == 1 && p.face >= 0 && inside, "it is told with its place");
+
+    katachi_drop(m);
+    katachi_part(m, "slanting");
+    block(m, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    block(m, 0.4, 0.0, 0.0, 1.0, 1.0, 1.0);
+    for (var i = 0; i < 16; i = i + 1) {
+        var at: *KatachiVertex = _katachi_vertex_at(m, i);
+        at.z = at.z + 0.5 * at.x + 0.25 * at.y;
+    }
+    var r: KatachiReport;
+    var off = 0;
+    katachi_check(m, &r);
+    for (var i = 0; i < katachi_problems_kept(&r); i = i + 1) {
+        var a: *KatachiProblem = katachi_problem(&r, i);
+        var up: f64 = a.z - 0.5 * a.x - 0.25 * a.y;
+        if (min(min(gap(up), gap(a.y)), min(gap(a.x), gap(a.x - 0.4))) > 0.000000000001) { off = off + 1; }
+    }
+    assert(katachi_problems_kept(&r) == katachi_problems(&r, KATACHI_ALL) && katachi_problems_kept(&r) > 7, "all told");
+    assert_eq(off, 0, "...with places that lie on the faces, slanting ones as well");
+    katachi_report_drop(&r);
+
+    test_group("sheets");
+    sheets(m);
+
+    test_group("a face that is pulled through its own body");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    var c: KatachiChoice;
+    memset(&c, 0, sizeof(KatachiChoice));
+    look(m, &c, 0.0, 0.0, 1.0);
+    katachi_inset_chosen(m, &c, KATACHI_COAT, 0.2, 0);
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, -0.9, 0);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "a hollow nine tenths deep");
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, -0.2, 0);
+    some(m, KATACHI_SELF_OVERLAP, "...and one that comes out at the back");
+    katachi_choice_drop(&c);
+
+    test_group("a pipe that crosses itself");
+    for (var i = 0; i < 2; i = i + 1) {
+        var o: KatachiPath;
+        var way: KatachiPath;
+        katachi_drop(m);
+        katachi_path_init(&o);
+        katachi_path_init(&way);
+        katachi_circle(&o, 0.0, 0.0, 0.1, 8);
+        katachi_to3(&way, 0.0, 0.0, 0.0);
+        katachi_to3(&way, 2.0, 0.0, 0.0);
+        katachi_to3(&way, 2.0, 1.0, 0.0);
+        katachi_to3(&way, 1.0, 1.0, 0.0);
+        katachi_to3(&way, 1.0, -1.0, 0.5 * f64_from(i));
+        katachi_sweep(m, "pipe", &o, &way, 0);
+        katachi_path_drop(&o);
+        katachi_path_drop(&way);
+        if (i == 0) { some(m, KATACHI_SELF_OVERLAP, "in one plane"); }
+        else { expect(m, KATACHI_SELF_OVERLAP, 0, "...and when it goes past in front"); }
+    }
+
+    test_group("two parts");
+    katachi_drop(m);
+    katachi_box(m, "cup", 1.0, 1.0, 1.0);
+    katachi_box(m, "handle", 0.2, 0.5, 0.2);
+    katachi_box(m, "lid", 1.0, 0.1, 1.0);
+    katachi_move(m, 2, 0.55, 0.0, 0.0);
+    katachi_move(m, 3, 0.0, 0.56, 0.0);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "a handle may go into its cup");
+    assert_eq(katachi_apart(m, 3), KATACHI_ERR_NONE, "the lid is to be apart");
+    expect(m, KATACHI_SELF_OVERLAP, 0, "...and it is");
+    katachi_apart(m, 2);
+    some(m, KATACHI_SELF_OVERLAP, "the handle isn't");
+    katachi_move(m, 2, 0.06, 0.0, 0.0);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "...but a centimetre farther out it is");
+    katachi_drop(m);
+    katachi_box(m, "wheel", 0.5, 0.5, 0.5);
+    katachi_box(m, "cart", 1.0, 1.0, 1.0);
+    expect(m, KATACHI_SELF_OVERLAP, 0, "a part may be all inside of another");
+    katachi_apart(m, 1);
+    expect(m, KATACHI_SELF_OVERLAP, 6, "...unless it is to be apart");
+    katachi_copy(m, 1);
+    katachi_move(m, 3, 5.0, 0.0, 0.0);
+    katachi_box(m, "stone", 1.0, 1.0, 1.0);
+    katachi_move(m, 4, 5.0, 0.0, 0.0);
+    expect(m, KATACHI_SELF_OVERLAP, 12, "a copy of it is to be apart as well");
+
+    test_group("no shape passes through itself");
+    for (var i = 0; i < 6; i = i + 1) {
+        katachi_drop(m);
+        if (i == 0) { katachi_sphere(m, "ball", 1.0, 24, 12); }
+        if (i == 1) { katachi_torus(m, "ring", 1.0, 0.3, 24, 12); }
+        if (i == 2) { katachi_cone(m, "cone", 1.0, 0.0, 1.0, 24); }
+        if (i == 3) { katachi_cylinder(m, "log", 1.0, 1.0, 24); }
+        if (i == 4) { angle(m); }
+        if (i == 5) {
+            katachi_box(m, "box", 1.0, 1.0, 1.0);
+            katachi_choose_edges(m, 1, &c);
+            katachi_bevel_chosen(m, &c, 0.2, 4, 0);
+            katachi_choice_drop(&c);
+        }
+        expect(m, KATACHI_SELF_OVERLAP, 0, "a ball, a ring, a cone, a log, an L, and a box with round edges");
+    }
+    return 0;
+}
+
+# Walls.
+fn walls(m: *KatachiMesh) {
+    test_group("thin_part: a plate");
+    katachi_drop(m);
+    katachi_box(m, "plate", 1.0, 0.01, 1.0);
+    expect(m, KATACHI_THIN_PART, 0, "nobody said how thin is too thin");
+    katachi_thinnest(m, 1, 0.00999);
+    expect(m, KATACHI_THIN_PART, 0, "10 mm, where 9.99 are enough");
+    katachi_thinnest(m, 1, 0.01001);
+    expect(m, KATACHI_THIN_PART, 2, "...and where 10.01 are needed: it is told on both sides");
+
+    test_group("a hollow in a block");
+    katachi_drop(m);
+    katachi_box(m, "block", 1.0, 1.0, 1.0);
+    var c: KatachiChoice;
+    memset(&c, 0, sizeof(KatachiChoice));
+    look(m, &c, 0.0, 0.0, 1.0);
+    katachi_inset_chosen(m, &c, KATACHI_COAT, 0.2, 0);
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, -0.95, 0);
+    katachi_choice_drop(&c);
+    katachi_thinnest(m, 1, 0.04);
+    expect(m, KATACHI_THIN_PART, 0, "5 cm are left behind it, and 4 are asked for");
+    katachi_thinnest(m, 1, 0.06);
+    expect(m, KATACHI_THIN_PART, 2, "...or 6: its floor and the back are too near");
+    katachi_thinnest(m, 1, 0.21);
+    expect(m, KATACHI_THIN_PART, 10, "with 21 cm its four sides are as well, from within and without");
+
+    test_group("a wall that is thin in one place");
+    var o: KatachiPath;
+    katachi_drop(m);
+    katachi_path_init(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 0.7, 0.0);
+    katachi_to(&o, 0.7, 0.95);
+    katachi_to(&o, 1.0, 0.95);
+    katachi_to(&o, 1.0, 1.0);
+    katachi_to(&o, 0.0, 1.0);
+    katachi_extrude(m, "step", &o, 1.0);
+    katachi_path_drop(&o);
+    katachi_thinnest(m, 1, 0.06);
+    expect(m, KATACHI_THIN_PART, 2, "a ledge: told below it, and on the large face above, whose middle isn't there");
+
+    test_group("not a wall");
+    katachi_drop(m);
+    katachi_cone(m, "roof", 1.0, 0.0, 0.6, 24);
+    katachi_thinnest(m, 1, 0.1);
+    expect(m, KATACHI_THIN_PART, 0, "the rim of a cone, where two sides meet at 31 degrees, some way in from it");
+    katachi_drop(m);
+    katachi_part(m, "two plates");
+    block(m, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    block(m, 1.01, 0.0, 0.0, 1.0, 1.0, 1.0);
+    katachi_thinnest(m, 1, 0.5);
+    return expect(m, KATACHI_THIN_PART, 0, "a gap of a centimetre between two blocks is no wall");
+}
+
+# What the model may say.
+fn words(m: *KatachiMesh) {
+    var zero: f64 = 0.0;
+    test_group("what the model says");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 0.01);
+    katachi_thinnest(m, 1, 0.02);
+    katachi_apart(m, 1);
+    katachi_copy(m, 1);
+    var p: KatachiProblem;
+    var here, others = told(m, KATACHI_THIN_PART, &p);
+    assert_eq(here, 4, "a copy is as thin, and that is as wrong");
+    assert(others > 0, "...and it lies in the same place, which is wrong for what is to be apart");
+    assert_eq(katachi_apart(m, 3), KATACHI_ERR_PART, "there are two parts");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_thinnest(m, 3, 0.1), KATACHI_ERR_PART, "...for this as well");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_thinnest(m, 1, 0.0), KATACHI_ERR_SIZE, "a wall of nothing");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_thinnest(m, 1, zero / zero), KATACHI_ERR_SIZE, "...or of no number");
+    m.error = KATACHI_ERR_NONE;
+    assert(streq(katachi_problem_name(KATACHI_SELF_OVERLAP), "self_overlap") == 1, "its name");
+    return assert(streq(katachi_problem_name(KATACHI_THIN_PART), "thin_part") == 1, "...and that of the other");
+}
+
+# Every allocation refused in turn: the error, and nothing left behind.
+fn starve(m: *KatachiMesh) {
+    var steps = 0;
+    var clean = 1;
+    test_group("memory refused at every step");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 0.01);
+    katachi_sphere(m, "ball", 0.3, 8, 4);
+    katachi_thinnest(m, KATACHI_ALL, 0.02);
+    katachi_apart(m, KATACHI_ALL);
+    while (steps < 1000) {
+        var r: KatachiReport;
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var code = katachi_check(m, &r);
+        fl_fail_after(-1);
+        if (code == KATACHI_ERR_NONE) {
+            assert(katachi_problems(&r, KATACHI_ALL) > 2, "with memory it finds what is wrong");
+            katachi_report_drop(&r);
+            break;
+        }
+        if (code != KATACHI_ERR_MEMORY || fl_live_count() != held) { clean = 0; }
+        m.error = KATACHI_ERR_NONE;
+        steps = steps + 1;
+    }
+    assert(steps > 40 && steps < 1000, "refused at many steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    crossings(&m);
+    walls(&m);
+    words(&m);
+    starve(&m);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before + 1, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

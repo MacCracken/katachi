@@ -456,10 +456,16 @@ It prints each problem with a fixed name, the part, the face and the place, and 
 | `flat_face` | a face without area |
 | `no_uv`, `uv_overlap` | a face without a place in the texture, or on another one's |
 | `too_many_triangles` | more than the model allows |
+| `self_overlap` | a face passes through another one of its part, lies on it, or is inside of the body |
+| `thin_part` | a wall is thinner than the model allows |
 | `bad_number`, `refused` | what the model asked for can't be made or written, with the reason |
 
 Some of them need a word from the model: `katachi_budget(m, 500)` sets the most triangles it may have, and `katachi_textured(m, part, once)` says that a
-part has a texture; a part whose material has a picture is looked at anyway. `once` is 1 when no two faces may lie on the same place. Two parts that pass through each other are not found yet.
+part has a texture; a part whose material has a picture is looked at anyway. `once` is 1 when no two faces may lie on the same place.
+
+`katachi_thinnest(m, part, 0.002)` says that no wall may be thinner than 2 mm. And `katachi_apart(m, part)` says that nothing may stand in this part or pass through it: for a
+wheel that has to turn freely, but not for a handle that goes into its cup. Within one part that is always looked at, but for sheets that are seen from both sides, which may
+cross like blades of grass. So give a body that stands in another one a part of its own.
 
 ## Looking at it
 

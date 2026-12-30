@@ -32,7 +32,8 @@ fn run(name: cstring, what, segments, rings, rounds) {
 }
 
 # Times `rounds` runs of something with an outline: 0 a plate with 9 round holes, 1 a lathe of 65 rings, 2 a check of a
-# ball, 3 a table of four rings seen from many places.
+# ball, 3 a table of four rings seen from many places, 4 a check of a ball with 16,384 faces, 5 the light of the sky on
+# the smaller one, with 64 rays for each corner.
 fn shape(name: cstring, what, rounds) {
     var m: KatachiMesh;
     var o: KatachiPath;
@@ -52,7 +53,8 @@ fn shape(name: cstring, what, rounds) {
         katachi_to(&o, 0.0, 0.0);
         katachi_curve(&o, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 65);
     }
-    if (what == 2) { ball(&m, 32, 32); }
+    if (what == 2 || what == 5) { ball(&m, 32, 32); }
+    if (what == 4) { ball(&m, 128, 128); }
     if (what == 3) {
         for (var i = 0; i < 4; i = i + 1) {
             katachi_move(&m, katachi_torus(&m, "ring", 1.0, 0.3, 8, 6), 0.0, 0.7 * f64_from(i), 0.0);
@@ -64,11 +66,12 @@ fn shape(name: cstring, what, rounds) {
         bench_start(b);
         if (what == 0) { katachi_extrude(&m, "plate", &o, 0.1); }
         if (what == 1) { katachi_lathe(&m, "egg", &o, 64); }
-        if (what == 2) { katachi_check(&m, &r); }
+        if (what == 2 || what == 4) { katachi_check(&m, &r); }
+        if (what == 5) { katachi_light_sky(&m, 1, 1.0, 1.0, 64); }
         if (what == 3) { katachi_table(&m, "rings", &out, 0); }
         bench_stop(b);
         if (what < 2) { katachi_drop(&m); }
-        if (what == 2) { katachi_report_drop(&r); }
+        if (what == 2 || what == 4) { katachi_report_drop(&r); }
     }
     bench_report(b);
     katachi_path_drop(&o);
@@ -273,6 +276,8 @@ fn main(): i64 {
     shape("plate_9_holes", 0, 20);
     shape("lathe_64_by_65", 1, 20);
     shape("ball_1k_check", 2, 20);
+    shape("ball_16k_check", 4, 2);
+    shape("ball_1k_light", 5, 3);
     shape("table_246_triangles", 3, 5);
     read("ball_1k_links", 0, 32, 32, 100);
     read("ball_1k_edges", 1, 32, 32, 100);

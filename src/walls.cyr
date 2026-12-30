@@ -1,0 +1,397 @@
+# walls.cyr — two mistakes that no edge shows: a surface that passes through itself, and a wall that is too thin.
+#
+# No place may be inside of a part twice. Sheets that are seen from both sides have no inside: within a part they may
+# cross, as blades of grass do. Whether two parts may be in each other is for the model to say: a handle goes
+# into its cup, but the wheels of a cart had better stay out of each other (katachi_apart). Nor does the program know
+# how thin is too thin (katachi_thinnest).
+
+# Says that nothing may be in `part` or pass through it, or for KATACHI_ALL in any part: `check` looks for that then.
+fn katachi_apart(m: *KatachiMesh, part): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
+    for (var i = from[0]; i <= to[0]; i = i + 1) {
+        var p: *KatachiPart = _katachi_part_at(m, i);
+        p.apart = 1;
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Says that no wall of `part`, or of any part for KATACHI_ALL, may be thinner than `least` metres.
+fn katachi_thinnest(m: *KatachiMesh, part, least: f64): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
+    if (_katachi_length(m, least) == 0) { return m.error; }
+    for (var i = from[0]; i <= to[0]; i = i + 1) {
+        var p: *KatachiPart = _katachi_part_at(m, i);
+        p.thinnest = least;
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# The direction in which the triangle at `p`, 9 f64, looks, of length 1, at `n`: 1, or 0 and zeros when it has no area.
+fn _katachi_triangle_looks(p: *f64, n: *f64): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    hvec3d_sub(&a, p + 3, p);
+    hvec3d_sub(&b, p + 6, p);
+    _katachi_plain_cross(n, &a, &b);
+    var long: f64 = f64_sqrt(_katachi_dot(n, n));
+    if (!(long > 0.0)) { return 0; }
+    hvec3d_div(n, n, long);
+    return 1;
+}
+
+# What is known while surfaces are compared. For each triangle of the tree, `looks` has the direction in which it
+# looks, 3 f64, or zeros when it has no area. For each of its corners, `vertex` has the vertex, and `chain` the next
+# corner at the same one, plus 1; `head`, for each vertex, the first of them, plus 1. told: for each face, 1 when it
+# was told already. near: what counts as nothing.
+struct KatachiCrossings {
+    tree: KatachiTree; m: *KatachiMesh; looks: *f64; vertex: *i64; chain: *i64; head: *i64; told: *i64; near: f64;
+}
+
+fn _katachi_crossings_tree(x: *KatachiCrossings): *KatachiTree {
+    var p = x;
+    return p + offsetof(KatachiCrossings, tree);
+}
+
+# On which side of the plane through `p` that looks to `n` the place `a` lies: 1 in front of it, -1 behind, 0 on it.
+fn _katachi_side_of(a: *f64, p: *f64, n: *f64, near: f64): i64 {
+    var d: f64[3];
+    hvec3d_sub(&d, a, p);
+    var far: f64 = _katachi_dot(&d, n);
+    if (far > near) { return 1; }
+    if (far < -near) { return -1; }
+    return 0;
+}
+
+# Whether the place `at`, in the plane of triangle `j`, lies in it: -1 when it is outside, 0 inside, and else a bit for
+# each of its edges on which it lies.
+fn _katachi_within(x: *KatachiCrossings, j, n: *f64, at: *f64): i64 {
+    var t: *KatachiTree = _katachi_crossings_tree(x);
+    var p: *f64 = t.place + 9 * j;
+    var on = 0;
+    for (var i = 0; i < 3; i = i + 1) {
+        var from: *f64 = p + 3 * i;
+        var d: f64[3];
+        var o: f64[3];
+        var side: f64[3];
+        hvec3d_sub(&d, p + 3 * ((i + 1) % 3), from);
+        hvec3d_sub(&o, at, from);
+        _katachi_plain_cross(&side, &d, &o);
+        var far: f64 = _katachi_dot(&side, n) / f64_sqrt(_katachi_dot(&d, &d));
+        if (far < -x.near) { return -1; }
+        if (far <= x.near) { on = on | (1 << i); }
+    }
+    return on;
+}
+
+# 1 when the edge from `a` to `b` goes through triangle `j`, which looks to `n`, from one side to the other. Where goes
+# to `at`. Exactly on an edge or a corner of the triangle it does so when it passes all faces that meet there in the
+# same sense; when it leaves one and enters another it only grazes them, and at the border of a sheet it only touches.
+fn _katachi_pierces(x: *KatachiCrossings, a: *f64, b: *f64, j, n: *f64, at: *f64): i64 {
+    var t: *KatachiTree = _katachi_crossings_tree(x);
+    var p: *f64 = t.place + 9 * j;
+    var d: f64[3];
+    var over = _katachi_side_of(a, p, n, x.near);
+    var under = _katachi_side_of(b, p, n, x.near);
+    if (over == 0 || under == 0) { return 0; }       # an end lies in its plane: at most they touch
+    if (over == under) { return 0; }
+    hvec3d_sub(&d, a, p);
+    var from: f64 = _katachi_dot(&d, n);
+    hvec3d_sub(&d, b, p);
+    var way: f64 = from / (from - _katachi_dot(&d, n));
+    for (var k = 0; k < 3; k = k + 1) { at[k] = a[k] + way * (b[k] - a[k]); }
+    var on = _katachi_within(x, j, n, at);
+    if (on <= 0) { return on == 0; }
+    # The corner that all faces there have, and for an edge alone the other end of it.
+    var i = 0;
+    while (((on >> i) & 1) == 0) { i = i + 1; }
+    if (on == 5) { i = 2; }                          # the last edge and the first one meet at corner 0, where 2 ends
+    var v = x.vertex[3 * j + i];
+    var w = x.vertex[3 * j + (i + 1) % 3];
+    if (on == 3 || on == 5 || on == 6) {
+        v = w;
+        w = -1;
+    }
+    var many = 0;
+    var c = x.head[v] - 1;
+    while (c >= 0) {
+        var other = c / 3;
+        var has = w < 0;
+        for (var k = 3 * other; k < 3 * other + 3; k = k + 1) { if (x.vertex[k] == w) { has = 1; } }
+        if (has == 1) {
+            many = many + 1;
+            # One without an area says nothing, so that is no crossing. The other end is on the other side.
+            if (_katachi_side_of(a, t.place + 9 * other, x.looks + 3 * other, x.near) != over) { return 0; }
+        }
+        c = x.chain[c] - 1;
+    }
+    if (w < 0) { return many > 2; }                  # inside of a surface a corner has three faces or more
+    return many > 1;
+}
+
+# 1 when the triangles at `p` and `q` lie on each other in one plane and look the same way, so that both are seen in
+# the same place. Where goes to `at`.
+fn _katachi_same_plane(p: *f64, q: *f64, n: *f64, o: *f64, near: f64, at: *f64): i64 {
+    if (_katachi_dot(n, o) < 0.999999) { return 0; }
+    var d: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        hvec3d_sub(&d, q + 3 * i, p);
+        if (f64_abs(_katachi_dot(&d, n)) > near) { return 0; }
+    }
+    var right, up = _katachi_flat_axes(n);
+    var a: f64[6];
+    var b: f64[6];
+    var both: f64[16];
+    for (var i = 0; i < 3; i = i + 1) {
+        a[2 * i] = p[3 * i + right];
+        a[2 * i + 1] = p[3 * i + up];
+        b[2 * i] = q[3 * i + right];
+        b[2 * i + 1] = q[3 * i + up];
+    }
+    var many = _katachi_common(&a, &b, &both);
+    if (many == 0) { return 0; }
+    var x: f64 = 0.0;                                # the middle of what they have in common, and up to their plane
+    var y: f64 = 0.0;
+    for (var i = 0; i < many; i = i + 1) {
+        x = x + both[2 * i] / f64_from(many);
+        y = y + both[2 * i + 1] / f64_from(many);
+    }
+    var out = 3 - right - up;
+    at[right] = x;
+    at[up] = y;
+    at[out] = p[out] - (n[right] * (x - p[right]) + n[up] * (y - p[up])) / n[out];
+    return 1;
+}
+
+# 1 when triangles `i` and `j` of the tree pass through each other or lie on each other: where goes to `at`. Those that
+# hang together at a vertex are only asked about the edges that don't have it.
+fn _katachi_crossing(x: *KatachiCrossings, i, j, at: *f64): i64 {
+    var t: *KatachiTree = _katachi_crossings_tree(x);
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var one = i;                                 # the edges of the one through the other, and the other way around
+        var two = j;
+        if (turn == 1) {
+            one = j;
+            two = i;
+        }
+        for (var e = 0; e < 3; e = e + 1) {
+            var a = 3 * one + e;
+            var b = 3 * one + (e + 1) % 3;
+            var met = 0;
+            for (var k = 3 * two; k < 3 * two + 3; k = k + 1) {
+                if (x.vertex[k] == x.vertex[a] || x.vertex[k] == x.vertex[b]) { met = 1; }
+            }
+            if (met == 1) { continue; }
+            if (_katachi_pierces(x, t.place + 3 * a, t.place + 3 * b, two, x.looks + 3 * two, at) == 1) { return 1; }
+        }
+    }
+    return _katachi_same_plane(t.place + 9 * i, t.place + 9 * j, x.looks + 3 * i, x.looks + 3 * j, x.near, at);
+}
+
+# 1 when face `k` has to stay out of `part`, its own one or another: see above.
+fn _katachi_keep_out(m: *KatachiMesh, k, part): i64 {
+    var f: *KatachiFace = _katachi_face_at(m, k);
+    if (f.part == part) { return _katachi_open_ok(m, k) == 0; }
+    var p: *KatachiPart = _katachi_part_at(m, f.part);
+    var q: *KatachiPart = _katachi_part_at(m, part);
+    return p.apart == 1 || q.apart == 1;
+}
+
+# How many times `part` goes around the place `o`, which lies on triangle `own`, along the direction `d` outward from
+# it: more than 0 when it is inside of the part. -1 when it lies on some other face of the part, which is no answer.
+fn _katachi_deep(x: *KatachiCrossings, part, own, o: *f64, d: *f64): i64 {
+    var t: *KatachiTree = _katachi_crossings_tree(x);
+    var mine: *KatachiFace = _katachi_face_at(x.m, t.face[own]);
+    var over: f64[3];
+    var deep = 0;
+    for (var k = 0; k < 3; k = k + 1) { over[k] = 1.0 / d[k]; }              # none of them is 0, see below
+    var box = 0;
+    while (box < t.boxes) {
+        var b: *f64 = t.bounds + 6 * box;
+        var near: f64 = 0.0;
+        var end: f64 = _KATACHI_ENDLESS;
+        for (var k = 0; k < 3; k = k + 1) {
+            var y: f64 = (b[k] - o[k]) * over[k];
+            var z: f64 = (b[3 + k] - o[k]) * over[k];
+            if (y > z) {
+                var s: f64 = y;
+                y = z;
+                z = s;
+            }
+            if (y - x.near > near) { near = y - x.near; }
+            if (z + x.near < end) { end = z + x.near; }
+        }
+        if (near > end) {
+            box = t.skip[box];
+            continue;
+        }
+        if (t.to[box] - t.from[box] > _KATACHI_LEAF) {
+            box = box + 1;
+            continue;
+        }
+        for (var i = t.from[box]; i < t.to[box]; i = i + 1) {
+            var j = t.order[i];
+            var f: *KatachiFace = _katachi_face_at(x.m, t.face[j]);
+            if (j == own || f.part != part || _katachi_keep_out(x.m, t.face[j], mine.part) == 0) { continue; }
+            var n: *f64 = x.looks + 3 * j;
+            if (_katachi_side_of(o, t.place + 9 * j, n, 4.0 * x.near) == 0) {
+                if (_katachi_within(x, j, n, o) >= 0) { return -1; }
+            }
+            if (_katachi_meets(t.place + 9 * j, o, d) < 0.0) { continue; }
+            if (_katachi_dot(n, d) > 0.0) { deep = deep + 1; } else { deep = deep - 1; }
+        }
+        box = t.skip[box];
+    }
+    return deep;
+}
+
+# Tells about face `k`, once: 1, or 0 when memory is refused.
+fn _katachi_tell_crossing(x: *KatachiCrossings, r: *KatachiReport, k, at: *f64): i64 {
+    if (x.told[k] == 1) { return 1; }
+    x.told[k] = 1;
+    var f: *KatachiFace = _katachi_face_at(x.m, k);
+    var p: *KatachiPart = _katachi_part_at(x.m, f.part);
+    return _katachi_found(r, KATACHI_SELF_OVERLAP, f.part, k - p.first_face, at, 0);
+}
+
+# Looks for faces whose middle lies inside of a body: 1, or 0 when memory is refused. `sound` has a word for each part,
+# 1 when it is closed. Where two bodies share edges and corners exactly no face goes through another one, and where one
+# lies in the other none even touches. This finds both.
+fn _katachi_check_middles(x: *KatachiCrossings, r: *KatachiReport, sound: *i64): i64 {
+    var t: *KatachiTree = _katachi_crossings_tree(x);
+    var ok = 1;
+    for (var i = 0; i < t.triangles && ok == 1; i = i + 1) {
+        var f: *KatachiFace = _katachi_face_at(x.m, t.face[i]);
+        var p: *f64 = t.place + 9 * i;
+        var o: f64[3];
+        for (var j = 0; j < 3; j = j + 1) { o[j] = (p[j] + p[3 + j] + p[6 + j]) / 3.0; }
+        for (var part = 1; part <= katachi_parts(x.m) && x.told[t.face[i]] == 0; part = part + 1) {
+            if (sound[part] == 0 || _katachi_keep_out(x.m, t.face[i], part) == 0) { continue; }
+            # Two directions that no edge of a model runs along, so that none is met by chance.
+            var inside = 1;
+            for (var turn = 0; turn < 2 && inside == 1; turn = turn + 1) {
+                var d: f64[3];
+                hvec3d_set(&d, 0.5376671395461, 0.6931471805599, 0.4801453014913);
+                if (turn == 1) { hvec3d_set(&d, 0.7390851332152, -0.3183098861838, 0.5936522173821); }
+                if (_katachi_dot(&d, x.looks + 3 * i) < 0.0) { hvec3d_set(&d, -d[0], -d[1], -d[2]); }
+                if (_katachi_deep(x, part, i, &o, &d) < 1) { inside = 0; }
+            }
+            if (inside == 1) { ok = _katachi_tell_crossing(x, r, t.face[i], &o); }
+        }
+    }
+    return ok;
+}
+
+# Looks for faces that pass through others: in every part, and between parts where one of them is to be apart. Each is
+# told once. `sound` has a word for each part, 1 when it is closed. 1, or 0 when memory is refused.
+fn _katachi_check_crossings(m: *KatachiMesh, r: *KatachiReport, cut: *i64, sound: *i64): i64 {
+    var x: KatachiCrossings;
+    memset(&x, 0, sizeof(KatachiCrossings));
+    x.m = m;
+    var t: *KatachiTree = _katachi_crossings_tree(&x);
+    var ok = _katachi_tree(m, cut, KATACHI_ALL, t);
+    var pool: *KatachiPool = _katachi_tree_pool(t);
+    x.looks = _katachi_take_f64(pool, 3 * t.triangles);
+    x.vertex = _katachi_take(pool, 3 * t.triangles);
+    x.chain = _katachi_take(pool, 3 * t.triangles);
+    x.head = _katachi_take(pool, katachi_vertices(m));
+    x.told = _katachi_take(pool, katachi_faces(m));
+    if (pool.bad == 1) { ok = 0; }
+    for (var k = 0; k < 3 && ok == 1 && t.boxes > 0; k = k + 1) {
+        if (t.bounds[3 + k] - t.bounds[k] > x.near) { x.near = t.bounds[3 + k] - t.bounds[k]; }
+    }
+    x.near = x.near * 0.000000001;
+    for (var i = 0; i < 3 * t.triangles && ok == 1; i = i + 1) {
+        x.vertex[i] = _katachi_corner_vertex(m, cut[i]);
+        x.chain[i] = x.head[x.vertex[i]];
+        x.head[x.vertex[i]] = i + 1;
+        if (i % 3 == 0) { _katachi_triangle_looks(t.place + 3 * i, x.looks + i); }
+    }
+    for (var i = 0; i < t.triangles && ok == 1; i = i + 1) { ok = _katachi_cross_all(&x, r, i); }
+    if (ok == 1) { ok = _katachi_check_middles(&x, r, sound); }
+    _katachi_pool_drop(pool);
+    return ok;
+}
+
+# Compares triangle `i` with all later ones whose boxes meet its own: 1, or 0 when memory is refused.
+fn _katachi_cross_all(x: *KatachiCrossings, r: *KatachiReport, i): i64 {
+    var t: *KatachiTree = _katachi_crossings_tree(x);
+    var f: *KatachiFace = _katachi_face_at(x.m, t.face[i]);
+    var b: f64[6];
+    var p: *f64 = t.place + 9 * i;
+    for (var k = 0; k < 3; k = k + 1) {
+        b[k] = p[k];
+        b[3 + k] = p[k];
+        for (var j = 1; j < 3; j = j + 1) {
+            if (p[3 * j + k] < b[k]) { b[k] = p[3 * j + k]; }
+            if (p[3 * j + k] > b[3 + k]) { b[3 + k] = p[3 * j + k]; }
+        }
+    }
+    var box = 0;
+    while (box < t.boxes) {
+        var c: *f64 = t.bounds + 6 * box;
+        var off = 0;
+        for (var k = 0; k < 3; k = k + 1) { if (c[k] > b[3 + k] + x.near || c[3 + k] < b[k] - x.near) { off = 1; } }
+        if (off == 1) {
+            box = t.skip[box];
+            continue;
+        }
+        if (t.to[box] - t.from[box] > _KATACHI_LEAF) {
+            box = box + 1;
+            continue;
+        }
+        for (var k = t.from[box]; k < t.to[box]; k = k + 1) {
+            var j = t.order[k];
+            var g: *KatachiFace = _katachi_face_at(x.m, t.face[j]);
+            var at: f64[3];
+            if (j <= i || t.face[j] == t.face[i]) { continue; }
+            if (_katachi_keep_out(x.m, t.face[i], g.part) == 0) { continue; }
+            if (_katachi_keep_out(x.m, t.face[j], f.part) == 0) { continue; }
+            if (x.told[t.face[i]] == 1 && x.told[t.face[j]] == 1) { continue; }               # nothing new to say
+            if (_katachi_crossing(x, i, j, &at) == 0) { continue; }
+            if (_katachi_tell_crossing(x, r, t.face[i], &at) == 0) { return 0; }
+            if (_katachi_tell_crossing(x, r, t.face[j], &at) == 0) { return 0; }
+        }
+        box = t.skip[box];
+    }
+    return 1;
+}
+
+# Looks for walls of `part` that are thinner than it may be: from four places on each triangle straight in, until the
+# surface is met from inside. Where it leans by more than 20 degrees it isn't the other side of a wall, but a corner.
+# Each face is told once. 1, or 0 when memory is refused.
+fn _katachi_check_walls(m: *KatachiMesh, r: *KatachiReport, cut: *i64, part): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var t: KatachiTree;
+    var ok = _katachi_tree(m, cut, part, &t);
+    var last = -1;
+    for (var i = 0; i < t.triangles && ok == 1; i = i + 1) {
+        var n: f64[3];
+        var d: f64[3];
+        var c: *f64 = t.place + 9 * i;
+        if (_katachi_triangle_looks(c, &n) == 0) { continue; }
+        for (var k = 0; k < 3; k = k + 1) { d[k] = -n[k]; }
+        for (var j = 0; j < 4 && t.face[i] != last && ok == 1; j = j + 1) {
+            var o: f64[3];
+            var x: f64[3];
+            var far: f64[1];
+            for (var k = 0; k < 3; k = k + 1) {      # the middle, and halfway from there to each corner
+                x[k] = (c[k] + c[3 + k] + c[6 + k]) / 3.0;
+                if (j > 0) { x[k] = (x[k] + c[3 * (j - 1) + k]) / 2.0; }
+                o[k] = x[k] + d[k] * p.thinnest * 0.000001;
+            }
+            var hit = _katachi_first_hit(&t, &o, &d, p.thinnest * 0.999998, &far);
+            if (hit < 0) { continue; }
+            var other: f64[3];
+            if (_katachi_triangle_looks(t.place + 9 * hit, &other) == 0) { continue; }
+            if (_katachi_dot(&other, &n) > -0.94) { continue; }
+            last = t.face[i];
+            ok = _katachi_found(r, KATACHI_THIN_PART, part, last - p.first_face, &x, 0);
+        }
+    }
+    _katachi_pool_drop(_katachi_tree_pool(&t));
+    return ok;
+}

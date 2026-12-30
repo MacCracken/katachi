@@ -1,8 +1,8 @@
 # check.cyr — finds what is wrong with a finished model, by name and place.
 #
 # Some things are only wrong when the model says so: how many triangles are too many (katachi_budget), and which parts
-# need places in a texture (katachi_textured); faces whose material has a map need them anyway. A surface that is open
-# on purpose has a two-sided material.
+# need places in a texture (katachi_textured); faces whose material has a map need them anyway. How thin a wall may be
+# and what may pass through what are in src/walls.cyr. A surface that is open on purpose has a two-sided material.
 
 # The names are for programs and never change; codes are append-only.
 enum KatachiProblemKind {
@@ -15,10 +15,13 @@ enum KatachiProblemKind {
     KATACHI_TOO_MANY_TRIANGLES = 7;
     KATACHI_BAD_NUMBER = 8;
     KATACHI_REFUSED = 9;
+    KATACHI_SELF_OVERLAP = 10;
+    KATACHI_THIN_PART = 11;
 }
-const _KATACHI_KINDS = 10;                           # one more than the last
+const _KATACHI_KINDS = 12;                           # one more than the last
 
-# part: from 1, or 0; face: its number in the part, or -1; error: for KATACHI_BAD_NUMBER and KATACHI_REFUSED the mesh's.
+# part: from 1, or 0; face: its number in the part, or -1; error: for KATACHI_BAD_NUMBER and KATACHI_REFUSED the
+# mesh's.
 struct KatachiProblem { kind; part; face; x: f64; y: f64; z: f64; error; }
 
 # list: the problems, at most KATACHI_KEPT of each kind. counts: how many there are of each, by code. triangles: those
@@ -72,6 +75,8 @@ fn katachi_problem_name(kind): cstring {
     if (kind == KATACHI_UV_OVERLAP) { return "uv_overlap"; }
     if (kind == KATACHI_TOO_MANY_TRIANGLES) { return "too_many_triangles"; }
     if (kind == KATACHI_BAD_NUMBER) { return "bad_number"; }
+    if (kind == KATACHI_SELF_OVERLAP) { return "self_overlap"; }
+    if (kind == KATACHI_THIN_PART) { return "thin_part"; }
     return "refused";
 }
 
@@ -85,6 +90,8 @@ fn katachi_problem_text(kind): cstring {
     if (kind == KATACHI_NO_UV) { return "a face without a place in the texture"; }
     if (kind == KATACHI_UV_OVERLAP) { return "a face lies on another one's place in the texture"; }
     if (kind == KATACHI_TOO_MANY_TRIANGLES) { return "more triangles than the model allows"; }
+    if (kind == KATACHI_SELF_OVERLAP) { return "a face passes through another, lies on it, or is inside of the body"; }
+    if (kind == KATACHI_THIN_PART) { return "a wall is thinner than the model allows"; }
     return "the model can't be written";
 }
 
@@ -239,8 +246,8 @@ fn _katachi_place_order(places, a, b): i64 {
     return a - b;
 }
 
-# Faces whose parts have a texture of their own (textured 2) and that lie on another one's place. 1, or 0 when memory is
-# refused. The places are sorted from left to right, so that each is compared only with those that begin above it.
+# Faces whose parts have a texture of their own (textured 2) and that lie on another one's place. 1, or 0 when memory
+# is refused. The places are sorted from left to right, so that each is compared only with those that begin above it.
 fn _katachi_check_places(m: *KatachiMesh, r: *KatachiReport, cut: *i64): i64 {
     var b: KatachiBuf;
     katachi_buf_init(&b);
@@ -357,6 +364,11 @@ fn _katachi_check_all(m: *KatachiMesh, r: *KatachiReport): i64 {
     if (ok == 1 && katachi_problems(r, KATACHI_FLAT_FACE) == 0) {
         if (_katachi_cut(m, normals, cut) == KATACHI_ERR_NONE) {
             if (places == 1) { ok = _katachi_check_places(m, r, cut); }
+            if (ok == 1) { ok = _katachi_check_crossings(m, r, cut, sound); }
+            for (var i = 1; i <= katachi_parts(m) && ok == 1; i = i + 1) {
+                var p: *KatachiPart = _katachi_part_at(m, i);
+                if (p.thinnest > 0.0) { ok = _katachi_check_walls(m, r, cut, i); }
+            }
             var out: KatachiBuf;
             katachi_buf_init(&out);
             katachi_glb(m, &out, 0);

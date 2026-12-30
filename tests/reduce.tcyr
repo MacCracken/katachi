@@ -526,6 +526,12 @@ fn to_the_end(m: *KatachiMesh) {
     var was: Measure;
     var c: KatachiChoice;
     var old: KatachiMesh;
+    test_group("down to an eighth");
+    for (var k = 0; k < 4; k = k + 1) {
+        shape(m, k);
+        katachi_reduce(m, 1, katachi_triangles(m, 1) / 8, 1000.0);
+        assert_eq(found(m, KATACHI_ALL), 0, "no face passes through another one");
+    }
     test_group("as far as it goes");
     for (var k = 0; k < 4; k = k + 1) {
         shape(m, k);
@@ -534,7 +540,10 @@ fn to_the_end(m: *KatachiMesh) {
         measure(m, 1, 1, &now);
         assert(now.open + now.twice == 0 && now.euler == was.euler, "...still closed, with as many holes");
         assert(now.volume > 0.0 && now.volume < was.volume, "...and not turned inside out");
-        assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+        # With a dozen triangles left a ring can't go around its hole without passing through itself.
+        var through = found(m, KATACHI_SELF_OVERLAP);
+        assert_eq(found(m, KATACHI_ALL) - through, 0, "check finds nothing");
+        assert(through == 0 || k == 1, "...but in the ring, which passes through itself in the end");
         var least = 4;                               # no body has fewer than 4 sides
         if (k == 1) { least = 14; }                  # and no ring fewer than 14 (Császár 1949)
         assert(katachi_triangles(m, 1) >= least && katachi_triangles(m, 1) < 60, "...with few triangles");

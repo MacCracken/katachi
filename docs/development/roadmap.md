@@ -68,7 +68,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
       ([ADR 0021](../adr/0021-a-reduction-takes-vertices-away.md)). [The urn](../../examples/urn.cyr) has three.
 - [x] **5.5 Baked shading** (2026-12-29) at the corners, for games without light: how much of the sky each one sees, and a sun with shadows
       ([ADR 0022](../adr/0022-light-is-kept-at-the-corners.md)).
-- [ ] **5.6 The last two checks**: `self_overlap` and `thin_part`.
+- [x] **5.6 The last two checks** (2026-12-30): `self_overlap`, a surface that passes through itself or stands in its own body, and `thin_part`, a wall thinner than the model allows. Between parts the
+      model says what has to stay apart ([ADR 0023](../adr/0023-no-place-is-inside-twice.md)). It found round corners that passed through themselves, which are repaired.
 - [ ] **Release 0.3.0**
 
 ## 0.4.0 — Solids (M6)

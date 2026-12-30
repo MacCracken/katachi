@@ -49,6 +49,8 @@ fn _katachi_copy_one(m: *KatachiMesh, id): i64 {
     to.vertices = from.vertices;
     to.faces = from.faces;
     to.textured = from.textured;
+    to.apart = from.apart;
+    to.thinnest = from.thinnest;
     return part;
 }
 

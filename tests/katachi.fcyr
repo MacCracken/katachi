@@ -517,9 +517,9 @@ fn light(m: *KatachiMesh, part) {
 
 var reduced = 0;
 
-# Takes triangles away from a part or from all. What is refused changes nothing, and what can be written is not refused.
-# What is done has no more triangles than before and no fewer than asked for by more than one, keeps closed what was
-# closed, and leaves only faces that can be written.
+# Takes triangles away from a part or from all. What is refused changes nothing, and what can be written is not
+# refused. What is done has no more triangles than before and no fewer than asked for by more than one, keeps closed
+# what was closed, and leaves only faces that can be written.
 fn reduce(m: *KatachiMesh, part) {
     if (katachi_parts(m) == 0) { katachi_sphere(m, "ball", size(), 3 + below(30), 2 + below(20)); }
     if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
@@ -720,6 +720,46 @@ fn step(m: *KatachiMesh) {
     return 0;
 }
 
+var watched = 0;
+
+# How many faces pass through others, and how many walls are too thin: -1 for both when the check isn't done, or had to
+# leave out this part of it.
+fn crossed(m: *KatachiMesh): (i64, i64) {
+    var r: KatachiReport;
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return (-1, -1); }
+    var through = katachi_problems(&r, KATACHI_SELF_OVERLAP);
+    var thin = katachi_problems(&r, KATACHI_THIN_PART);
+    if (katachi_problems(&r, KATACHI_FLAT_FACE) > 0) { through = -1; thin = -1; }
+    katachi_report_drop(&r);
+    return (through, thin);
+}
+
+# 1 when a stricter rule finds as much as before or more, no face is told twice, and a model twice as large has the
+# same mistakes: a factor of 2 changes no digit.
+fn stricter(m: *KatachiMesh): i64 {
+    if (m.error != KATACHI_ERR_NONE || katachi_faces(m) > 400 || katachi_faces(m) == 0) { return 1; }
+    var least: f64 = size() / 8.0;
+    var a, none = crossed(m);
+    if (a < 0) { return 1; }
+    katachi_apart(m, KATACHI_ALL);
+    if (katachi_thinnest(m, KATACHI_ALL, least) != KATACHI_ERR_NONE) {
+        m.error = KATACHI_ERR_NONE;
+        return 1;
+    }
+    var b, few = crossed(m);
+    katachi_thinnest(m, KATACHI_ALL, 2.0 * least);
+    var c, more = crossed(m);
+    if (b < 0 || c < 0) { return 1; }
+    watched = watched + 1;
+    if (b < a || c != b || few < 0 || more < few || b > katachi_faces(m) || more > katachi_faces(m)) { return 0; }
+    if (katachi_scale(m, KATACHI_ALL, 2.0, 2.0, 2.0) != KATACHI_ERR_NONE) {
+        m.error = KATACHI_ERR_NONE;
+        return 1;
+    }
+    var d, half = crossed(m);
+    return d < 0 || (d == b && half == few);
+}
+
 # Checks the model and writes its table: 1, or 0 when these two and the file (`wrote` 1 when it was written) don't
 # agree about it.
 fn consistent(m: *KatachiMesh, wrote): i64 {
@@ -837,6 +877,10 @@ fn main() {
                 return 1;
             }
         }
+        if (stricter(&m) == 0) {
+            println("fuzz: a stricter rule finds less, or a larger model something else");
+            return 1;
+        }
         katachi_buf_drop(&out);
         katachi_drop(&m);
     }
@@ -891,6 +935,8 @@ fn main() {
     print(" reduced, ", 10);
     fmt_int(lit);
     print(" lit, ", 6);
+    fmt_int(watched);
+    print(" compared under stricter rules, ", 31);
     fmt_int(unedited);
     print(" edits refused, ", 16);
     fmt_int(refused);
