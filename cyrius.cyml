@@ -29,6 +29,7 @@ modules = [
     "src/normals.cyr",
     "src/read.cyr",
     "src/choose.cyr",
+    "src/edit.cyr",
     "src/triangles.cyr",
     "src/tangent.cyr",
     "src/glb.cyr",

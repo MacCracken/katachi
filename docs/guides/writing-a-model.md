@@ -2,7 +2,7 @@
 
 A model is a Cyrius program with two functions. `declare` names its parameters, and `build` makes its parts. `katachi_main` does the rest.
 [examples/stool.cyr](../../examples/stool.cyr) is a complete one, and
-[examples/solids.cyr](../../examples/solids.cyr) shows what outlines become.
+[examples/solids.cyr](../../examples/solids.cyr) shows what outlines become, and [examples/edits.cyr](../../examples/edits.cyr) what edits make.
 
 ```sh
 cyrius build examples/stool.cyr build/stool
@@ -102,7 +102,51 @@ for (var i = 0; i < katachi_chosen(&c); i = i + 1) {
 }
 ```
 
-It is no error when nothing is left. Choose again after you have added faces to the part.
+It is no error when nothing is left. A choice names the same faces after an edit, too. Faces that were added later are not in it.
+
+## Pushing and insetting faces
+
+Chosen faces can be pushed out or in, and made smaller with a rim around them. Both give you the faces they made as a second choice, and the first one still names the faces that were pushed or made
+smaller. So the next edit goes on from either:
+
+```cyrius
+var top: KatachiChoice;
+var walls: KatachiChoice;
+katachi_choose_faces(m, box, &top);
+katachi_keep_looking(m, &top, 0.0, 1.0, 0.0, 1.0);
+katachi_inset_chosen(m, &top, KATACHI_COAT, 0.05, 0);        # 5 cm smaller all around; 0: the rim isn't needed
+katachi_extrude_chosen(m, &top, KATACHI_COAT, -0.02, &walls);        # and 2 cm deeper
+katachi_paint_chosen(m, &walls, steel);
+katachi_choice_drop(&walls);
+katachi_choice_drop(&top);
+```
+
+| Call | Does |
+|---|---|
+| `katachi_extrude_chosen(m, &c, how, distance, &walls)` | pushes the faces out by `distance`, or in when it is below 0, and joins them to the rest with walls |
+| `katachi_inset_chosen(m, &c, how, width, &rim)` | makes them smaller by `width` all around, with a rim in the rest. The surface keeps its shape |
+
+`how` says what happens where chosen faces meet:
+
+| | Pushed | Inset |
+|---|---|---|
+| `KATACHI_COAT` | they stay joined, and each goes straight out, like a coat of paint. Top and front of a box: it is higher and deeper | one rim around all of them |
+| `KATACHI_BLOCK` | they stay joined and as they are, and slide out in the direction they look in on the whole, like a drawer | the same |
+| `KATACHI_EACH` | each by itself, with gaps between them, like the teeth of a gear | a rim in each |
+
+For a single face, or for faces that don't meet, all three are the same.
+
+A wall has the material of its face, and its picture is folded over from there. With wood that has to fit on every side, call `katachi_uv_box` for the part again afterwards. After an inset the
+picture is where it was. Edges are sharp where they bend by more than 30 degrees, and what was round stays round.
+
+`KATACHI_ERR_FOLD` means that it can't be done, and nothing has changed:
+
+- The inset is too wide for the face, or the push turns a face over.
+- A wall would lie on its neighbour. The top of a box can't be pushed in along the sides, nor a step up along the wall beside it. Inset it first, or push both sides of the corner out as a coat.
+- Two flat neighbours were pushed `KATACHI_EACH`, which would leave a gap of no width between them.
+- The faces bend so that a coat can't have one thickness, or a rim one width. That happens on irregular surfaces. `KATACHI_BLOCK` still pushes them, and `KATACHI_EACH` insets them.
+
+An open surface stays open: a plane that is pushed up is a box without an underside. Whether a wall runs into something further away is not checked.
 
 ## The same part again
 

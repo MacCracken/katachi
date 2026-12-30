@@ -30,6 +30,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_IMAGE = 21;          # a picture that can't be read, or is no PNG or JPEG
     KATACHI_ERR_EXTRA = 22;          # numbers for the vertices that a file can't hold, or with a name that is taken
     KATACHI_ERR_CHOICE = 23;         # faces chosen where edges are needed, or the other way around, or of another part
+    KATACHI_ERR_FOLD = 24;           # an edit that goes too far: a face would turn over, vanish or lie on another
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -70,6 +71,9 @@ fn katachi_error_text(code): cstring {
     }
     if (code == KATACHI_ERR_CHOICE) {
         return "faces were chosen where edges are needed, or edges for faces, or the part has other faces now";
+    }
+    if (code == KATACHI_ERR_FOLD) {
+        return "a push or an inset goes too far or not evenly: a face would turn over, vanish or lie on its neighbour";
     }
     return "unknown error";
 }

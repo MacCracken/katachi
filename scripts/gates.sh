@@ -22,7 +22,7 @@ VALIDATOR=${GLTF_VALIDATOR:-$(command -v gltf_validator || true)}
 # The models are made in build/gates/<what>/<target>, so the stool's pictures are four folders up.
 MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --set legs=5 --set splay=15 --set height=0.8"
     "stool:build --images ../../../.. --set cushion=0"
-    "shapes:build" "solids:build"
+    "shapes:build" "solids:build" "edits:build" "edits:build --set frame=0.15 --set teeth=24 --set steps=5"
     "cart:build --set pose=1" "cart:table")
 
 have() { command -v "$1" > /dev/null; }
@@ -75,7 +75,7 @@ models() {
     local dir=$1 how=$2 i entry name exe command rest jobs=()
     shift 2
     mkdir -p "$dir"
-    for name in stool shapes solids cart; do
+    for name in stool shapes solids edits cart; do
         exe="$dir/$name"
         [ "$how" != wine ] || exe="$exe.exe"
         cyrius build "$@" "examples/$name.cyr" "$exe" > "$dir/$name.log" 2>&1 & jobs+=($!)
@@ -173,15 +173,15 @@ part_fuzz() {
 # The approved pictures: a name, a model of build_view_models and how to look at it.
 PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --normals" "tubes:b3:--view above"
     "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain"
-    "solids:solids:--view corner" "panes:panes:--view front --plain" "tiles:tiles:--view corner")
+    "solids:solids:--view corner" "edits:edits:--view corner" "panes:panes:--view front --plain" "tiles:tiles:--view corner")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()
-    for t in examples/stool examples/shapes examples/solids tests/models/tiles tests/models/broken tests/models/look; do
+    for t in examples/stool examples/shapes examples/solids examples/edits tests/models/tiles tests/models/broken tests/models/look; do
         cyrius build "$t.cyr" "$OUT/view/$(basename "$t")" > "$OUT/view/$(basename "$t").log" 2>&1 & jobs+=($!)
     done
     for t in "${jobs[@]}"; do wait "$t" || return 1; done
-    for t in stool shapes solids tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
+    for t in stool shapes solids edits tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
     for i in 0 1 2 3; do "$OUT/view/broken" build "$OUT/view/b$i.glb" --set mistake=$i > /dev/null || return 1; done
 }
 view_ready() { # 0 when katachi-view is built and can draw; else says why not

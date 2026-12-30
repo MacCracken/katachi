@@ -9,8 +9,9 @@
 # A choice begins with everything and gets smaller with each condition. So a model says "the upper side" and is right
 # however many sides its parameters give it. What is left can be nothing; that is no error here.
 #
-# A choice holds numbers, so it is good until faces are added to its part. Edges are named by the face and the corner
-# where they start, and each is in the choice once, by the first face that has it.
+# A choice holds numbers. The edits of src/edit.cyr give no face another one, so it names the same faces after them.
+# Those that were added later are not in it. Edges are named by the face and the corner where they start, and each is in
+# the choice once, by the first face that has it.
 
 # edges: 0 for faces, 1 for edges. list: a word for each, the face * 2^32 + the corner, in growing order.
 struct KatachiChoice { part; edges; list: KatachiBuf; }

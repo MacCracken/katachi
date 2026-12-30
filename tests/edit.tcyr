@@ -1,0 +1,1107 @@
+# edit.tcyr — pushing chosen faces out, and insetting them. What must come out is worked out by hand or by a formula:
+# how many faces and corners, how much volume and area, and where everything lies in the texture.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+
+# A new mesh in `m` with a box of 2 by 1 by 3, and all of its faces that look in this direction in `c`.
+fn box(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64) {
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    var part = katachi_box(m, "box", 2.0, 1.0, 3.0);
+    katachi_choose_faces(m, part, c);
+    katachi_keep_looking(m, c, x, y, z, 1.0);
+    return part;
+}
+
+# Adds the faces of `part` that look in this direction to `c`.
+fn also(m: *KatachiMesh, part, c: *KatachiChoice, x: f64, y: f64, z: f64) {
+    var more: KatachiChoice;
+    katachi_choose_faces(m, part, &more);
+    katachi_keep_looking(m, &more, x, y, z, 1.0);
+    katachi_choice_with(m, c, &more);
+    return katachi_choice_drop(&more);
+}
+
+# Chooses the faces of the first part that look in this direction, instead of what `c` had.
+fn look(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64) {
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    return katachi_keep_looking(m, c, x, y, z, 1.0);
+}
+
+# An outline of `n` points at `at`, 2 f64 each, as a plate a metre thick: its part. `at` may be an L, or two squares and
+# the neck between them.
+fn plate(m: *KatachiMesh, at: *f64, n) {
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    for (var i = 0; i < n; i = i + 1) { katachi_to(&o, at[2 * i], at[2 * i + 1]); }
+    var part = katachi_extrude(m, "plate", &o, 1.0);
+    katachi_path_drop(&o);
+    return part;
+}
+
+# An L of 2 by 2 with arms a metre wide.
+fn angle(m: *KatachiMesh) {
+    var at: f64[12];
+    memset(&at, 0, 96);
+    at[2] = 2.0;
+    at[4] = 2.0;
+    at[5] = 1.0;
+    at[6] = 1.0;
+    at[7] = 1.0;
+    at[8] = 1.0;
+    at[9] = 2.0;
+    at[11] = 2.0;
+    return plate(m, &at, 6);
+}
+
+# A new mesh in `m` with an hourglass: two pyramids of four sides, without a floor, that share their tip, vertex 0. All
+# of it is in `c`, the upper half first.
+fn hourglass(m: *KatachiMesh, c: *KatachiChoice) {
+    katachi_drop(m);
+    katachi_part(m, "hourglass");
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    for (var i = 0; i < 8; i = i + 1) {
+        var y: f64 = 1.0;
+        if (i > 3) { y = -1.0; }
+        katachi_vertex(m, f64_from((i % 4 == 0) - (i % 4 == 2)), y, f64_from((i % 4 == 1) - (i % 4 == 3)));
+    }
+    for (var i = 0; i < 4; i = i + 1) { _katachi_small(m, 0, 1 + i, 1 + (i + 1) % 4, -1); }
+    for (var i = 0; i < 4; i = i + 1) { _katachi_small(m, 0, 5 + (i + 1) % 4, 5 + i, -1); }
+    katachi_choice_drop(c);
+    return katachi_choose_faces(m, 1, c);
+}
+
+# The area of the chosen faces, which are flat and look in one direction each. Shares no code with the library.
+fn area(m: *KatachiMesh, c: *KatachiChoice): f64 {
+    var sum: f64 = 0.0;
+    var o: f64[3];
+    var p: f64[3];
+    var q: f64[3];
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        var k = katachi_chosen_face(c, i);
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        var z: f64 = 0.0;
+        katachi_vertex_place(m, c.part, katachi_face_vertex(m, c.part, k, 0), &o);
+        for (var j = 1; j < katachi_face_corners(m, c.part, k) - 1; j = j + 1) {
+            katachi_vertex_place(m, c.part, katachi_face_vertex(m, c.part, k, j), &p);
+            katachi_vertex_place(m, c.part, katachi_face_vertex(m, c.part, k, j + 1), &q);
+            var ax: f64 = p[0] - o[0]; var ay: f64 = p[1] - o[1]; var az: f64 = p[2] - o[2];
+            var bx: f64 = q[0] - o[0]; var by: f64 = q[1] - o[1]; var bz: f64 = q[2] - o[2];
+            x = x + ay * bz - az * by;
+            y = y + az * bx - ax * bz;
+            z = z + ax * by - ay * bx;
+        }
+        sum = sum + f64_sqrt(x * x + y * y + z * z) / 2.0;
+    }
+    return sum;
+}
+
+# How far the plane of face `k` of the first part is from the origin.
+fn far(m: *KatachiMesh, k): f64 {
+    var n: f64[3];
+    var p: f64[3];
+    katachi_face_looks(m, 1, k, &n);
+    katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, 0), &p);
+    return n[0] * p[0] + n[1] * p[1] + n[2] * p[2];
+}
+
+# How many edges of the faces in `c` are marked as sharp, on either side.
+fn marks(m: *KatachiMesh, c: *KatachiChoice, corner): i64 {
+    var l: KatachiLinks;
+    var n = 0;
+    katachi_links(m, c.part, &l);
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        n = n + katachi_edge_sharp(m, &l, c.part, katachi_chosen_face(c, i), corner);
+    }
+    katachi_links_drop(&l);
+    return n;
+}
+
+# How many problems of `kind` the check of the whole mesh finds.
+fn found(m: *KatachiMesh, kind): i64 {
+    var r: KatachiReport;
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return -1; }
+    var n = katachi_problems(&r, kind);
+    katachi_report_drop(&r);
+    return n;
+}
+
+# What a mesh holds, byte for byte: its vertices, corners, faces and parts.
+fn keep(m: *KatachiMesh, k: *KatachiBuf) {
+    katachi_buf_init(k);
+    var v: *KatachiBuf = _katachi_vertices(m);
+    var c: *KatachiBuf = _katachi_corners(m);
+    var f: *KatachiBuf = _katachi_faces(m);
+    var p: *KatachiBuf = _katachi_parts(m);
+    var ok = _katachi_buf_bytes(k, v.ptr, v.len * sizeof(KatachiVertex));
+    ok = ok + _katachi_buf_bytes(k, c.ptr, c.len * sizeof(KatachiCorner));
+    ok = ok + _katachi_buf_bytes(k, f.ptr, f.len * sizeof(KatachiFace));
+    return ok + _katachi_buf_bytes(k, p.ptr, p.len * sizeof(KatachiPart));
+}
+# 1 when the mesh is what was kept.
+fn unchanged(m: *KatachiMesh, k: *KatachiBuf): i64 {
+    var now: KatachiBuf;
+    keep(m, &now);
+    var same = k.len == now.len;
+    if (same == 1) { same = memeq(k.ptr, now.ptr, k.len) == 1; }
+    katachi_buf_drop(&now);
+    return same;
+}
+
+# Asks for something that is refused with `code`, which has to change nothing and give an empty choice. `inset` 1
+# insets.
+fn refused(m: *KatachiMesh, c: *KatachiChoice, inset, how, size: f64, code, what: cstring) {
+    var k: KatachiBuf;
+    var made: KatachiChoice;
+    var had = katachi_chosen(c);
+    keep(m, &k);
+    var got = 0;
+    if (inset == 1) { got = katachi_inset_chosen(m, c, how, size, &made); }
+    else { got = katachi_extrude_chosen(m, c, how, size, &made); }
+    assert_eq(got, code, what);
+    assert(unchanged(m, &k) == 1 && katachi_chosen(&made) == 0 && katachi_chosen(c) == had, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&made);
+    return katachi_buf_drop(&k);
+}
+
+# Pushing faces, and what they become.
+fn push(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var now: Measure;
+    var x: f64[3];
+
+    test_group("one face goes out");
+    var part = box(m, c, 0.0, 1.0, 0.0);
+    var top = katachi_chosen_face(c, 0);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, w), KATACHI_ERR_NONE, "the top of a box");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 9.0, 1, "2 by 1.5 by 3");
+    assert_close(now.area, 27.0, 1, "...and the surface of such a box");
+    assert_eq(now.open * 100 + now.twice * 10 + now.euler, 2, "it is closed, and one body");
+    assert_eq(katachi_part_vertices(m, part) * 100 + katachi_part_faces(m, part), 1210, "4 more vertices and faces");
+    assert_eq(katachi_chosen(c) * 100 + katachi_chosen_face(c, 0), 100 + top, "the choice still names the pushed face");
+    katachi_face_middle(m, part, top, &x);
+    assert(x[0] == 0.0 && x[1] == 1.0 && x[2] == 0.0, "...which is half a metre higher");
+    assert_eq(katachi_chosen(w), 4, "four walls");
+    var side = 1;
+    for (var i = 0; i < 4; i = i + 1) {
+        if (katachi_chosen_face(w, i) != 6 + i) { side = 0; }
+        katachi_face_middle(m, part, 6 + i, &x);
+        if (x[1] != 0.75 || katachi_face_looks(m, part, 6 + i, &x) == 0 || x[1] != 0.0) { side = 0; }
+    }
+    assert_eq(side, 1, "...the last faces of the part, upright, in between");
+    assert_eq(katachi_choice_with(m, w, c), KATACHI_ERR_NONE, "both choices are good for the next step");
+    assert_eq(katachi_chosen(w), 5, "...together, too");
+    katachi_choice_drop(w);
+    for (var i = 0; i < 3; i = i + 1) { katachi_extrude_chosen(m, c, KATACHI_BLOCK, 0.5, 0); }
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 18.0, 1, "three more times, and the walls aren't asked for");
+    assert_eq(now.open * 10 + now.euler, 2, "...closed");
+    assert_eq(katachi_part_faces(m, part), 22, "...they are there all the same");
+    assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+
+    test_group("a pit, a knob, and a second part behind");
+    part = box(m, c, 0.0, 1.0, 0.0);
+    var ball = katachi_sphere(m, "ball", 1.0, 8, 5);
+    katachi_move(m, ball, 5.0, 0.0, 0.0);
+    var other: KatachiMesh;
+    katachi_init(&other);                            # the same ball in a mesh of its own
+    katachi_part(&other, "nothing");
+    katachi_move(&other, katachi_sphere(&other, "ball", 1.0, 8, 5), 5.0, 0.0, 0.0);
+    katachi_inset_chosen(m, c, KATACHI_COAT, 0.25, w);
+    katachi_choice_drop(w);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, -0.5, w), KATACHI_ERR_NONE, "the inset top goes in");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 6.0 - 1.5 * 2.5 * 0.5, 1, "a pit of 1.5 by 2.5, half a metre deep");
+    assert_eq(now.open * 10 + now.euler, 2, "closed");
+    assert_eq(found(m, KATACHI_ALL), 0, "and nothing wrong with either part");
+    var same = katachi_part_vertices(m, ball) == 34 && katachi_part_faces(m, ball) == 40;
+    for (var v = 0; v < 34; v = v + 1) {
+        var y: f64[3];
+        katachi_vertex_place(m, ball, v, &x);
+        katachi_vertex_place(&other, 2, v, &y);
+        if (memeq(&x, &y, 24) == 0) { same = 0; }
+    }
+    for (var k = 0; k < 40; k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(&other, 2, k); i = i + 1) {
+            if (katachi_face_vertex(m, ball, k, i) != katachi_face_vertex(&other, 2, k, i)) { same = 0; }
+        }
+    }
+    assert_eq(same, 1, "the part behind has its faces and vertices, with the numbers they had");
+    assert_eq(katachi_vertex_number(m, ball, 0), 16, "...and in the whole mesh it begins 8 later");
+    measure(m, 2, 2, &now);
+    assert_eq(now.open * 10 + now.euler, 2, "...closed, as it was");
+    katachi_drop(&other);
+    katachi_choice_drop(w);
+
+    test_group("neighbours as a coat, as a block, and each by itself");
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 0.0, 0.0, 1.0);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w), KATACHI_ERR_NONE, "top and front, as a coat");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 2.0 * 1.25 * 3.25, 1, "a quarter higher, and a quarter deeper");
+    assert_eq(katachi_chosen(w) * 100 + now.open * 10 + now.euler, 602, "six walls, closed");
+    assert_eq(found(m, KATACHI_ALL), 0, "nothing wrong");
+    katachi_choice_drop(w);
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 0.0, 0.0, 1.0);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_BLOCK, 0.25, w), KATACHI_ERR_NONE, "top and front, as a block");
+    measure(m, 1, 1, &now);
+    # The top has 6 m² and looks up, the front 2 m² and looks ahead: together they look along (0, 6, 2).
+    assert_close(now.volume, 6.0 + 0.25 * f64_sqrt(40.0), 1, "0.25 m along the sum of both areas");
+    katachi_face_middle(m, part, katachi_chosen_face(c, 0), &x);
+    assert_close(x[1], 0.25 * 6.0 / f64_sqrt(40.0), 1, "the front goes up");
+    assert_close(x[2], 1.5 + 0.25 * 2.0 / f64_sqrt(40.0), 1, "...and out");
+    assert_eq(katachi_chosen(w) * 100 + now.open * 10 + now.euler, 602, "six walls, closed");
+    katachi_choice_drop(w);
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 0.0, 0.0, 1.0);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_EACH, 0.25, w), KATACHI_ERR_NONE, "top and front, each by itself");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 6.0 + 0.25 * 6.0 + 0.25 * 2.0, 1, "a slab on each");
+    assert_eq(katachi_chosen(w) * 100 + now.open * 10 + now.euler, 802, "eight walls, closed");
+    assert_eq(found(m, KATACHI_ALL), 0, "nothing wrong");
+    katachi_choice_drop(w);
+    # Two boxes' worth of blocks: top and bottom don't meet, so each goes its own way.
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 0.0, -1.0, 0.0);
+    katachi_extrude_chosen(m, c, KATACHI_BLOCK, 0.5, 0);
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 12.0, 1, "top and bottom are two blocks, and each goes where it looks");
+    assert_eq(now.open, 0, "...closed");
+
+    test_group("round things");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 16, 9);
+    katachi_turn(m, 1, KATACHI_X, 25.0);
+    katachi_turn(m, 1, KATACHI_Y, 40.0);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    var before: f64[144];
+    for (var k = 0; k < 144; k = k + 1) { before[k] = far(m, k); }
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.125, w), KATACHI_ERR_NONE, "a whole ball gets a coat");
+    assert_eq(katachi_chosen(w) * 1000 + katachi_part_vertices(m, 1), 130, "...without a wall or a new vertex");
+    var even = 1;
+    for (var k = 0; k < 144; k = k + 1) { if (close(far(m, k), before[k] + 0.125, 100) == 0) { even = 0; } }
+    assert_eq(even, 1, "each of its faces is 0.125 further out");
+    katachi_keep_farthest(m, c, 0.0, 1.0, 0.0);
+    refused(m, c, 0, KATACHI_COAT, 0.0, KATACHI_ERR_SIZE, "no distance");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 16, 9);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    katachi_keep_looking(m, c, 0.0, 1.0, 0.0, 60.0);
+    for (var k = 0; k < 144; k = k + 1) { before[k] = far(m, k); }
+    var many = katachi_chosen(c);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.125, w), KATACHI_ERR_NONE, "a cap of the ball");
+    assert(many == 48 && katachi_chosen(w) == 16, "three rows of sixteen, with one ring of walls around them");
+    even = 1;
+    for (var i = 0; i < many; i = i + 1) {
+        var k = katachi_chosen_face(c, i);
+        if (close(far(m, k), before[k] + 0.125, 100) == 0) { even = 0; }
+    }
+    measure(m, 1, 1, &now);
+    assert_eq(even * 1000 + now.open * 10 + now.euler, 1002, "each 0.125 further out, and closed");
+    katachi_choice_drop(w);
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 16, 9);
+    measure(m, 1, 1, &now);
+    var was: f64 = now.volume;
+    katachi_extrude_chosen(m, c, KATACHI_BLOCK, 0.125, w);
+    measure(m, 1, 1, &now);
+    # The cap moves up by 0.125, so what it adds stands on the polygon of its rim, at 60 degrees from the pole.
+    var r: f64 = ganita_f64_sin_cr(3.141592653589793 / 3.0);
+    assert_close(now.volume - was, frustum(16, r, r, 0.125), 100, "the cap goes up as it is, like a lid");
+    katachi_choice_drop(w);
+    # A gear: every side of a cylinder goes out by itself.
+    katachi_drop(m);
+    katachi_choice_drop(c);
+    katachi_cylinder(m, "gear", 1.0, 0.5, 12);
+    measure(m, 1, 1, &now);
+    was = now.volume;
+    katachi_choose_faces(m, 1, c);
+    katachi_keep_looking(m, c, 0.0, 1.0, 0.0, 91.0);
+    also(m, 1, c, 0.0, -1.0, 0.0);
+    var lids: KatachiChoice;
+    katachi_choose_faces(m, 1, &lids);
+    katachi_keep_looking(m, &lids, 0.0, 1.0, 0.0, 1.0);
+    also(m, 1, &lids, 0.0, -1.0, 0.0);
+    katachi_choice_without(m, c, &lids);
+    katachi_choice_drop(&lids);
+    assert_eq(katachi_chosen(c), 12, "its twelve sides");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_EACH, 0.25, w), KATACHI_ERR_NONE, "...become teeth");
+    measure(m, 1, 1, &now);
+    var tooth: f64 = 2.0 * ganita_f64_sin_cr(3.141592653589793 / 12.0);
+    assert_close(now.volume - was, 12.0 * tooth * 0.5 * 0.25, 100, "each as wide as its side, and 0.25 long");
+    assert_eq(katachi_chosen(w) * 100 + now.open * 10 + now.euler, 4802, "with four walls each, closed");
+    katachi_choice_drop(w);
+
+    test_group("open surfaces, a tip, and corners that only touch");
+    katachi_drop(m);
+    katachi_choice_drop(c);
+    katachi_plane(m, "plane", 2.0, 3.0);
+    katachi_choose_faces(m, 1, c);
+    katachi_extrude_chosen(m, c, KATACHI_COAT, 1.0, w);
+    assert_eq(katachi_part_faces(m, 1), 5, "a plane becomes a lid with four walls");
+    assert_eq(found(m, KATACHI_OPEN_EDGE) * 10 + found(m, KATACHI_ALL), 44, "...and stays open below");
+    katachi_choice_drop(w);
+    katachi_drop(m);
+    katachi_choice_drop(c);
+    katachi_cone(m, "hat", 1.0, 0.0, 1.0, 9);
+    katachi_choose_faces(m, 1, c);
+    katachi_keep_looking(m, c, 1.0, 1.0, 0.0, 1.0);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    katachi_keep_looking(m, c, 0.0, 1.0, 0.0, 80.0);
+    assert_eq(katachi_chosen(c), 9, "the nine sides of a hat");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.1, w), KATACHI_ERR_NONE, "...get a coat");
+    assert_eq(katachi_part_vertices(m, 1), 19, "nine new vertices, and the tip moves");
+    var tip: *KatachiVertex = _katachi_vertex_at(m, 9);
+    # Its sides rise by 1 on cos(20°), the distance of a side of nine from the axis. The tip goes up by 0.1 over the
+    # cosine of their slope.
+    var slope: f64 = ganita_f64_cos_cr(3.141592653589793 / 9.0);
+    assert_close(tip.y, 0.5 + 0.1 * f64_sqrt(1.0 + slope * slope) / slope, 100, "...up to where the new sides meet");
+    assert_eq(tip.peak, 1, "...and is a tip still");
+    katachi_choice_drop(w);
+    katachi_keep_farthest(m, c, 1.0, 0.0, 0.0);
+    katachi_extrude_chosen(m, c, KATACHI_EACH, 0.1, 0);
+    var tips = 0;
+    for (var v = 0; v < katachi_vertices(m); v = v + 1) {
+        tip = _katachi_vertex_at(m, v);
+        tips = tips + tip.peak;
+    }
+    assert_eq(tips, 1 + katachi_chosen(c), "a side that leaves the others takes a tip of its own along");
+    hourglass(m, c);
+    katachi_keep_farthest(m, c, 0.0, 1.0, 0.0);
+    assert_eq(katachi_chosen(c), 4, "the upper half of an hourglass");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, 0), KATACHI_ERR_NONE, "...gets a coat");
+    katachi_vertex_place(m, 1, 0, &x);
+    assert(x[1] == 0.0 && katachi_face_vertex(m, 1, 4, 0) == 0, "the lower half keeps the tip where it was");
+    katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, 0, 0), &x);
+    # Its sides stand on the lines x + z = 1 at y = 1: their normals are (1, -1, 1) / √3.
+    assert_close(x[1], -0.5 * f64_sqrt(3.0), 10, "...and the upper half has one of its own");
+    assert_eq(found(m, KATACHI_SHARED_EDGE), 0, "...so no edge has more than two faces");
+    hourglass(m, c);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, 0), KATACHI_ERR_NONE, "both halves at once");
+    assert_eq(katachi_part_vertices(m, 1), 18, "one of them takes the old tip, the other a new one");
+    var y: f64[3];
+    katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, 0, 0), &x);
+    katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, 4, 0), &y);
+    assert_close(x[1], -0.5 * f64_sqrt(3.0), 10, "the upper one goes down");
+    assert_close(y[1], 0.5 * f64_sqrt(3.0), 10, "...and the lower one up");
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    var ids: i64[4];
+    katachi_part(m, "board");                        # 2 by 2 squares, of which two that touch at a corner are chosen
+    for (var i = 0; i < 9; i = i + 1) { katachi_vertex(m, f64_from(i % 3), 0.0, -f64_from(i / 3)); }
+    for (var i = 0; i < 4; i = i + 1) {
+        var v = i % 2 + 3 * (i / 2);
+        _katachi_small(m, v, v + 1, v + 4, v + 3);
+    }
+    katachi_choose_faces(m, 1, c);
+    var rest: KatachiChoice;
+    katachi_choose_faces(m, 1, &rest);
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&low, 1.0, 0.0, -1.0);
+    hvec3d_set(&high, 2.0, 0.0, 0.0);
+    katachi_keep_within(m, &rest, &low, &high);
+    katachi_choice_without(m, c, &rest);
+    katachi_choice_drop(&rest);
+    katachi_choose_faces(m, 1, &rest);
+    hvec3d_set(&low, 0.0, 0.0, -2.0);
+    hvec3d_set(&high, 1.0, 0.0, -1.0);
+    katachi_keep_within(m, &rest, &low, &high);
+    katachi_choice_without(m, c, &rest);
+    katachi_choice_drop(&rest);
+    assert_eq(katachi_chosen(c), 2, "two squares of a board that touch at a corner");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 1.0, w), KATACHI_ERR_NONE, "...go up as two pillars");
+    assert_eq(katachi_part_vertices(m, 1) * 10 + katachi_chosen(w), 178, "each with four vertices of its own");
+    assert_eq(found(m, KATACHI_OPEN_EDGE) * 10 + found(m, KATACHI_ALL), 88, "only the rim of the board is open");
+    return katachi_choice_drop(w);
+}
+
+# Insetting faces.
+fn inset(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var now: Measure;
+    var x: f64[3];
+
+    test_group("a frame in a face");
+    var part = box(m, c, 0.0, 1.0, 0.0);
+    var top = katachi_chosen_face(c, 0);
+    assert_eq(katachi_inset_chosen(m, c, KATACHI_COAT, 0.25, w), KATACHI_ERR_NONE, "the top of a box");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 6.0, 1, "the box has the volume it had");
+    assert_close(now.area, 22.0, 1, "...and the surface");
+    assert_eq(now.open * 100 + now.euler, 2, "and closed");
+    assert(area(m, c) == 1.5 * 2.5, "the face is 0.25 smaller all around");
+    assert(area(m, w) == 6.0 - 1.5 * 2.5, "...and the frame is the rest");
+    assert_eq(katachi_chosen(w) * 100 + katachi_chosen_face(c, 0), 400 + top, "four new faces, the old one is chosen");
+    assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+    katachi_choice_drop(w);
+    katachi_drop(m);
+    katachi_choice_drop(c);
+    katachi_cylinder(m, "disc", 1.0, 1.0, 7);
+    look(m, c, 0.0, 1.0, 0.0);                       # its upper lid, which keeps its number
+    katachi_turn(m, 1, KATACHI_X, 20.0);
+    katachi_turn(m, 1, KATACHI_Z, 30.0);
+    katachi_choose_faces(m, 1, w);
+    for (var i = 0; i < 2; i = i + 1) { katachi_inset_chosen(m, w, KATACHI_EACH, 0.0625, 0); }
+    katachi_choice_drop(w);
+    # A regular polygon that is `a` from its middle to its sides has the area n·a²·tan(π/n).
+    var a: f64 = ganita_f64_cos_cr(3.141592653589793 / 7.0) - 0.125;
+    assert_close(area(m, c), 7.0 * a * a * ganita_f64_tan_cr(3.141592653589793 / 7.0), 100, "a turned lid, twice");
+    measure(m, 1, 1, &now);
+    assert_eq(now.open * 100 + now.euler, 2, "every face of the disc has two frames now, and it is closed");
+    assert_close(now.volume, 7.0 / 2.0 * ganita_f64_sin_cr(6.283185307179586 / 7.0), 100, "...with the volume it had");
+
+    test_group("an outline that turns inward");
+    katachi_drop(m);
+    angle(m);
+    look(m, c, 0.0, 0.0, 1.0);
+    katachi_inset_chosen(m, c, KATACHI_COAT, 0.125, w);
+    # Each side of 8 m in all moves in by w. Five corners turn out and one in: 3 - 8·w + (5 - 1)·w².
+    assert(area(m, c) == 3.0 - 1.0 + 0.0625, "an L, by its formula");
+    assert(area(m, w) == 0.9375, "...and its frame");
+    assert_eq(found(m, KATACHI_ALL) * 10 + katachi_chosen(w), 6, "six faces, and nothing wrong");
+    katachi_choice_drop(w);
+
+    test_group("one frame around all, or one in each");
+    katachi_drop(m);
+    katachi_choice_drop(c);
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 4.0, 2.0);
+    katachi_hole(&o);
+    katachi_rectangle(&o, 0.5, 0.0, 1.0, 1.0);
+    katachi_extrude(m, "window", &o, 0.5);
+    katachi_path_drop(&o);
+    look(m, c, 0.0, 0.0, 1.0);
+    var many = katachi_chosen(c);
+    assert_eq(many, 8, "a lid with a hole is eight triangles");
+    assert_eq(katachi_inset_chosen(m, c, KATACHI_COAT, 0.125, w), KATACHI_ERR_NONE, "...that have one frame");
+    # The outline of 4 by 2 gets smaller, and the hole of 1 by 1 larger.
+    assert_close(area(m, c), 3.75 * 1.75 - 1.25 * 1.25, 10, "around the outline, and around the hole");
+    assert_eq(katachi_chosen(w), 8, "four sides each");
+    measure(m, 1, 1, &now);
+    assert_eq(now.open * 100 + now.euler, 0, "closed, with one hole through it");
+    assert_eq(found(m, KATACHI_ALL), 0, "nothing wrong");
+    katachi_choice_drop(w);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w), KATACHI_ERR_NONE, "the triangles go out together");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 7.0 * 0.5 + (3.75 * 1.75 - 1.25 * 1.25) * 0.25, 10, "as one plate");
+    assert_eq(katachi_chosen(w) * 100 + now.open * 10 + now.euler, 800, "with walls outside and in the hole only");
+    katachi_choice_drop(w);
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 0.0, 0.0, 1.0);
+    assert_eq(katachi_inset_chosen(m, c, KATACHI_BLOCK, 0.25, w), KATACHI_ERR_NONE, "around the edge of a box");
+    assert(area(m, c) == 1.5 * 2.75 + 1.5 * 0.75, "two faces that are smaller on three sides, and still meet");
+    assert_eq(katachi_chosen(w), 6, "one frame of six faces");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 6.0, 1, "the box has the volume it had");
+    assert_eq(now.open * 10 + now.euler, 2, "and is closed");
+    katachi_choice_drop(w);
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 0.0, 0.0, 1.0);
+    katachi_inset_chosen(m, c, KATACHI_EACH, 0.25, w);
+    assert(area(m, c) == 1.5 * 2.5 + 1.5 * 0.5, "or each with a frame of its own");
+    assert_eq(katachi_chosen(w), 8, "of four faces each");
+    katachi_choice_drop(w);
+    # The sides of a cylinder, all around: the frame is a ring at each end.
+    katachi_drop(m);
+    katachi_choice_drop(c);
+    katachi_cylinder(m, "log", 1.0, 2.0, 16);
+    katachi_choose_faces(m, 1, c);
+    look(m, w, 0.0, 1.0, 0.0);
+    also(m, 1, w, 0.0, -1.0, 0.0);
+    katachi_choice_without(m, c, w);
+    katachi_choice_drop(w);
+    assert_eq(katachi_inset_chosen(m, c, KATACHI_COAT, 0.25, w), KATACHI_ERR_NONE, "all sides of a cylinder");
+    katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, katachi_chosen_face(c, 0), 0), &x);
+    assert_close(x[1], -0.75, 1, "a ring at each end, 0.25 wide");
+    assert_eq(katachi_chosen(w) * 100 + found(m, KATACHI_ALL), 3200, "of sixteen faces, and nothing wrong");
+    katachi_choice_drop(w);
+
+    test_group("how wide it can be");
+    katachi_drop(m);
+    angle(m);
+    look(m, c, 0.0, 0.0, 1.0);
+    refused(m, c, 1, KATACHI_COAT, 0.5, KATACHI_ERR_FOLD, "half as wide as the arms of the L");
+    assert_eq(katachi_inset_chosen(m, c, KATACHI_COAT, 0.4921875, w), KATACHI_ERR_NONE, "a little less is fine");
+    katachi_choice_drop(w);
+    # Two squares of 2 by 2 with a neck of 0.5 between them, a metre long. At 0.25 the sides of the neck meet, long
+    # before any side of the outline has no length left.
+    var at: f64[24];
+    memset(&at, 0, 192);
+    at[2] = 2.0;
+    at[4] = 2.0; at[5] = 0.75;
+    at[6] = 3.0; at[7] = 0.75;
+    at[8] = 3.0;
+    at[10] = 5.0;
+    at[12] = 5.0; at[13] = 2.0;
+    at[14] = 3.0; at[15] = 2.0;
+    at[16] = 3.0; at[17] = 1.25;
+    at[18] = 2.0; at[19] = 1.25;
+    at[20] = 2.0; at[21] = 2.0;
+    at[23] = 2.0;
+    katachi_drop(m);
+    plate(m, &at, 12);
+    look(m, c, 0.0, 0.0, 1.0);
+    refused(m, c, 1, KATACHI_COAT, 0.375, KATACHI_ERR_FOLD, "wider than half a neck");
+    refused(m, c, 1, KATACHI_COAT, 0.25, KATACHI_ERR_FOLD, "just as wide");
+    assert_eq(katachi_inset_chosen(m, c, KATACHI_COAT, 0.2421875, w), KATACHI_ERR_NONE, "a little less is fine");
+    assert_eq(found(m, KATACHI_ALL), 0, "...and nothing is wrong with it");
+    return katachi_choice_drop(w);
+}
+
+# Materials, places in the texture, and sharp edges.
+fn dress(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var uv: f64[2];
+
+    test_group("material and texture");
+    var part = box(m, c, 0.0, 1.0, 0.0);
+    var oak = katachi_material(m, "oak", 0x8B5A2B, 0.0, 0.7);
+    var steel = katachi_material(m, "steel", 0x808080, 1.0, 0.4);
+    katachi_paint(m, part, oak);
+    katachi_paint_chosen(m, c, steel);
+    var top = katachi_chosen_face(c, 0);
+    katachi_inset_chosen(m, c, KATACHI_COAT, 0.25, w);
+    var steels = katachi_face_material(m, part, top) == steel;
+    for (var i = 0; i < 4; i = i + 1) { steels = steels + (katachi_face_material(m, part, 6 + i) == steel); }
+    assert_eq(steels, 5, "the frame is made of what the face was made of");
+    # The top is 2 wide and 3 deep and has the whole texture, so 0.25 is an eighth of it across and a twelfth down.
+    var there = 1;
+    for (var i = 0; i < 4; i = i + 1) {
+        var x: f64[3];
+        katachi_vertex_place(m, part, katachi_face_vertex(m, part, top, i), &x);
+        katachi_face_uv(m, part, top, i, &uv);
+        if (f64_abs(uv[0] - (x[0] + 1.0) / 2.0) > 0.000000000000001) { there = 0; }
+        if (f64_abs(uv[1] - (x[2] + 1.5) / 3.0) > 0.000000000000001) { there = 0; }
+    }
+    assert_eq(there, 1, "the texture stays where it was");
+    katachi_choice_drop(w);
+    # On a board of wood, half a metre to one width of the picture, a wall has the scale of the face it hangs from.
+    part = box(m, c, 0.0, 1.0, 0.0);
+    katachi_uv_box(m, part, 0.5);
+    top = katachi_chosen_face(c, 0);
+    katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w);
+    var right = 1;
+    var folded = 1;
+    var l: KatachiLinks;
+    katachi_links(m, part, &l);
+    for (var i = 0; i < 4; i = i + 1) {
+        var k = katachi_chosen_face(w, i);
+        var p: f64[8];
+        for (var j = 0; j < 4; j = j + 1) { katachi_face_uv(m, part, k, j, &p + 16 * j); }
+        var hu: f64 = p[0] - p[6];
+        var hv: f64 = p[1] - p[7];
+        if (f64_sqrt(hu * hu + hv * hv) != 0.5) { right = 0; }       # 0.25 m
+        # Corner by corner it hangs from the edge of the face.
+        var over, at = katachi_across(&l, k, 2);
+        katachi_face_uv(m, part, over, at, &uv);
+        if (over != top || uv[0] != p[6] || uv[1] != p[7]) { folded = 0; }
+        # Away from the middle of the face, which is at (0, 0).
+        if (p[0] * p[0] + p[1] * p[1] <= p[6] * p[6] + p[7] * p[7]) { folded = 0; }
+        # Counter-clockwise from outside, with v down: the picture is not mirrored.
+        if ((p[2] - p[0]) * (p[5] - p[1]) - (p[4] - p[0]) * (p[3] - p[1]) >= 0.0) { folded = 0; }
+    }
+    assert_eq(right, 1, "a wall of 0.25 m takes half of the picture");
+    assert_eq(folded, 1, "...folded down from the edge, and not mirrored");
+    katachi_links_drop(&l);
+    katachi_choice_drop(w);
+    part = box(m, c, 0.0, 1.0, 0.0);
+    katachi_uv_fit(m, part, KATACHI_ALL, 1.0, 0.0, 0.0, 1.0);        # mirrored
+    katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w);
+    folded = 1;
+    for (var i = 0; i < 4; i = i + 1) {
+        if (!(_katachi_uv_sum(m, katachi_chosen_face(w, i)) > 0.0)) { folded = 0; }
+    }
+    assert_eq(folded, 1, "a mirrored picture stays mirrored on the walls");
+    katachi_choice_drop(w);
+
+    test_group("where the light breaks");
+    part = box(m, c, 0.0, 1.0, 0.0);
+    katachi_inset_chosen(m, c, KATACHI_COAT, 0.25, w);
+    assert_eq(marks(m, w, 0) * 100 + marks(m, w, 1) * 10 + marks(m, w, 2), 400, "a frame is flat: only the old rim");
+    katachi_choice_drop(w);
+    katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w);
+    assert_eq(marks(m, w, 0) * 100 + marks(m, w, 1) * 10 + marks(m, w, 2), 444, "a knob on it has twelve sharp edges");
+    katachi_choice_drop(w);
+    # A box whose upper rim is marked on the side of its top only. The top leaves, and its mark stays there.
+    part = box(m, c, 0.0, 1.0, 0.0);
+    for (var k = 0; k < 4; k = k + 1) {
+        var upper: *KatachiCorner = _katachi_corner_of(m, part, k, 2);
+        upper.sharp = 0;
+    }
+    katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w);
+    assert_eq(marks(m, w, 0) * 10 + marks(m, w, 2), 44, "a mark that only the pushed face had is kept on both rims");
+    katachi_choice_drop(w);
+    for (var sides = 8; sides < 25; sides = sides + 16) {
+        katachi_drop(m);
+        katachi_choice_drop(c);
+        katachi_cylinder(m, "log", 1.0, 1.0, sides);
+        look(m, c, 0.0, 1.0, 0.0);
+        katachi_extrude_chosen(m, c, KATACHI_COAT, 1.0, w);
+        assert_eq(marks(m, w, 1) * 100 + marks(m, w, 2), sides, "a cylinder grows, and its side stays round");
+        # So its normals are those of a cylinder: straight away from the axis.
+        var n: KatachiNormals;
+        var worst: f64 = 0.0;
+        katachi_normals(m, &n);
+        for (var i = 0; i < sides; i = i + 1) {
+            var f: *KatachiFace = _katachi_face_of(m, 1, katachi_chosen_face(w, i));
+            for (var j = 0; j < 4; j = j + 1) {
+                var v: *KatachiVertex = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first + j));
+                var d: *f64 = _katachi_f64s(n.corners + 24 * (f.first + j));
+                var off: f64 = f64_abs(d[0] - v.x) + f64_abs(d[1]) + f64_abs(d[2] - v.z);
+                if (off > worst) { worst = off; }
+            }
+        }
+        katachi_normals_drop(&n);
+        assert(worst < 0.00000000000001, "...in its normals, too");
+        katachi_choice_drop(w);
+    }
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 16, 9);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    katachi_keep_farthest(m, c, 1.0, 0.0, 0.0);
+    var studs = katachi_chosen(c);
+    katachi_extrude_chosen(m, c, KATACHI_EACH, 0.25, w);
+    assert_eq(marks(m, w, 0) * 100 + marks(m, w, 1) * 10 + marks(m, w, 2), 444 * studs, "a stud on a ball has edges");
+    katachi_choice_drop(w);
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 0.0, 0.0, 1.0);
+    katachi_inset_chosen(m, c, KATACHI_COAT, 0.25, w);
+    assert_eq(marks(m, w, 1), 2, "where a frame goes over the edge of the box, that is as sharp as it was");
+    return katachi_choice_drop(w);
+}
+
+# What is refused, and that nothing changes then.
+fn refuse(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var zero: f64 = 0.0;
+
+    test_group("what is refused");
+    var part = box(m, c, 0.0, 1.0, 0.0);
+    refused(m, c, 0, KATACHI_COAT, zero / zero, KATACHI_ERR_SIZE, "a distance that is no number");
+    refused(m, c, 0, 3, 0.5, KATACHI_ERR_SIZE, "a way of pushing that there isn't");
+    refused(m, c, 0, KATACHI_COAT, 999999999.75, KATACHI_ERR_SIZE, "too far away");
+    refused(m, c, 1, KATACHI_COAT, 0.0, KATACHI_ERR_SIZE, "a frame without a width");
+    refused(m, c, 1, KATACHI_COAT, -0.5, KATACHI_ERR_SIZE, "...or less than that");
+    refused(m, c, 1, KATACHI_COAT, 1.0, KATACHI_ERR_FOLD, "half as wide as the box");
+    refused(m, c, 1, KATACHI_COAT, 5.0, KATACHI_ERR_FOLD, "wider than the box");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, c), KATACHI_ERR_CHOICE, "one record for both choices");
+    assert_eq(katachi_chosen(c), 1, "...which keeps what it had");
+    m.error = KATACHI_ERR_NONE;
+    var edges: KatachiChoice;
+    katachi_choose_edges(m, part, &edges);
+    refused(m, &edges, 0, KATACHI_COAT, 0.5, KATACHI_ERR_CHOICE, "edges aren't pushed");
+    refused(m, &edges, 1, KATACHI_COAT, 0.1, KATACHI_ERR_CHOICE, "...nor inset");
+    katachi_choice_drop(&edges);
+    _katachi_choose(m, c, 6, 0);
+    refused(m, c, 0, KATACHI_COAT, 0.5, KATACHI_ERR_CHOICE, "a choice that is too old");
+
+    test_group("walls that would lie on something");
+    box(m, c, 0.0, 1.0, 0.0);
+    refused(m, c, 0, KATACHI_COAT, -0.5, KATACHI_ERR_FOLD, "the top of a box pushed in along its sides");
+    katachi_turn(m, 1, KATACHI_X, 37.0);
+    katachi_turn(m, 1, KATACHI_Y, 11.0);
+    refused(m, c, 0, KATACHI_BLOCK, -0.5, KATACHI_ERR_FOLD, "...also when the box is turned");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, 0), KATACHI_ERR_NONE, "...and out it goes");
+    part = box(m, c, 0.0, 1.0, 0.0);
+    also(m, part, c, 1.0, 0.0, 0.0);
+    also(m, part, c, -1.0, 0.0, 0.0);
+    refused(m, c, 0, KATACHI_BLOCK, 0.5, KATACHI_ERR_FOLD, "top, left and right go up, and slide over their own walls");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, 0), KATACHI_ERR_NONE, "...but not as a coat");
+    # Two triangles over one edge. The upright one looks ahead, the other up and back, so together they look straight
+    # up: the upright one would slide up over the walls on its lower sides.
+    katachi_drop(m);
+    katachi_part(m, "wedge");
+    katachi_vertex(m, -1.0, 1.0, 0.0);
+    katachi_vertex(m, 1.0, 1.0, 0.0);
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 0.0, 0.0, -1.0);
+    _katachi_small(m, 2, 1, 0, -1);
+    _katachi_small(m, 0, 1, 3, -1);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    refused(m, c, 0, KATACHI_BLOCK, 0.5, KATACHI_ERR_FOLD, "...and so does one side of a wedge");
+    # The wedge upside down: the upright side slides up away from its walls, which go on flat from it. Whether another
+    # face stands in front of that plane or behind it, there is room on one side.
+    for (var side = 1; side > -2; side = side - 2) {
+        katachi_drop(m);
+        katachi_part(m, "trough");
+        katachi_vertex(m, -1.0, 0.0, 0.0);
+        katachi_vertex(m, 1.0, 0.0, 0.0);
+        katachi_vertex(m, 0.0, 1.0, 0.0);
+        katachi_vertex(m, 0.0, 1.0, 1.0);
+        katachi_vertex(m, 1.0, 1.0, f64_from(side));
+        _katachi_small(m, 0, 1, 2, -1);
+        _katachi_small(m, 1, 0, 3, -1);
+        _katachi_small(m, 2, 1, 4, -1);
+        katachi_choice_drop(c);
+        katachi_choice_drop(w);
+        katachi_choose_faces(m, 1, c);
+        katachi_choose_faces(m, 1, w);
+        katachi_keep_farthest(m, w, 1.0, 0.0, 0.0);
+        katachi_choice_without(m, c, w);
+        katachi_choice_drop(w);
+        assert_eq(katachi_chosen(c), 2, "both sides of a trough");
+        assert_eq(katachi_extrude_chosen(m, c, KATACHI_BLOCK, 0.25, 0), KATACHI_ERR_NONE, "...slide up");
+    }
+    # A ridge between two strips, pushed into the ground: at its feet it goes down and away from itself. The strips are
+    # flat, or fall off by 60 degrees, and it still sinks in behind them. Upright ones are the walls of a house, and its
+    # roof would sink along them.
+    for (var steep = 0; steep < 3; steep = steep + 1) {
+        katachi_drop(m);
+        katachi_part(m, "ridge");
+        for (var i = 0; i < 10; i = i + 1) {
+            var y: f64 = f64_from(i / 2 == 2);
+            var x: f64 = f64_from(i / 2);
+            if (i / 2 == 0 || i / 2 == 4) { y = -1.75 * f64_from(steep); }
+            if (steep == 2 && i < 2) { x = 1.0; }
+            if (steep == 2 && i > 7) { x = 3.0; }
+            katachi_vertex(m, x, y, -f64_from(i % 2));
+        }
+        for (var i = 0; i < 4; i = i + 1) { _katachi_small(m, 2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1); }
+        katachi_choice_drop(c);
+        katachi_choose_faces(m, 1, c);
+        katachi_keep_farthest(m, c, 0.0, 1.0, 0.0);
+        assert_eq(katachi_chosen(c), 2, "the two sides of a ridge");
+        if (steep == 2) {
+            refused(m, c, 0, KATACHI_BLOCK, -0.25, KATACHI_ERR_FOLD, "...stay on their house");
+            continue;
+        }
+        assert_eq(katachi_extrude_chosen(m, c, KATACHI_BLOCK, -0.25, 0), KATACHI_ERR_NONE, "...sink into the ground");
+    }
+    katachi_drop(m);
+    angle(m);
+    look(m, c, 0.0, 1.0, 0.0);
+    katachi_keep_farthest(m, c, 1.0, 0.0, 0.0);
+    assert_eq(katachi_chosen(c), 1, "the lower step of an L");
+    refused(m, c, 0, KATACHI_COAT, 0.5, KATACHI_ERR_FOLD, "...pushed up along the higher one");
+    var both: Measure;
+    also(m, 1, c, 1.0, 0.0, 0.0);
+    katachi_choose_faces(m, 1, w);
+    katachi_keep_farthest(m, w, 1.0, 0.0, 0.0);
+    katachi_choice_without(m, c, w);
+    katachi_choice_drop(w);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, 0), KATACHI_ERR_NONE, "both sides of the corner go out");
+    measure(m, 1, 1, &both);
+    # The corner of the L moves from (1, 1) to (1.5, 1.5): 4 - 0.5² is left.
+    assert_close(both.volume, 3.75, 1, "...and fill it");
+    assert_eq(both.open, 0, "...closed");
+    box(m, c, 0.0, 1.0, 0.0);
+    katachi_drop(m);
+    katachi_part(m, "two squares");                  # that lie side by side
+    for (var i = 0; i < 6; i = i + 1) { katachi_vertex(m, f64_from(i % 3), 0.0, -f64_from(i / 3)); }
+    _katachi_small(m, 0, 1, 4, 3);
+    _katachi_small(m, 1, 2, 5, 4);
+    look(m, c, 0.0, 1.0, 0.0);
+    refused(m, c, 0, KATACHI_EACH, 0.5, KATACHI_ERR_FOLD, "two flat neighbours, each by itself: a gap of no width");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_BLOCK, 0.5, 0), KATACHI_ERR_NONE, "...but not together");
+    assert_eq(katachi_part_faces(m, 1), 8, "with six walls");
+    # A groove: two faces that meet in an inner corner. Pushed out each by itself, they would run into each other.
+    katachi_drop(m);
+    katachi_part(m, "groove");
+    katachi_vertex(m, -1.0, 1.0, 1.0);
+    katachi_vertex(m, 0.0, 0.0, 1.0);
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, -1.0, 1.0, 0.0);
+    katachi_vertex(m, 1.0, 1.0, 1.0);
+    katachi_vertex(m, 1.0, 1.0, 0.0);
+    _katachi_small(m, 0, 1, 2, 3);
+    _katachi_small(m, 1, 4, 5, 2);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    refused(m, c, 0, KATACHI_EACH, 0.25, KATACHI_ERR_FOLD, "the sides of a groove, each by itself");
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, 0), KATACHI_ERR_NONE, "...but as a coat");
+    var x: f64[3];
+    katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, 0, 1), &x);
+    assert_close(x[1], 0.25 * f64_sqrt(2.0), 1, "whose bottom rises by 0.25 · √2");
+
+    test_group("shapes that can't do it evenly");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 8, 5);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    refused(m, c, 0, KATACHI_BLOCK, 0.5, KATACHI_ERR_FOLD, "a whole ball looks nowhere");
+    refused(m, c, 0, KATACHI_COAT, -1.0, KATACHI_ERR_FOLD, "...and turns inside out beyond its middle");
+    katachi_vertex_to(m, 1, 12, -0.6, 0.3, -0.6);    # a dent, so that four planes no longer meet in a point
+    katachi_choice_drop(w);
+    refused(m, c, 0, KATACHI_COAT, 0.1, KATACHI_ERR_FOLD, "a dented ball can't have an even coat");
+    katachi_keep_looking(m, c, 0.0, 1.0, 0.0, 60.0);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_BLOCK, 0.1, 0), KATACHI_ERR_NONE, "as a block it can go anywhere");
+    katachi_drop(m);
+    # A roof whose ridge is not square to its lower edge: its two sides can't have one frame that is as wide everywhere.
+    katachi_part(m, "roof");
+    katachi_vertex(m, -1.0, 0.0, 0.0);
+    katachi_vertex(m, 0.5, 1.0, 1.0);
+    katachi_vertex(m, 0.0, 1.0, -2.0);
+    katachi_vertex(m, -1.0, 0.0, -2.0);
+    katachi_vertex(m, 2.0, 0.0, 0.0);
+    _katachi_small(m, 0, 1, 2, -1);
+    _katachi_small(m, 1, 4, 2, -1);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    refused(m, c, 1, KATACHI_COAT, 0.01, KATACHI_ERR_FOLD, "one frame around the bent sides of a crooked roof");
+    assert_eq(katachi_inset_chosen(m, c, KATACHI_EACH, 0.01, 0), KATACHI_ERR_NONE, "one in each is fine");
+    katachi_drop(m);
+    katachi_part(m, "flat");
+    for (var i = 0; i < 4; i = i + 1) { katachi_vertex(m, f64_from(i), 0.0, 0.0); }
+    _katachi_small(m, 0, 1, 2, -1);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 1, c);
+    refused(m, c, 0, KATACHI_COAT, 0.5, KATACHI_ERR_FLAT, "a face without area looks nowhere");
+
+    test_group("nothing chosen, and after an error");
+    box(m, c, 1.0, 1.0, 0.0);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, w) + katachi_inset_chosen(m, c, KATACHI_EACH, 0.5, w), 0,
+      "nothing is chosen, and that is no error");
+    assert_eq(katachi_part_faces(m, 1) * 10 + katachi_chosen(w), 60, "...so nothing happens");
+    refused(m, c, 0, KATACHI_COAT, 0.0, KATACHI_ERR_SIZE, "...but a wrong number is one all the same");
+    box(m, c, 0.0, 1.0, 0.0);
+    katachi_move(m, 9, 0.0, 0.0, 0.0);
+    assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, w), KATACHI_ERR_PART, "after an error nothing is done");
+    assert_eq(katachi_part_faces(m, 1) * 10 + katachi_chosen(w), 60, "...at all");
+    return katachi_choice_drop(w);
+}
+
+var seed = 88172645463325252;
+
+# A pseudo-random number from `low` to `high` (Marsaglia's xorshift64), in 4096 steps.
+fn between(low: f64, high: f64): f64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return low + (high - low) * f64_from((seed >> 20) & 4095) / 4096.0;
+}
+
+# The width at which the outline of `n` points at `at`, counter-clockwise, first has no room for a frame. Its sides
+# move inward together. Either one of them gets shorter until nothing is left, or a corner that turns inward runs into
+# another side. (The first event of a straight skeleton: Aichholzer, Aurenhammer 1996, "Straight skeletons for general
+# polygonal figures in the plane".)
+fn room(at: *f64, n): f64 {
+    var least: f64 = 1000000.0;
+    var ways: f64[64];                               # how each corner moves when the sides move by 1
+    var turns: f64[32];
+    var units: f64[64];
+    var lengths: f64[32];
+    for (var i = 0; i < n; i = i + 1) {
+        var j = (i + 1) % n;
+        var x: f64 = at[2 * j] - at[2 * i];
+        var y: f64 = at[2 * j + 1] - at[2 * i + 1];
+        lengths[i] = f64_sqrt(x * x + y * y);
+        units[2 * i] = x / lengths[i];
+        units[2 * i + 1] = y / lengths[i];
+    }
+    for (var i = 0; i < n; i = i + 1) {
+        var b = (i + n - 1) % n;                     # inward from a side is (-y, x)
+        var by: f64 = 1.0 + units[2 * i] * units[2 * b] + units[2 * i + 1] * units[2 * b + 1];
+        turns[i] = units[2 * b] * units[2 * i + 1] - units[2 * b + 1] * units[2 * i];
+        ways[2 * i] = -(units[2 * i + 1] + units[2 * b + 1]) / by;
+        ways[2 * i + 1] = (units[2 * i] + units[2 * b]) / by;
+    }
+    for (var i = 0; i < n; i = i + 1) {
+        var j = (i + 1) % n;
+        var closing: f64 = (ways[2 * i] - ways[2 * j]) * units[2 * i]
+        + (ways[2 * i + 1] - ways[2 * j + 1]) * units[2 * i + 1];
+        if (closing > 0.0) { if (lengths[i] / closing < least) { least = lengths[i] / closing; } }
+    }
+    for (var v = 0; v < n; v = v + 1) {
+        if (turns[v] >= 0.0) { continue; }
+        for (var i = 0; i < n; i = i + 1) {
+            var j = (i + 1) % n;
+            if (i == v || j == v) { continue; }
+            var off: f64 = (at[2 * v + 1] - at[2 * i + 1]) * units[2 * i] - (at[2 * v] - at[2 * i]) * units[2 * i + 1];
+            var by: f64 = 1.0 - (ways[2 * v + 1] * units[2 * i] - ways[2 * v] * units[2 * i + 1]);
+            if (off < 0.0 || by <= 0.0) { continue; }
+            var w: f64 = off / by;
+            # Where the corner is then, along that side, and where the side's ends are.
+            var x: f64 = at[2 * v] + w * ways[2 * v];
+            var y: f64 = at[2 * v + 1] + w * ways[2 * v + 1];
+            var a: f64 = (x - at[2 * i] - w * ways[2 * i]) * units[2 * i]
+            + (y - at[2 * i + 1] - w * ways[2 * i + 1]) * units[2 * i + 1];
+            var b: f64 = (at[2 * j] + w * ways[2 * j] - x) * units[2 * i]
+            + (at[2 * j + 1] + w * ways[2 * j + 1] - y) * units[2 * i + 1];
+            if (a >= 0.0 && b >= 0.0 && w < least) { least = w; }
+        }
+    }
+    return least;
+}
+
+# Random shapes, whose limits and sizes a formula knows.
+fn random(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    test_group("frames in random outlines");
+    var at: f64[64];
+    var tried = 0;
+    var short = 0;
+    var wide = 0;
+    var sizes = 0;
+    var places = 0;
+    var inward = 0;
+    for (var round = 0; round < 300; round = round + 1) {
+        var n = 3 + round % 13;
+        for (var i = 0; i < n; i = i + 1) {
+            var turn: f64 = 6.283185307179586 * (f64_from(i) + between(-0.3, 0.3)) / f64_from(n);
+            var long: f64 = between(0.3, 2.0);
+            at[2 * i] = long * ganita_f64_cos_cr(turn);
+            at[2 * i + 1] = long * ganita_f64_sin_cr(turn);
+        }
+        for (var i = 0; i < n; i = i + 1) {
+            var a = 2 * ((i + n - 1) % n);
+            var b = 2 * ((i + 1) % n);
+            var turn: f64 = (at[2 * i] - at[a]) * (at[b + 1] - at[2 * i + 1])
+            - (at[2 * i + 1] - at[a + 1]) * (at[b] - at[2 * i]);
+            inward = inward + (turn < 0.0);
+        }
+        var most: f64 = room(&at, n);
+        katachi_drop(m);
+        if (plate(m, &at, n) == 0) { continue; }     # a triangle or so that is no outline
+        tried = tried + 1;
+        look(m, c, 0.0, 0.0, 1.0);
+        katachi_turn(m, 1, KATACHI_X, between(0.0, 360.0));
+        katachi_turn(m, 1, KATACHI_Y, between(0.0, 360.0));
+        var face = katachi_chosen_face(c, 0);
+        katachi_uv_box(m, 1, 1.0);
+        var whole: f64 = area(m, c);
+        var picture: f64 = _katachi_uv_sum(m, face);
+        if (katachi_inset_chosen(m, c, KATACHI_EACH, 1.0001 * most, w) != KATACHI_ERR_FOLD) { wide = wide + 1; }
+        m.error = KATACHI_ERR_NONE;
+        katachi_choice_drop(w);
+        if (katachi_inset_chosen(m, c, KATACHI_EACH, 0.9999 * most, w) != KATACHI_ERR_NONE) {
+            short = short + 1;
+            continue;
+        }
+        if (close(area(m, c) + area(m, w), whole, 1000) == 0) { sizes = sizes + 1; }
+        # The texture lies evenly, so each piece takes as much of the picture as of the face.
+        for (var i = 0; i < n; i = i + 1) { picture = picture - _katachi_uv_sum(m, katachi_chosen_face(w, i)); }
+        if (f64_abs(picture - _katachi_uv_sum(m, face)) > 0.00000000001) { places = places + 1; }
+        katachi_choice_drop(w);
+    }
+    assert(tried > 290 && inward > 500, "300 outlines, in which many corners turn inward");
+    assert_eq(wide, 0, "a frame that is a ten-thousandth too wide is refused, every time");
+    assert_eq(short, 0, "...and one that is a ten-thousandth narrower is made");
+    assert_eq(sizes, 0, "the frame and the face are as large as the face was");
+    assert_eq(places, 0, "...in the texture, too");
+
+    test_group("coats on random tetrahedra");
+    var wrong = 0;
+    var made = 0;
+    for (var round = 0; round < 200; round = round + 1) {
+        katachi_drop(m);
+        katachi_part(m, "tetrahedron");
+        for (var i = 0; i < 4; i = i + 1) {
+            katachi_vertex(m, between(-1.0, 1.0), between(-1.0, 1.0), between(-1.0, 1.0));
+        }
+        _katachi_small(m, 0, 1, 2, -1);
+        _katachi_small(m, 0, 2, 3, -1);
+        _katachi_small(m, 0, 3, 1, -1);
+        _katachi_small(m, 1, 3, 2, -1);
+        var was: Measure;
+        var now: Measure;
+        measure(m, 1, 1, &was);
+        if (was.volume < 0.0) {
+            _katachi_flip(m, 1);
+            was.volume = -was.volume;
+        }
+        if (was.volume < 0.01) { continue; }
+        katachi_choice_drop(c);
+        katachi_choose_faces(m, 1, c);
+        # Three times the volume is the surface times the radius of the ball inside. A coat only makes it larger, or
+        # smaller, and a coat inward as thick as that radius leaves nothing.
+        var inside: f64 = 3.0 * was.volume / was.area;
+        var thick: f64 = between(-0.95, 1.0) * inside;
+        if (thick == 0.0) { continue; }
+        var grown: f64 = 1.0 + thick / inside;
+        if (katachi_extrude_chosen(m, c, KATACHI_COAT, thick, 0) != KATACHI_ERR_NONE) { wrong = wrong + 1; }
+        measure(m, 1, 1, &now);
+        if (close(now.volume, was.volume * grown * grown * grown, 100000) == 0 || now.open != 0) { wrong = wrong + 1; }
+        if (katachi_extrude_chosen(m, c, KATACHI_COAT, -1.0001 * grown * inside, 0) != KATACHI_ERR_FOLD) {
+            wrong = wrong + 1;
+        }
+        m.error = KATACHI_ERR_NONE;
+        # And on two of its faces: both are further out, whatever way the edge between them runs.
+        katachi_choice_drop(c);
+        c.part = 1;
+        var other = 1 + round % 3;
+        _katachi_choose(m, c, other - 1, 0);
+        _katachi_choose(m, c, other, 0);
+        var a: f64 = far(m, other - 1);
+        var b: f64 = far(m, other);
+        if (katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w) != KATACHI_ERR_NONE) { wrong = wrong + 1; }
+        if (close(far(m, other - 1), a + 0.25, 1000) == 0 || close(far(m, other), b + 0.25, 1000) == 0) {
+            wrong = wrong + 1;
+        }
+        measure(m, 1, 1, &now);
+        if (katachi_chosen(w) != 4 || now.open != 0 || now.euler != 2) { wrong = wrong + 1; }
+        katachi_choice_drop(w);
+        made = made + 1;
+    }
+    assert(made > 100, "more than a hundred that aren't too flat");
+    return assert_eq(wrong, 0, "each grows or shrinks as it must, and is refused where nothing would be left");
+}
+
+# Every allocation refused in turn: the error, the mesh as it was, and nothing left behind.
+fn starve(m: *KatachiMesh, c: *KatachiChoice, inset, how) {
+    var steps = 0;
+    var clean = 1;
+    var made: KatachiChoice;
+    while (steps < 100) {
+        katachi_drop(m);
+        katachi_choice_drop(c);
+        katachi_sphere(m, "ball", 1.0, 8, 5);
+        katachi_box(m, "behind", 1.0, 1.0, 1.0);
+        katachi_choose_faces(m, 1, c);
+        katachi_keep_looking(m, c, 0.0, 1.0, 0.0, 70.0);
+        var k: KatachiBuf;
+        keep(m, &k);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var code = 0;
+        if (inset == 1) { code = katachi_inset_chosen(m, c, how, 0.05, &made); }
+        else { code = katachi_extrude_chosen(m, c, how, 0.1, &made); }
+        fl_fail_after(-1);
+        if (code != KATACHI_ERR_NONE) {
+            if (code != KATACHI_ERR_MEMORY || unchanged(m, &k) == 0 || katachi_chosen(&made) != 0) { clean = 0; }
+        }
+        katachi_choice_drop(&made);
+        if (fl_live_count() != held) { clean = 0; }
+        katachi_buf_drop(&k);
+        if (code == KATACHI_ERR_NONE) { break; }
+        steps = steps + 1;
+    }
+    assert(steps > 9 && steps < 100, "refused at some steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    var w: KatachiChoice;
+    katachi_init(&m);
+    memset(&c, 0, sizeof(KatachiChoice));
+    memset(&w, 0, sizeof(KatachiChoice));
+    push(&m, &c, &w);
+    inset(&m, &c, &w);
+    dress(&m, &c, &w);
+    refuse(&m, &c, &w);
+    random(&m, &c, &w);
+    test_group("memory refused at every step");
+    starve(&m, &c, 0, KATACHI_BLOCK);
+    starve(&m, &c, 0, KATACHI_COAT);
+    starve(&m, &c, 1, KATACHI_EACH);
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&w);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

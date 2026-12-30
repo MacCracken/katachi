@@ -42,8 +42,8 @@ build/lamp check                               # holes, flipped faces and other 
 build/lamp build lamp.glb --set height=2       # write the model
 ```
 
-[Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, every basic shape, what outlines become, and
-the mine cart.
+[Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, every basic shape, what outlines become, what
+pushing and insetting faces makes, and the mine cart.
 
 ![A plate with holes, a vase, a pipe, a hull, steps and a disc with bolts](docs/images/solids.png)
 

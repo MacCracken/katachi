@@ -1,0 +1,108 @@
+# edits.cyr — what becomes of simple shapes when their faces are inset and pushed: a crate, a gear, an acorn and a post.
+#
+# Build it:   cyrius build examples/edits.cyr build/edits
+# Use it:     build/edits build edits.glb --set frame=0.12 --set teeth=24
+
+include "src/lib.cyr"
+
+# Its parameters.
+fn declare(p: *KatachiParams) {
+    katachi_number(p, "frame", 0.07, 0.01, 0.2, "how wide the boards around the crate's sides are, in metres");
+    katachi_whole(p, "teeth", 16, 5, 60, "how many teeth the gear has");
+    katachi_whole(p, "steps", 3, 0, 5, "how many steps the post has at its foot");
+    return 0;
+}
+
+# A crate: every side has a frame of its own, and what is inside of it lies deeper.
+fn crate(m: *KatachiMesh, frame: f64, board, panel) {
+    var part = katachi_box(m, "crate", 0.8, 0.7, 0.6);
+    katachi_paint(m, part, board);
+    var c: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    katachi_inset_chosen(m, &c, KATACHI_EACH, frame, 0);
+    katachi_extrude_chosen(m, &c, KATACHI_EACH, -0.03, 0);
+    katachi_paint_chosen(m, &c, panel);              # the choice still names what was pushed
+    katachi_choice_drop(&c);
+    katachi_move(m, part, 0.0, 0.35, 0.0);
+    return part;
+}
+
+# A gear: every side of a disc becomes a tooth. Its lids get a hub.
+fn gear(m: *KatachiMesh, teeth, metal) {
+    var part = katachi_cylinder(m, "gear", 0.28, 0.12, teeth);
+    katachi_paint(m, part, metal);
+    var c: KatachiChoice;
+    var lids: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    katachi_choose_faces(m, part, &lids);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
+    katachi_keep_looking(m, &lids, 0.0, -1.0, 0.0, 1.0);
+    katachi_choice_with(m, &lids, &c);
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, part, &c);
+    katachi_choice_without(m, &c, &lids);
+    katachi_extrude_chosen(m, &c, KATACHI_EACH, 0.07, 0);
+    katachi_choice_drop(&c);
+    katachi_inset_chosen(m, &lids, KATACHI_COAT, 0.16, 0);
+    katachi_extrude_chosen(m, &lids, KATACHI_COAT, 0.04, 0);
+    katachi_choice_drop(&lids);
+    katachi_turn(m, part, KATACHI_X, 90.0);
+    katachi_move(m, part, 0.0, 0.35, 0.0);
+    return part;
+}
+
+# An acorn: the upper third of a long ball gets a coat, which is its cup, and the faces around the pole become the stem.
+fn acorn(m: *KatachiMesh, nut, cup) {
+    var part = katachi_sphere(m, "acorn", 0.25, 24, 16);
+    katachi_paint(m, part, nut);
+    katachi_scale(m, part, 1.0, 1.3, 1.0);
+    var c: KatachiChoice;
+    var walls: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 62.0);
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.035, &walls);
+    katachi_choice_with(m, &walls, &c);              # the cup and its rim
+    katachi_paint_chosen(m, &walls, cup);
+    katachi_keep_farthest(m, &c, 0.0, 1.0, 0.0);
+    katachi_extrude_chosen(m, &c, KATACHI_BLOCK, 0.12, 0);
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&walls);
+    katachi_move(m, part, 0.0, 0.325, 0.0);
+    return part;
+}
+
+# A post on a foot with steps: one box, and the same face inset and pushed again and again.
+fn post(m: *KatachiMesh, steps, stone) {
+    var part = katachi_box(m, "post", 0.6, 0.1, 0.6);
+    katachi_paint(m, part, stone);
+    katachi_move(m, part, 0.0, 0.05, 0.0);
+    var top: KatachiChoice;
+    katachi_choose_faces(m, part, &top);
+    katachi_keep_looking(m, &top, 0.0, 1.0, 0.0, 1.0);
+    for (var i = 0; i < steps; i = i + 1) {
+        katachi_inset_chosen(m, &top, KATACHI_COAT, 0.04, 0);
+        katachi_extrude_chosen(m, &top, KATACHI_COAT, 0.06, 0);
+    }
+    katachi_inset_chosen(m, &top, KATACHI_COAT, 0.05, 0);
+    katachi_extrude_chosen(m, &top, KATACHI_COAT, 0.7, 0);
+    katachi_choice_drop(&top);
+    return part;
+}
+
+# All four in a row.
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var board = katachi_material(m, "board", 0x9A6A3C, 0.0, 0.7);
+    var panel = katachi_material(m, "panel", 0xC79A5E, 0.0, 0.6);
+    var steel = katachi_material(m, "steel", 0xB8BDC2, 1.0, 0.4);
+    var nut = katachi_material(m, "nut", 0xA8702A, 0.0, 0.35);
+    var cup = katachi_material(m, "cup", 0x5E4A2E, 0.0, 0.9);
+    var stone = katachi_material(m, "stone", 0x8A8F94, 0.0, 0.9);
+    katachi_move(m, crate(m, katachi_param(p, "frame"), board, panel), -1.3, 0.0, 0.0);
+    katachi_move(m, gear(m, katachi_param_whole(p, "teeth"), steel), -0.4, 0.0, 0.0);
+    katachi_move(m, acorn(m, nut, cup), 0.4, 0.0, 0.0);
+    katachi_move(m, post(m, katachi_param_whole(p, "steps"), stone), 1.2, 0.0, 0.0);
+    return 0;
+}
+
+var r = katachi_main("edits", &declare, &build);
+sys_exit_group(r);

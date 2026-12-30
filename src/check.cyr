@@ -304,8 +304,9 @@ fn _katachi_check_places(m: *KatachiMesh, r: *KatachiReport, cut: *i64): i64 {
     return ok;
 }
 
-# Twice the area of face `k` in the texture; it may turn inward.
-fn _katachi_uv_area(m: *KatachiMesh, k): f64 {
+# Twice the area of face `k` in the texture; it may turn inward. Below 0 when it lies there the right way around, since
+# v runs down, and above 0 when it is mirrored.
+fn _katachi_uv_sum(m: *KatachiMesh, k): f64 {
     var f: *KatachiFace = _katachi_face_at(m, k);
     var sum: f64 = 0.0;
     var o: *KatachiCorner = _katachi_corner_at(m, f.first);
@@ -314,7 +315,7 @@ fn _katachi_uv_area(m: *KatachiMesh, k): f64 {
         var b: *KatachiCorner = _katachi_corner_at(m, i + 1);
         sum = sum + (a.u - o.u) * (b.v - o.v) - (b.u - o.u) * (a.v - o.v);
     }
-    return f64_abs(sum);
+    return sum;
 }
 
 # Everything but what the mesh itself refuses: 1, or 0 when memory is refused.
@@ -338,7 +339,7 @@ fn _katachi_check_all(m: *KatachiMesh, r: *KatachiReport): i64 {
             ok = _katachi_found_face(m, r, KATACHI_FLAT_FACE, k);
             sound[f.part] = 0;
         }
-        if ((p.textured > 0 || _katachi_mapped(m, f.material) == 1) && _katachi_uv_area(m, k) == 0.0 && ok == 1) {
+        if ((p.textured > 0 || _katachi_mapped(m, f.material) == 1) && _katachi_uv_sum(m, k) == 0.0 && ok == 1) {
             ok = _katachi_found_face(m, r, KATACHI_NO_UV, k);
         }
     }

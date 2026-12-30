@@ -35,3 +35,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0012](0012-pictures-are-given.md) | katachi takes pictures as they are, and reads them when the model is built | — |
 | [0013](0013-vertices-carry-numbers.md) | Vertices carry numbers that katachi doesn't understand | — |
 | [0014](0014-faces-are-chosen-by-what-they-are-like.md) | Faces and edges are chosen by what they are like | — |
+| [0015](0015-edits-keep-the-numbers.md) | An edit keeps the numbers there are, and is refused where it can't be done evenly | — |

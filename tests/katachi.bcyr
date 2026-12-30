@@ -101,6 +101,30 @@ fn read(name: cstring, what, segments, rings, rounds) {
     return 0;
 }
 
+# Times `rounds` edits of a ball, each on a new one: 0 pushes the upper third out as a coat, 1 every face by itself, 2
+# insets every face.
+fn edit(name: cstring, what, segments, rings, rounds) {
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        ball(&m, segments, rings);
+        katachi_choose_faces(&m, 1, &c);
+        if (what == 0) { katachi_keep_looking(&m, &c, 0.0, 1.0, 0.0, 60.0); }
+        bench_start(b);
+        if (what == 0) { katachi_extrude_chosen(&m, &c, KATACHI_COAT, 0.1, 0); }
+        if (what == 1) { katachi_extrude_chosen(&m, &c, KATACHI_EACH, 0.1, 0); }
+        if (what == 2) { katachi_inset_chosen(&m, &c, KATACHI_EACH, 0.00001, 0); }
+        bench_stop(b);
+        katachi_choice_drop(&c);
+    }
+    if (katachi_error(&m) != KATACHI_ERR_NONE) { println("an edit was refused"); }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -121,6 +145,12 @@ fn main(): i64 {
     read("ball_65k_links", 0, 256, 256, 5);
     read("ball_65k_edges", 1, 256, 256, 5);
     read("ball_65k_bent", 2, 256, 256, 5);
+    edit("ball_1k_coat", 0, 32, 32, 50);
+    edit("ball_1k_each", 1, 32, 32, 50);
+    edit("ball_1k_inset", 2, 32, 32, 50);
+    edit("ball_65k_coat", 0, 256, 256, 3);
+    edit("ball_65k_each", 1, 256, 256, 3);
+    edit("ball_65k_inset", 2, 256, 256, 3);
     return 0;
 }
 

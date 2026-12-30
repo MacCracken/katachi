@@ -147,6 +147,97 @@ fn choose(m: *KatachiMesh, part) {
     return 0;
 }
 
+# The edges of `part` that only one face has, and those that more than two have.
+fn loose(m: *KatachiMesh, part): (i64, i64) {
+    var l: KatachiLinks;
+    var open = 0;
+    var crowded = 0;
+    if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) { return (-1, -1); }
+    for (var i = 0; i < l.corners; i = i + 1) {
+        open = open + (load64(l.many + 8 * i) == 1);
+        crowded = crowded + (load64(l.many + 8 * i) > 2);
+    }
+    katachi_links_drop(&l);
+    return (open, crowded);
+}
+
+# A number that changes with every byte of the mesh's vertices, corners and faces (FNV-1a, by words).
+fn mesh_sum(m: *KatachiMesh): i64 {
+    var sum = 0xCBF29CE484222325;
+    var b: *KatachiBuf = _katachi_vertices(m);
+    for (var i = 0; i < b.len * sizeof(KatachiVertex); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
+    b = _katachi_corners(m);
+    for (var i = 0; i < b.len * sizeof(KatachiCorner); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
+    b = _katachi_faces(m);
+    for (var i = 0; i < b.len * sizeof(KatachiFace); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
+    return sum;
+}
+
+var edited = 0;                                      # edits that were done, and that were refused
+var unedited = 0;
+var broken = 0;                                      # edits that broke a promise
+
+# 1 when the model can be written: it has no error, and each of its faces can be cut into triangles.
+fn writable(m: *KatachiMesh): i64 {
+    var out: KatachiBuf;
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    katachi_buf_init(&out);
+    var ok = katachi_glb(m, &out, 0) == KATACHI_ERR_NONE;
+    katachi_buf_drop(&out);
+    m.error = KATACHI_ERR_NONE;
+    return ok;
+}
+
+# Pushes or insets chosen faces, by numbers that often don't suit them. What is refused changes nothing. What is done
+# opens nothing, leaves nothing that can't be written, and gives two choices that are good for the next edit.
+fn edit(m: *KatachiMesh, part) {
+    var c: *KatachiChoice = faces();
+    var made: KatachiChoice;
+    if (katachi_parts(m) == 0) {
+        if (part == 1) { katachi_box(m, "box", size(), size(), size()); }
+        elif (below(2) == 0) { katachi_sphere(m, "ball", size(), count(), count()); }
+        else { katachi_cylinder(m, "log", size(), size(), count()); }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    }
+    if (below(8) > 0 && katachi_parts(m) > 0) {
+        katachi_choice_drop(c);
+        katachi_choose_faces(m, 1 + below(katachi_parts(m)), c);
+        var k = below(8);
+        if (k < 3) { katachi_keep_looking(m, c, size() - size(), size() - size(), size() - size(), 40.0 * size()); }
+        elif (k < 7) { katachi_keep_farthest(m, c, size() - size(), size() - size(), size() - size()); }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    }
+    var had = katachi_part_faces(m, c.part);
+    if (had > 90) { return 0; }                      # an edit can make five faces of one
+    var good = 0;
+    if (below(3) == 0) { good = writable(m); }
+    var before = mesh_sum(m);
+    var open, crowded = loose(m, c.part);
+    m.error = KATACHI_ERR_NONE;
+    var how = below(3);
+    if (below(30) == 0) { how = 3; }                 # which there isn't
+    var by: f64 = size() / f64_from(1 + below(100));
+    var inset = below(2);
+    if (below(3 + 20 * inset) == 0) { by = -by; }
+    var bad = 0;
+    if (inset == 1) { bad = katachi_inset_chosen(m, c, how, by, &made); }
+    else { bad = katachi_extrude_chosen(m, c, how, by, &made); }
+    if (bad != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before || katachi_chosen(&made) != 0) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return katachi_choice_drop(&made);
+    }
+    edited = edited + (katachi_chosen(c) > 0);
+    var open_now, crowded_now = loose(m, c.part);
+    if (crowded == 0 && (open_now != open || crowded_now != 0)) { broken = broken + 1; }
+    if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    if (katachi_part_faces(m, c.part) != had + katachi_chosen(&made)) { broken = broken + 1; }
+    if (katachi_chosen(&made) > 0 && katachi_chosen_face(&made, 0) != had) { broken = broken + 1; }
+    if (katachi_choice_with(m, &made, c) != KATACHI_ERR_NONE) { broken = broken + 1; }
+    return katachi_choice_drop(&made);
+}
+
 # Reads every part of the model, edge by edge: 1 when going across an edge twice leads back to it, and there are as many
 # edges to choose as the faces have between them.
 fn readable(m: *KatachiMesh): i64 {
@@ -183,7 +274,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(33);
+    var k = below(38);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -198,7 +289,8 @@ fn step(m: *KatachiMesh) {
     if (k == 28) { katachi_map(m, 1 + below(2), 1 + below(3), picture, 14 + below(3)); }
     if (k == 10) { katachi_sharpen(m, part, size() * 40.0); }
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
-    if (k >= 30) { choose(m, part); }
+    if (k >= 30 && k < 33) { choose(m, part); }
+    if (k >= 33) { for (var i = below(4); i >= 0; i = i - 1) { edit(m, part); } }
     if (k == 11) {
         katachi_part(m, "by hand");
         var n = below(7) + 3;
@@ -307,6 +399,10 @@ fn main() {
             step(&m);
             if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
         }
+        if (broken > 0) {
+            println("fuzz: an edit left a hole or a face that can't be written, or was refused and changed something");
+            return 1;
+        }
         if (m.error == KATACHI_ERR_NONE && readable(&m) == 0) {
             println("fuzz: a model whose edges don't fit together");
             return 1;
@@ -373,6 +469,10 @@ fn main() {
     print(" tables, ", 9);
     fmt_int(chosen);
     print(" faces and edges chosen, ", 25);
+    fmt_int(edited);
+    print(" edits done, ", 13);
+    fmt_int(unedited);
+    print(" edits refused, ", 16);
     fmt_int(refused);
     println(" models refused");
     return 0;

@@ -317,3 +317,57 @@ fn katachi_sharp(m: *KatachiMesh, k): i64 {
     c.sharp = 1;
     return KATACHI_ERR_NONE;
 }
+
+# ── more of a part that is there already ────────────────────────────────────────────────────────────────────────────
+
+# Makes room at the end of `part` for as many more vertices, corners and faces, all zero, and moves what lies behind it.
+# Everything keeps its number in its part. The first new corner in the mesh, or -1 with an error noted and nothing
+# changed.
+fn _katachi_grow(m: *KatachiMesh, part, vertices, corners, faces): i64 {
+    var vb: *KatachiBuf = _katachi_vertices(m);
+    var cb: *KatachiBuf = _katachi_corners(m);
+    var fb: *KatachiBuf = _katachi_faces(m);
+    var ok = _katachi_buf_room(vb, vb.len + vertices, sizeof(KatachiVertex));
+    if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + corners, sizeof(KatachiCorner)); }
+    if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + faces, sizeof(KatachiFace)); }
+    if (ok == 0) {
+        _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+        return -1;
+    }
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var v = p.first_vertex + p.vertices;             # the first of each that lies behind the part
+    var f = p.first_face + p.faces;
+    var c = cb.len;
+    if (f < fb.len) {
+        var next: *KatachiFace = _katachi_face_at(m, f);
+        c = next.first;
+    }
+    _katachi_gap_at(vb, v, vertices, sizeof(KatachiVertex));
+    _katachi_gap_at(cb, c, corners, sizeof(KatachiCorner));
+    _katachi_gap_at(fb, f, faces, sizeof(KatachiFace));
+    for (var i = c + corners; i < cb.len; i = i + 1) {
+        var corner: *KatachiCorner = _katachi_corner_at(m, i);
+        corner.vertex = corner.vertex + vertices;
+    }
+    for (var i = f + faces; i < fb.len; i = i + 1) {
+        var face: *KatachiFace = _katachi_face_at(m, i);
+        face.first = face.first + corners;
+    }
+    for (var i = part + 1; i <= katachi_parts(m); i = i + 1) {
+        var other: *KatachiPart = _katachi_part_at(m, i);
+        other.first_vertex = other.first_vertex + vertices;
+        other.first_face = other.first_face + faces;
+    }
+    p.vertices = p.vertices + vertices;
+    p.faces = p.faces + faces;
+    return c;
+}
+
+# Opens a gap of `n` zeroed elements before element `at` of a buffer that has room for them.
+fn _katachi_gap_at(b: *KatachiBuf, at, n, size): i64 {
+    var from = b.ptr + at * size;
+    memmove(from + n * size, from, (b.len - at) * size);
+    memset(from, 0, n * size);
+    b.len = b.len + n;
+    return 0;
+}
