@@ -1,0 +1,208 @@
+# foreign.cyr — a .glb from anywhere as a mesh, so that katachi_check can look at it.
+#
+# view/scene.cyr reads the file: soorat's strict loader checks it, its size and memory have limits, and its meshes come
+# in their places. Here they become parts. A file has a vertex again for each of its normals and places in the texture;
+# those that lie at the same place are one here, or every edge would be open. What a file calls a primitive are the
+# faces of one material.
+#
+# The file may come from a stranger, so nothing that is in it is believed.
+
+# The most triangles that are looked at. The check takes its time: about 10 s for a million.
+const KF_MAX_TRIANGLES = 4000000;
+
+# mesh: what the file becomes. first: the first vertex of the part that is being made. slots: a table of its vertices by
+# their places, a word each: a vertex and 1, or 0. size: how many slots, a power of 2. flat: how many triangles had two
+# corners at one place, and at which one the first was, in which part.
+struct KfForeign { mesh: *KatachiMesh; slots: KatachiBuf; size; many; flat; flat_part; flat_at: f64[3]; }
+
+fn _kf_slots(f: *KfForeign): *KatachiBuf { var p = f; return p + offsetof(KfForeign, slots); }
+fn _kf_flat_at(f: *KfForeign): *f64 { var p = f; return p + offsetof(KfForeign, flat_at); }
+
+# A slot for the place at `p`, 3 f64 (Fowler, Noll, Vo's hash, by words).
+fn _kf_hash(p, size): i64 {
+    var h = 0xCBF29CE484222325;
+    for (var i = 0; i < 24; i = i + 8) { h = (h ^ load64(p + i)) * 0x100000001B3; }
+    return (h ^ (h >> 32)) & (size - 1);
+}
+
+# Makes the table larger when it is half full: 1, or 0 when memory is refused.
+fn _kf_room(f: *KfForeign): i64 {
+    if (2 * f.many < f.size) { return 1; }
+    var size = 2 * f.size;
+    if (size < 1024) { size = 1024; }
+    var slots: *KatachiBuf = _kf_slots(f);
+    katachi_buf_drop(slots);
+    if (_katachi_buf_add(slots, size, 8) == 0) { return 0; }
+    f.size = size;
+    var m: *KatachiMesh = f.mesh;
+    var p: *KatachiPart = _katachi_part_at(m, katachi_parts(m));
+    var to: *i64 = _katachi_i64s(slots.ptr);
+    for (var i = 0; i < p.vertices; i = i + 1) {
+        var at = _kf_hash(_katachi_vertex_at(m, p.first_vertex + i), size);
+        while (to[at] != 0) { at = (at + 1) & (size - 1); }
+        to[at] = i + 1;
+    }
+    return 1;
+}
+
+# The vertex at the place `p`, by its number in the part: one that is there, or a new one. -1 when memory is refused, or
+# the place is none that a mesh takes, which the mesh has noted then.
+fn _kf_vertex(f: *KfForeign, p: *f64): i64 {
+    if (_kf_room(f) == 0) { return -1; }
+    var m: *KatachiMesh = f.mesh;
+    var part: *KatachiPart = _katachi_part_at(m, katachi_parts(m));
+    var to: *i64 = _katachi_i64s(f.slots.ptr);
+    var at = _kf_hash(p, f.size);
+    while (to[at] != 0) {
+        if (memeq(_katachi_vertex_at(m, part.first_vertex + to[at] - 1), p, 24) == 1) { return to[at] - 1; }
+        at = (at + 1) & (f.size - 1);
+    }
+    var v = katachi_vertex(m, p[0], p[1], p[2]);
+    if (v < 0) { return -1; }
+    to[at] = v + 1;
+    f.many = f.many + 1;
+    return v;
+}
+
+# The text at `key` of `v` as the name of a part, at `out`, which has room for 128 bytes: 1, or 0 when it has none.
+fn _kf_name(v, key: cstring, out): i64 {
+    var t = _kv_get(v, key);
+    if (t == 0) { return 0; }
+    if (bayan_json_v_is_str(t) == 0) { return 0; }
+    var s: Str = bayan_json_v_str(t);
+    var n = str_len(s);
+    if (n > 127) { n = 127; }
+    memcpy(out, str_data(s), n);
+    store8(out + n, 0);
+    while (n > 0 && _katachi_utf8(out) == 0) {       # it was cut within a letter
+        n = n - 1;
+        store8(out + n, 0);
+    }
+    return load8(out) != 0;
+}
+
+# What view/scene.cyr calls for each node, and for each mesh of it: 1, or 0 when it can't go on.
+fn _kf_take(f: *KfForeign, s: *KvScene, node, mesh, md, t: *f64): i64 {
+    var m: *KatachiMesh = f.mesh;
+    if (md == 0) {
+        var name: u8[160];
+        if (_kf_name(node, "name", &name) == 0) {
+            if (_kf_name(mesh, "name", &name) == 0) {
+                memcpy(&name, "mesh ", 5);
+                fmt_int_buf(katachi_parts(m) + 1, &name + 5);
+            }
+        }
+        var slots: *KatachiBuf = _kf_slots(f);
+        if (slots.len > 0) { memset(slots.ptr, 0, 8 * slots.len); }
+        f.many = 0;
+        return katachi_part(m, &name) > 0;
+    }
+    if (m.error != KATACHI_ERR_NONE) { return 1; }   # that is what will be said of it
+    if (s.triangles > KF_MAX_TRIANGLES) { return 1; }
+    var n = load64(md + 8);
+    var count = load64(md + 24) / 3 * 3;
+    var id = load64(md + 32) + 1;
+    if (id < 1 || id > katachi_materials(m)) { id = 0; }
+    var ids: *i64 = _katachi_i64s(_katachi_words(n));
+    if (ids == 0) { return 0; }
+    for (var i = 0; i < n; i = i + 1) {
+        var from = load64(md) + i * _KV_VERTEX;
+        var x: f64 = f32_to(load32(from));
+        var y: f64 = f32_to(load32(from + 4));
+        var z: f64 = f32_to(load32(from + 8));
+        var p: f64[3];
+        for (var r = 0; r < 3; r = r + 1) {
+            p[r] = t[4 * r] * x + t[4 * r + 1] * y + t[4 * r + 2] * z + t[4 * r + 3] + 0.0;
+        }
+        ids[i] = _kf_vertex(f, &p);
+        if (ids[i] < 0) {
+            fl_free(ids);
+            return m.error != KATACHI_ERR_NONE && m.error != KATACHI_ERR_MEMORY;
+        }
+    }
+    # A mirror turns the triangles around: they are turned back.
+    var det: f64 = t[0] * (t[5] * t[10] - t[6] * t[9]) - t[1] * (t[4] * t[10] - t[6] * t[8])
+    + t[2] * (t[4] * t[9] - t[5] * t[8]);
+    var list = load64(md + 16);
+    for (var i = 0; i < count && m.error == KATACHI_ERR_NONE; i = i + 3) {
+        var tri: i64[3];
+        for (var k = 0; k < 3; k = k + 1) { tri[k] = ids[load32(list + (i + k) * 4)]; }
+        if (tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0]) {      # it has no area, and no edges either
+            if (f.flat == 0) {
+                f.flat_part = katachi_parts(m);
+                katachi_vertex_place(m, f.flat_part, tri[0], _kf_flat_at(f));
+            }
+            f.flat = f.flat + 1;
+            continue;
+        }
+        var turn = det < 0.0;
+        if (turn == 1) {
+            var x = tri[1];
+            tri[1] = tri[2];
+            tri[2] = x;
+        }
+        if (katachi_face(m, &tri, 3) < 0) { break; }
+        for (var k = 0; k < 3; k = k + 1) {
+            var c = k;
+            if (turn == 1 && k > 0) { c = 3 - k; }
+            var at = load64(md) + load32(list + (i + c) * 4) * _KV_VERTEX;
+            katachi_uv(m, k, f32_to(load32(at + 24)), f32_to(load32(at + 28)));
+        }
+        var g: *KatachiFace = _katachi_face_at(m, katachi_faces(m) - 1);
+        g.material = id;
+    }
+    fl_free(ids);
+    return m.error != KATACHI_ERR_MEMORY;
+}
+
+# Gives the mesh the materials of the scene, as far as the check asks for them: whether both sides are seen, and whether
+# there are pictures. 1, or 0 when memory is refused.
+fn _kf_materials(m: *KatachiMesh, s: *KvScene): i64 {
+    for (var i = 0; i < kv_materials(s) - 1; i = i + 1) {            # the last one is for faces without any
+        var a: *KvMaterial = kv_material(s, i);
+        var id = katachi_material(m, "a material", 0x808080, 0.0, 0.5);
+        if (a.two_sided == 1) { katachi_two_sided(m, id); }
+        if (a.image >= 0 || a.surface >= 0) {        # any picture will do
+            katachi_map(m, id, KATACHI_COLOR_MAP, "\x89PNG\r\n\x1A\n\0\0\0\0", 12);
+        }
+    }
+    return m.error == KATACHI_ERR_NONE;
+}
+
+# Reads the `len` bytes of a .glb at `bytes` into the empty mesh `m`: 0, or why that can't be done. A place that no mesh
+# takes is no reason: it is the mesh's error then, and katachi_check says so. `f` is a new record, for kf_check. `s` was
+# made by kv_init; it can be used again after kv_drop.
+fn kf_read(f: *KfForeign, s: *KvScene, m: *KatachiMesh, bytes, len): cstring {
+    memset(f, 0, sizeof(KfForeign));
+    f.mesh = m;
+    s.taker = &_kf_begin;
+    s.taken = f;
+    var bad = kv_read(s, bytes, len);
+    if (bad == 0 && s.triangles > KF_MAX_TRIANGLES) { bad = "it has too many triangles to look at"; }
+    katachi_buf_drop(_kf_slots(f));
+    return bad;
+}
+
+# The first call of _kf_take: by then the materials are there.
+fn _kf_begin(f: *KfForeign, s: *KvScene, node, mesh, md, t: *f64): i64 {
+    if (_kf_materials(f.mesh, s) == 0) { return 0; }
+    s.taker = &_kf_take;
+    return _kf_take(f, s, node, mesh, md, t);
+}
+
+# Checks what kf_read has made, as katachi_check does, into the new record `r`. Triangles with two corners at one place
+# count as faces without area. KATACHI_ERR_NONE or KATACHI_ERR_MEMORY.
+fn kf_check(f: *KfForeign, r: *KatachiReport): i64 {
+    var m: *KatachiMesh = f.mesh;
+    # A mesh that is nothing but such triangles has no faces, and a part without any can't be written.
+    var bad = katachi_check(m, r);
+    if (bad != KATACHI_ERR_NONE || f.flat == 0) { return bad; }
+    if (_katachi_found(r, KATACHI_FLAT_FACE, f.flat_part, -1, _kf_flat_at(f), 0) == 0) {
+        katachi_report_drop(r);
+        return KATACHI_ERR_MEMORY;
+    }
+    var counts: *KatachiBuf = _katachi_report_counts(r);
+    var at = counts.ptr + 8 * KATACHI_FLAT_FACE;
+    store64(at, load64(at) + f.flat - 1);
+    return KATACHI_ERR_NONE;
+}

@@ -68,13 +68,18 @@ jobs:
     needs: [look, ci]
     if: ${{ !cancelled() && needs.look.result == 'success' && (needs.look.outputs.passed == 'true' || needs.ci.result == 'success') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
         with:
           persist-credentials: false
+      - uses: ./.github/actions/cyrius
+
+      - name: The tool, for each platform
+        # CI has tested it on all three, from the same sources.
+        run: bash scripts/gates.sh tools
 
       - name: Extract changelog
         # Pull the tagged section out of CHANGELOG.md for the release body.
@@ -86,12 +91,13 @@ jobs:
       - name: Source tarball + checksums
         # The source tarball + SHA256SUMS are what `cyrius deps` fetches and
         # sha256-verifies downstream — without them this project cannot be
-        # consumed as a dependency. This is the release artifact: a library has no binary.
+        # consumed as a dependency.
         env:
           NAME: ${{ github.event.repository.name }}
         run: |
           git archive --format=tar.gz --prefix="$NAME-$GITHUB_REF_NAME/" -o "$NAME-$GITHUB_REF_NAME.tar.gz" HEAD
-          sha256sum "$NAME-$GITHUB_REF_NAME.tar.gz" > SHA256SUMS
+          mv build/tools/* .
+          sha256sum "$NAME-$GITHUB_REF_NAME".tar.gz "$NAME-$GITHUB_REF_NAME"-* > SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1 (pinned — the release-integrity hardening item)
@@ -100,5 +106,8 @@ jobs:
           body_path: ${{ runner.temp }}/release-body.md
           files: |
             ${{ github.event.repository.name }}-${{ github.ref_name }}.tar.gz
+            ${{ github.event.repository.name }}-${{ github.ref_name }}-x86_64-linux
+            ${{ github.event.repository.name }}-${{ github.ref_name }}-aarch64-linux
+            ${{ github.event.repository.name }}-${{ github.ref_name }}-x86_64-windows.exe
             SHA256SUMS
           fail_on_unmatched_files: true

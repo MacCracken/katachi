@@ -7,7 +7,7 @@
 # The parts run at the same time:
 #   hygiene   format, lint, comments, dist/; and before every part lib/ is compared with cyrius.lock
 #   elf       the suites on x86_64 Linux
-#   models    the sample models there, their commands, and Khronos's validator
+#   models    the sample models there, their commands, Khronos's validator, and the tool with its lists of steps
 #   aarch64   suites and sample models on aarch64 Linux: by qemu, or as they are on such a machine
 #   pe        the same on Windows, by wine. It is two parts in one: pe-build makes the programs, and pe-run runs them,
 #             on Windows itself when Git's bash calls it there with the build/gates/pe of a Linux machine
@@ -24,6 +24,8 @@
 #   bash scripts/gates.sh pictures     # the approved pictures; look at them before you commit them
 # After a change in src/ write the bundles in dist/ again with
 #   bash scripts/gates.sh bundles
+# and for a release, the tool for each platform goes into build/tools with
+#   bash scripts/gates.sh tools
 set -u
 cd "$(dirname "$0")/.." || exit 2
 OUT=build/gates
@@ -51,6 +53,8 @@ MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --s
     "urn:build --images ../../../.. --set detail=2"
     "bracket:build" "bracket:build --set soft=0 --set bore=0.03 --set cell=0.003 --set triangles=0"
     "cart:build --set pose=1" "cart:table")
+# Models that are lists of steps. Together they have every call of the library.
+LISTS=(examples/mug.cyml tests/lists/*.cyml tests/lists/*.toml)
 
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
@@ -192,6 +196,7 @@ build_models() { # build_models <dir> [flags...]
     for name in stool shapes solids edits radio nets urn bracket cart; do
         cyrius build "$@" "examples/$name.cyr" "$dir/$name$end" > "$dir/$name.log" 2>&1 & jobs+=($!)
     done
+    steps_build "$@" programs/katachi.cyr "$dir/katachi$end" > "$dir/katachi.log" 2>&1 & jobs+=($!)
     for i in "${jobs[@]}"; do wait "$i" || { tail -n 5 "$dir"/*.log; return 1; }; done
     ! grep -q 'warning:' "$dir"/*.log || { grep 'warning:' "$dir"/*.log | head -5; return 1; }
 }
@@ -206,20 +211,33 @@ run_models() ( # run_models <dir> <how to run>
         # shellcheck disable=SC2086 # the parameters are words
         $how ./"$exe" "$command" "$1.$(kind "$entry")" $rest > "$1.told" && $how ./"$exe" check $rest > "$1.check" \
             || { cat "$1.told" "$1.check"; echo "$entry"; return 1; }
+        # The tool finds nothing in the file either.
+        [ "$(kind "$entry")" = cyr ] || $how ./"$tool" check "$1.glb" > "$1.check" || { cat "$1.check"; echo "$entry"; return 1; }
     }
-    each one_model "${!MODELS[@]}"
+    one_list_here() {
+        # shellcheck disable=SC2086 # no word where it runs by itself
+        $how ./"$tool" build "../../../../$1" "$(basename "$1").glb" --images ../../../.. > "$(basename "$1").told" \
+            || { echo "the list $1"; return 1; }
+    }
+    tool=katachi
+    [ ! -f katachi.exe ] || tool=katachi.exe
+    each one_model "${!MODELS[@]}" && each one_list_here "${LISTS[@]}"
 )
-sums() { # sums <dir> : a line for each of MODELS
+sums() { # sums <dir> : a line for each of MODELS and of LISTS
     local i sum
     for i in "${!MODELS[@]}"; do
         sum=$(sha256sum "$1/models/$i.$(kind "${MODELS[$i]}")") || return 1
         echo "${sum%% *}  ${MODELS[$i]}"
     done
+    for i in "${LISTS[@]}"; do
+        sum=$(sha256sum "$1/models/$(basename "$i").glb") || return 1
+        echo "${sum%% *}  $i"
+    done
 }
 same_bytes() { # same_bytes <dir> : they are what tests/golden/models.sha256 says, on every target
     sums "$1" > "$1/models.sums" || { echo "a sample model is missing"; return 1; }
     diff "$1/models.sums" tests/golden/models.sha256 || { echo "the bytes of the sample models"; return 1; }
-    echo "${#MODELS[@]} files, nothing wrong with their models, and their bytes are the same as everywhere"
+    echo "${#MODELS[@]} models and ${#LISTS[@]} lists of steps, and their files have the same bytes as everywhere"
 }
 
 # `check` names each mistake of the broken models and exits with 1, and a command that can't be done leaves no file.
@@ -267,29 +285,87 @@ picture_current() {
 }
 
 # Each list of steps, the same in the other format, and the program that is written from it make the same bytes. The lists
-# in tests/lists have every call of the library's table, so its functions get what the compiler gives them.
-LISTS=(examples/mug.cyml tests/lists/*.cyml tests/lists/*.toml)
+# have every call of the library's table, so its functions get what the compiler gives them.
 lists() {
-    local dir=$OUT/order/lists
-    mkdir -p "$dir"
-    steps_build tests/models/play.cyr "$dir/play" > "$dir/play.log" 2>&1 && ! grep 'warning:' "$dir/play.log" \
-        || { tail -5 "$dir/play.log"; return 1; }
+    mkdir -p "$OUT/order/lists"
     diff <(sed -n 's/^do = "\(.*\)"$/\1/p' "${LISTS[@]}" | sort -u) \
         <(sed -n 's/^    \(return \)\?_katachi_call("\([a-z_0-9]*\)".*/\2/p' src/calls.cyr | sort -u) \
         || { echo "a call that is in no list"; return 1; }
     each one_list "${LISTS[@]}"
 }
 one_list() {
-    local at i
+    local at i tool=$OUT/order/katachi
     at=$OUT/order/lists/$(basename "${1%.*}")
-    "${at%/*}/play" "$1" "$at.glb" "$at.toml" "$at.cyr" && "${at%/*}/play" "$at.toml" "$at.2.glb" "$at.2.toml" "$at.2.cyr" \
-        && cmp "$at.glb" "$at.2.glb" && cmp "$at.toml" "$at.2.toml" && cmp "$at.cyr" "$at.2.cyr" \
-        || { echo "the list $1 in both formats"; return 1; }
+    "$tool" build "$1" "$at.glb" && "$tool" convert "$1" "$at.toml" && "$tool" build "$at.toml" "$at.2.glb" \
+        && "$tool" convert "$at.toml" "$at.cyml" && "$tool" convert "$at.cyml" "$at.2.toml" && "$tool" program "$1" "$at.cyr" \
+        && cmp "$at.glb" "$at.2.glb" && cmp "$at.toml" "$at.2.toml" || { echo "the list $1 in both formats"; return 1; }
     for i in src/lib.cyr src/lib_solid.cyr lib/bayan.cyr lib/hashmap.cyr lib/abaco.cyr src/lib_steps.cyr; do
         echo "include \"$i\""
     done | cat - "$at.cyr" > "$at.whole.cyr"
-    steps_build "$at.whole.cyr" "$at" > "$at.log" 2>&1 && ! grep 'warning:' "$at.log" && "$at" build "$at.3.glb" > /dev/null \
+    steps_build "$at.whole.cyr" "$at" > "$at.log" 2>&1 && ! grep 'warning:' "$at.log" && "$at" build "$at.3.glb" \
         && cmp "$at.glb" "$at.3.glb" || { tail -3 "$at.log"; echo "the program from the list $1"; return 1; }
+}
+
+# What `katachi new` writes can be built and has no mistakes, wherever its parameters stand, and names what this
+# repository is built with.
+new_model() {
+    local tool dir="$OUT/order/new" i w
+    tool="$PWD/$OUT/order/katachi"
+    [ "$("$tool" version)" = "katachi $(cat VERSION)" ] || { echo "the version of the tool"; return 1; }
+    diff <(sed -n '/^\[deps.hisab\]/,/^$/p; /^cyrius = /p' cyrius.cyml) \
+        <(sed -n '/^\[deps.hisab\]/,/^$/p; /^cyrius = /p' programs/starter/cyrius.cyml) || { echo "the versions in a new project"; return 1; }
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    (
+        cd "$dir" || exit 1
+        "$tool" new a-bowl && "$tool" new bowl.cyml && "$tool" new bowl2.toml || exit 1
+        grep -q "^tag = \"$(cat ../../../../VERSION)\"\$" a-bowl/cyrius.cyml || { echo "its version of katachi"; exit 1; }
+        # The tag of a version that isn't out yet isn't there, so this one is taken.
+        sed -i '/^\[deps.katachi\]/,$ { s|^git = .*|path = "../../../../.."|; /^tag = /d; }' a-bowl/cyrius.cyml
+        (cd a-bowl && cyrius build > build.log 2>&1 && ! grep 'warning:' build.log && cyrius fmt --check src/main.cyr > /dev/null) \
+            || { tail -5 a-bowl/build.log; exit 1; }
+        for w in "" "--set width=0.16 --set wall=0.015" "--set width=0.5 --set height=0.06 --set wall=0.015" "--set height=0.3 --set wall=0.004" \
+            "--set width=0.16 --set height=0.06 --set wall=0.015 --set sides=6" "--set width=0.5 --set height=0.3 --set sides=128"; do
+            # shellcheck disable=SC2086 # the parameters are words
+            a-bowl/build/a-bowl check $w && "$tool" check bowl.cyml $w && "$tool" check bowl2.toml $w || { echo "the new model with $w"; exit 1; }
+        done
+        # What is there already stays.
+        for i in a-bowl bowl.cyml bowl2.toml ../x x/y -x "" .cyml; do
+            ! "$tool" new "$i" > /dev/null 2>&1 || { echo "katachi new $i"; exit 1; }
+        done
+        [ "$(ls | wc -l)" -eq 3 ] || { ls; exit 1; }
+    )
+}
+
+# Files that are none, lists that fail, and wrong command lines.
+tool_mistakes() {
+    local tool="$OUT/order/katachi" none="$OUT/order/none" i
+    head -c 500 "$OUT/order/lists/mug.glb" > "$OUT/order/cut.glb"
+    for i in "$OUT/order/cut.glb" "$none.glb" scripts/gates.sh; do
+        "$tool" check "$i" > /dev/null 2>&1
+        [ $? -eq 1 ] || { echo "a file that is none: $i"; return 1; }
+    done
+    "$tool" check "$OUT/order/lists/hand.glb" --json | grep -q '{"name":"open_edge","part":"2nd ground"' || { echo "an open edge"; return 1; }
+    "$tool" check "$OUT/order/lists/mug.glb" --triangles 100 | grep -q '^too_many_triangles: ' || { echo "too many triangles"; return 1; }
+    sed 's/width \/ 2/widht \/ 2/' examples/mug.cyml > "$OUT/order/wrong.cyml"
+    "$tool" build "$OUT/order/wrong.cyml" "$none" 2> "$OUT/order/wrong.told"
+    [ $? -eq 1 ] && [ ! -e "$none" ] && grep -q '^mug: .*: step 2, cylinder, radius: widht (there is no slider with this name)$' "$OUT/order/wrong.told" \
+        || { cat "$OUT/order/wrong.told"; echo "a list that fails"; return 1; }
+    for i in "" "check" "build examples/mug.cyml" "build $none" "params" "convert examples/mug.cyml $none" "program examples/mug.cyml" \
+        "params examples/mug.cyml --set width=9" "check examples/mug.cyml more" "new" "version now" "check a.glb --triangles few"; do
+        # shellcheck disable=SC2086 # the options are words
+        "$tool" $i > /dev/null 2>&1
+        [ $? -eq 2 ] && [ ! -e "$none" ] || { echo "a wrong command line: $i"; return 1; }
+    done
+}
+part_tool() {
+    mkdir -p "$OUT/order"
+    steps_build programs/katachi.cyr "$OUT/order/katachi" > "$OUT/order/katachi.log" 2>&1 && ! grep 'warning:' "$OUT/order/katachi.log" \
+        || { tail -5 "$OUT/order/katachi.log"; return 1; }
+    new_model > "$OUT/order/new.log" 2>&1 & local new=$!
+    lists > "$OUT/order/lists.log" 2>&1 || { tail -5 "$OUT/order/lists.log"; return 1; }
+    tool_mistakes || return 1
+    wait "$new" || { tail -5 "$OUT/order/new.log"; return 1; }
 }
 
 part_models() {
@@ -302,11 +378,11 @@ part_models() {
     mistakes & jobs+=($!)
     pictures_missing & jobs+=($!)
     picture_current & jobs+=($!)
-    lists & jobs+=($!)
+    part_tool & jobs+=($!)
     for t in "${jobs[@]}"; do wait "$t" || bad "the sample models: building, checking, or the order of the cart's table"; done
     same_bytes "$OUT/elf" || bad "the sample models on elf"
     echo "3 mistakes named, and the cart's table drawn in the right order"
-    echo "${#LISTS[@]} lists of steps, and the programs written from them make the same bytes"
+    echo "the programs written from ${#LISTS[@]} lists make the same bytes, and a new model has no mistakes"
     if [ -z "$VALIDATOR" ]; then skip gltf_validator; return; fi
     each validated "$OUT"/elf/models/*.glb || exit 1
     echo "Khronos's validator: no errors, no warnings"
@@ -407,6 +483,19 @@ part_view() {
 if [ "${1:-}" = bundles ]; then
     bundles
     exit $?
+fi
+
+# The tool for a release, for each platform, in build/tools.
+if [ "${1:-}" = tools ]; then
+    at="build/tools/katachi-$(cat VERSION)"
+    rm -rf build/tools
+    mkdir -p build/tools
+    steps_build programs/katachi.cyr "$at-x86_64-linux" && steps_build --aarch64 programs/katachi.cyr "$at-aarch64-linux" \
+        && steps_build --win programs/katachi.cyr "$at-x86_64-windows.exe" || exit 1
+    chmod +x build/tools/*
+    [ "$("$at-x86_64-linux" version)" = "katachi $(cat VERSION)" ] || exit 1
+    ls -l build/tools
+    exit 0
 fi
 
 if [ "${1:-}" = golden ]; then

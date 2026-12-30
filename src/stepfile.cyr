@@ -380,17 +380,7 @@ fn katachi_steps_file(m: *KatachiMesh, p: *KatachiParams, path: cstring): i64 {
     var s: KatachiSteps;
     katachi_steps_init(&s);
     if (katachi_steps_load(&s, path) == KATACHI_ERR_NONE) { katachi_steps_run(&s, m, p); }
-    if (s.error != KATACHI_ERR_NONE) {
-        _katachi_fail(m, s.error, 0, -1);
-        if (m.lost == 0) {                           # what is said about it, for the message
-            var why: KatachiBuf;
-            katachi_buf_init(&why);
-            var ok = _katachi_add_text(&why, path) + _katachi_add_text(&why, ": ");
-            ok = ok + katachi_steps_explain(&s, &why) + _katachi_buf_bytes(&why, "\0", 1);
-            if (ok == 4) { m.lost = _katachi_copy_text(why.ptr); }
-            katachi_buf_drop(&why);
-        }
-    }
+    if (m.lost == 0 || s.error != KATACHI_ERR_IMAGE) { _katachi_steps_tell(&s, m, path); }
     katachi_steps_drop(&s);
     return m.error;
 }

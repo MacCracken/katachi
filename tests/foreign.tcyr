@@ -1,0 +1,197 @@
+# foreign.tcyr — files from anywhere as meshes. What katachi has written and reads again has the same mistakes as the
+# mesh it came from; and what other programs do, which katachi doesn't, is written by hand.
+
+include "src/lib.cyr"
+include "view/scene.cyr"
+include "programs/foreign.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# How many problems of `kind` the file in `b` has, or -1 when it can't be read. The mesh that it became stays in `m`.
+fn in_file(s: *KvScene, m: *KatachiMesh, b: *KatachiBuf, kind): i64 {
+    var f: KfForeign;
+    var r: KatachiReport;
+    katachi_drop(m);
+    kv_drop(s);
+    if (kf_read(&f, s, m, b.ptr, b.len) != 0) { return -1; }
+    if (kf_check(&f, &r) != KATACHI_ERR_NONE) { return -2; }
+    var n = katachi_problems(&r, kind);
+    katachi_report_drop(&r);
+    return n;
+}
+
+# 1 when the mesh and its file have as many problems of each kind that a file can have.
+fn as_before(s: *KvScene, m: *KatachiMesh): i64 {
+    var b: KatachiBuf;
+    var back: KatachiMesh;
+    var same = 1;
+    katachi_buf_init(&b);
+    katachi_init(&back);
+    if (katachi_glb(m, &b, 0) != KATACHI_ERR_NONE) { return -1; }
+    for (var kind = KATACHI_OPEN_EDGE; kind <= KATACHI_FLIPPED_FACE + 1; kind = kind + 1) {
+        if (in_file(s, &back, &b, kind) != found(m, kind)) { same = 0; }
+    }
+    if (katachi_parts(&back) != katachi_parts(m) || katachi_vertices(&back) != katachi_vertices(m)) { same = 0; }
+    for (var i = 1; i <= katachi_parts(m) && same == 1; i = i + 1) {
+        same = streq(katachi_part_name(m, i), katachi_part_name(&back, i));
+        var one: Measure;
+        var two: Measure;
+        measure(m, i, i, &one);
+        measure(&back, i, i, &two);
+        if (f64_abs(one.volume - two.volume) > 0.00001 * f64_abs(one.volume) + 0.0000001) { same = 0; }
+        if (one.euler != two.euler) { same = 0; }
+    }
+    katachi_drop(&back);
+    katachi_buf_drop(&b);
+    return same;
+}
+
+# A .glb of the JSON `json` with the `n` bytes at `bin`, into `b`.
+fn glb_of(b: *KatachiBuf, json: cstring, bin, n) {
+    var size = (strlen(json) + 3) & ~3;
+    katachi_buf_drop(b);
+    var p = _katachi_buf_add(b, 28 + size + n, 1);
+    memcpy(p, "glTF", 4);
+    store32(p + 4, 2);
+    store32(p + 8, 28 + size + n);
+    store32(p + 12, size);
+    memcpy(p + 16, "JSON", 4);
+    memset(p + 20, 32, size);
+    memcpy(p + 20, json, strlen(json));
+    store32(p + 20 + size, n);
+    memcpy(p + 24 + size, "BIN\0", 4);
+    memcpy(p + 28 + size, bin, n);
+    return 0;
+}
+
+const HEAD = "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":60}],"
+    + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":48},{\"buffer\":0,\"byteOffset\":48,\"byteLength\":12}],"
+    + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\",\"min\":[0,0,0],"
+    + "\"max\":[1,1,1]},"
+    + "{\"bufferView\":1,\"componentType\":5121,\"count\":12,\"type\":\"SCALAR\"}],";
+
+# A corner of a box as a file: four vertices and four triangles, with `more` behind the parts that are always there. The
+# indices are the 12 bytes at `ids`.
+fn corner(b: *KatachiBuf, head: cstring, more: cstring, ids) {
+    var bin: u8[60];
+    memset(&bin, 0, 60);
+    store32(&bin + 12, f32_from(1.0));
+    store32(&bin + 28, f32_from(1.0));
+    store32(&bin + 44, f32_from(1.0));
+    memcpy(&bin + 48, ids, 12);
+    var t: KatachiBuf;
+    katachi_buf_init(&t);
+    var ok = _katachi_buf_bytes(&t, head, strlen(head)) * _katachi_buf_bytes(&t, more, strlen(more))
+    * _katachi_buf_bytes(&t, "\0", 1);
+    glb_of(b, t.ptr, &bin, 60);
+    return katachi_buf_drop(&t);
+}
+
+const WHOLE = "\x00\x02\x01\x00\x01\x03\x00\x03\x02\x01\x02\x03";
+
+# Files that katachi wrote.
+fn ours(s: *KvScene) {
+    var m: KatachiMesh;
+    katachi_init(&m);
+    test_group("what katachi wrote");
+    var red = katachi_material(&m, "red", 0xFF0000, 0.0, 0.5);
+    katachi_sphere(&m, "ball", 1.0, 12, 8);
+    katachi_box(&m, "Kiste 形", 1.0, 2.0, 3.0);
+    katachi_paint(&m, katachi_cone(&m, "tip", 1.0, 0.0, 1.0, 7), red);
+    katachi_turn(&m, 2, KATACHI_X, 33.0);
+    assert_eq(as_before(s, &m), 1, "whole parts are whole, with their names and volumes, and each vertex once");
+    var c: KatachiChoice;
+    katachi_choose_faces(&m, 2, &c);
+    katachi_keep_looking(&m, &c, 1.0, 0.0, 0.0, 1.0);
+    katachi_paint_chosen(&m, &c, red);
+    katachi_choice_drop(&c);
+    assert_eq(as_before(s, &m), 1, "a part with two materials is one");
+    katachi_scale(&m, 1, -1.0, -1.0, -1.0);
+    assert_eq(as_before(s, &m), 1, "one that is turned over");
+    katachi_plane(&m, "sheet", 1.0, 1.0);
+    assert_eq(as_before(s, &m), 1, "a sheet is open");
+    assert_eq(found(&m, KATACHI_OPEN_EDGE), 4, "...at four edges");
+    katachi_two_sided(&m, red);
+    katachi_paint(&m, 4, red);
+    assert_eq(as_before(s, &m), 1, "...unless both of its sides are seen");
+    assert_eq(found(&m, KATACHI_OPEN_EDGE), 0, "...at none then");
+    return katachi_drop(&m);
+}
+
+# Files as other programs write them.
+fn others(s: *KvScene) {
+    var m: KatachiMesh;
+    var b: KatachiBuf;
+    var f: KfForeign;
+    katachi_init(&m);
+    katachi_buf_init(&b);
+    test_group("what others wrote");
+    corner(&b, HEAD, "\"meshes\":[{\"name\":\"edge\",\"primitives\":[{\"attributes\":{\"POSITION\":0},"
+      + "\"indices\":1}]}],"
+      + "\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}]}", WHOLE);
+    assert_eq(in_file(s, &m, &b, KATACHI_ALL), 0, "a pyramid by hand has no mistakes");
+    assert_streq(katachi_part_name(&m, 1), "edge", "...and is called what its mesh is");
+    var got: Measure;
+    measure(&m, 1, 1, &got);
+    assert_close(got.volume, 1.0 / 6.0, 1000000, "...a sixth of a cube");
+    corner(&b, HEAD, "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}],\"nodes\":["
+      + "{\"mesh\":0,\"name\":\"left\",\"scale\":[-2,1,1]},{\"children\":[2],\"translation\":[5,0,0]},{\"mesh\":0}],"
+      + "\"scenes\":[{\"nodes\":[0,1]}]}", WHOLE);
+    assert_eq(in_file(s, &m, &b, KATACHI_ALL), 0, "one that is mirrored, and one inside of another node");
+    assert_streq(katachi_part_name(&m, 1), "left", "...each is a part, called what its node is");
+    assert_streq(katachi_part_name(&m, 2), "mesh 2", "...or by its number");
+    measure(&m, 1, 1, &got);
+    assert_close(got.volume, 1.0 / 3.0, 1000000, "...the mirror doesn't turn it inside out");
+    var at: f64[3];
+    katachi_vertex_place(&m, 2, 0, &at);
+    assert(at[0] == 5.0, "...and the other is in its place");
+    corner(&b, HEAD, "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}]}", WHOLE);
+    assert_eq(in_file(s, &m, &b, KATACHI_ALL), 0, "without any scene its meshes are looked at");
+
+    test_group("mistakes of others");
+    var one = "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}]}";
+    corner(&b, HEAD, one, "\x00\x02\x01\x00\x01\x03\x00\x03\x02\x01\x01\x03");
+    assert_eq(in_file(s, &m, &b, KATACHI_FLAT_FACE), 1, "a triangle with the same corner twice has no area");
+    assert_eq(in_file(s, &m, &b, KATACHI_OPEN_EDGE), 3, "...and where it should be there is a hole");
+    corner(&b, HEAD, one, "\x00\x02\x01\x00\x01\x03\x00\x03\x02\x01\x03\x02");
+    assert_eq(in_file(s, &m, &b, KATACHI_FLIPPED_FACE), 3, "one that is the wrong way around");
+    corner(&b, HEAD, one, "\x00\x00\x00\x01\x01\x01\x02\x02\x02\x03\x03\x03");
+    assert_eq(in_file(s, &m, &b, KATACHI_FLAT_FACE) * 10 + in_file(s, &m, &b, KATACHI_REFUSED), 41,
+      "nothing but such triangles");
+    corner(&b, HEAD, "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}],"
+      + "\"nodes\":[{\"mesh\":0,\"scale\":[1e30,1,1]}],\"scenes\":[{\"nodes\":[0]}]}", WHOLE);
+    assert_eq(in_file(s, &m, &b, KATACHI_BAD_NUMBER), 1, "a place too far away");
+    corner(&b, HEAD, "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+      + "\"textures\":[{\"source\":0}],"
+      + "\"images\":[{\"uri\":\"data:image/png;base64,iVBORw0KGgoAAAAA\"}],"
+      + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"material\":0}]}]}", WHOLE);
+    assert_eq(in_file(s, &m, &b, KATACHI_ALL), -1, "a picture, and no places in it: glTF doesn't have that");
+    katachi_drop(&m);
+    kv_drop(s);
+    b.len = 40;
+    assert_neq(kf_read(&f, s, &m, b.ptr, b.len), 0, "a file that is cut off");
+    katachi_drop(&m);
+    kv_drop(s);
+    assert_neq(kf_read(&f, s, &m, "solid", 5), 0, "another kind of file");
+    katachi_buf_drop(&b);
+    return katachi_drop(&m);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var s: KvScene;
+    kv_init(&s);
+    ours(&s);                                        # soorat's tables are made by now, and stay
+    kv_drop(&s);
+    var before = fl_live_count();
+    ours(&s);
+    others(&s);
+    kv_drop(&s);
+    test_group("memory");
+    assert_eq(fl_live_count(), before, "all of it is given back");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

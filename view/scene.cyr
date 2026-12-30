@@ -41,9 +41,14 @@ struct KvGroup { vertices: KatachiBuf; indices: KatachiBuf; }
 # materials[i] belongs to groups[i]; the last pair is for meshes without a material. `images` are soorat's (address and
 # length of each encoded picture). `wire` and `open` hold lines, two positions of 3 f32 each: all edges, and those
 # where the surface ends or its two sides disagree about the outside.
+#
+# taker: 0, or the address of a function that gets the meshes instead of the groups, and `taken` its own record.
+# taker(taken, s, node, mesh, 0, 0) comes before the meshes of each node, which `node` and `mesh` are in the JSON, and
+# taker(taken, s, 0, 0, md, t) for each of them: an SrMeshData and the matrix that puts it into its place. It returns 1,
+# or 0 when memory is refused.
 struct KvScene {
     materials: KatachiBuf; groups: KatachiBuf; wire: KatachiBuf; open: KatachiBuf;
-    images; image_count; triangles; meshes; low: f64[3]; high: f64[3]; memory;
+    images; image_count; triangles; meshes; low: f64[3]; high: f64[3]; memory; taker; taken;
 }
 
 fn _kv_buf(s: *KvScene, offset): *KatachiBuf { var p = s; return p + offset; }
@@ -203,6 +208,11 @@ fn _kv_place(s: *KvScene, md, t: *f64): i64 {
     var n = load64(md + 8);
     var count = load64(md + 24) / 3 * 3;
     if (s.triangles + count / 3 > KV_MAX_TRIANGLES || vb.len + n > 1000000000) { return -1; }
+    if (s.taker != 0) {
+        s.triangles = s.triangles + count / 3;
+        s.meshes = s.meshes + 1;
+        return fncall6(s.taker, s.taken, s, 0, 0, md, t);
+    }
     var base = vb.len;
     var to = _katachi_buf_add(vb, n, _KV_VERTEX);
     var ix = _katachi_buf_add(ib, count, 4);
@@ -258,6 +268,17 @@ fn _kv_place(s: *KvScene, md, t: *f64): i64 {
     return 1;
 }
 
+# Places the meshes that come from glTF mesh `mesh` by the matrix at t, `node` being the node that has it, or 0.
+fn _kv_place_mesh(s: *KvScene, root, meshes, first: *i64, mesh, node, t: *f64): i64 {
+    if (s.taker != 0 && first[mesh] < first[mesh + 1]) {
+        var v = bayan_json_v_arr_get(_kv_get(root, "meshes"), mesh);
+        if (fncall6(s.taker, s.taken, s, node, v, 0, 0) == 0) { return 0; }
+    }
+    var ok = 1;
+    for (var i = first[mesh]; i < first[mesh + 1] && ok == 1; i = i + 1) { ok = _kv_place(s, meshes + i * 40, t); }
+    return ok;
+}
+
 struct KvStep { node; matrix: f64[12]; }
 
 # Adds node `node`, its matrix the parent's at `t` times its own, to the list of what is still to be placed.
@@ -286,7 +307,7 @@ fn _kv_place_all(s: *KvScene, root, meshes, first: *i64): i64 {
     if (pick < 0) { pick = 0; }
     var ok = 1;
     if (_kv_count(nodes) == 0 || pick >= _kv_count(scenes)) {   # no scene: every mesh where it was made
-        for (var i = 0; i < first[count] && ok == 1; i = i + 1) { ok = _kv_place(s, meshes + i * 40, &one); }
+        for (var i = 0; i < count && ok == 1; i = i + 1) { ok = _kv_place_mesh(s, root, meshes, first, i, 0, &one); }
         return ok;
     }
     var todo: KatachiBuf;
@@ -307,11 +328,7 @@ fn _kv_place_all(s: *KvScene, root, meshes, first: *i64): i64 {
         var v = bayan_json_v_arr_get(nodes, here.node);
         var mesh = _kv_index(v, "mesh");
         var at = _katachi_f64s(&here + offsetof(KvStep, matrix));
-        if (mesh >= 0 && mesh < count) {
-            for (var i = first[mesh]; i < first[mesh + 1] && ok == 1; i = i + 1) {
-                ok = _kv_place(s, meshes + i * 40, at);
-            }
-        }
+        if (mesh >= 0 && mesh < count) { ok = _kv_place_mesh(s, root, meshes, first, mesh, v, at); }
         var children = _kv_get(v, "children");
         for (var i = _kv_count(children) - 1; i >= 0 && ok == 1; i = i - 1) {
             var x: f64 = _kv_number(bayan_json_v_arr_get(children, i), -1.0);
@@ -479,6 +496,7 @@ fn kv_read(s: *KvScene, bytes, len): cstring {
     if (ok == -1) { return "it has too many triangles"; }
     if (ok == 0) { return "out of memory"; }
     if (s.triangles == 0) { return "it has no triangles"; }
+    if (s.taker != 0) { return 0; }
     if (_kv_measure(s) == 0) { return "a position is too large or not a number"; }
     return 0;
 }

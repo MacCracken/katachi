@@ -159,6 +159,13 @@ modules = [
     "src/transcript.cyr",
 ]
 
+# What the tool `katachi` carries: its version, and what `katachi new` writes.
+[embed]
+KT_VERSION = "VERSION"
+KT_MAIN = "programs/starter/main.cyr"
+KT_MANIFEST = "programs/starter/cyrius.cyml"
+KT_LIST = "programs/starter/list.cyml"
+
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",
     "sort", "fnptr", "result", "tagged"]

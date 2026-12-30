@@ -23,12 +23,14 @@ wait until it is green, and then push the tag.
 
 - `src/` — the library. A new module goes into `src/lib.cyr` and, in the same order, into `[lib] modules` in `cyrius.cyml`.
 - `view/` — `katachi-view`. All but `draw.cyr` and `main.cyr` works without a GPU and is tested in `tests/view.tcyr`.
+- `programs/katachi.cyr` — the tool, with `foreign.cyr`, which reads any `.glb`, and `starter/`, what `katachi new` writes
+- `tests/lists/` — lists of steps that have every call of `src/calls.cyr`. A new function of the library gets a line there, and a step in one of them.
 - `examples/` — models. Their bytes are checked, so a change in the library that moves a vertex shows.
 - `tests/measure.cyr` — what the suites share. Begin a suite with `begin()` and end it with `done()`
   ([why](../architecture/003-leak-checks-need-poison-mode.md)).
 - `programs/smoke.cyr` — the smallest program that includes the library
 - `scripts/probes/` — the experiments of M0
-- `dist/katachi.cyr` — the bundle that other projects include, written by `cyrius distlib`
+- `dist/` — the three bundles that other projects include, written by `bash scripts/gates.sh bundles`
 
 ## Adding a function that computes
 
@@ -39,4 +41,4 @@ wait until it is green, and then push the tag.
 4. Run `bash scripts/gates.sh`. When the bytes of a sample model were meant to change, run `bash scripts/gates.sh golden` and say so in the
    CHANGELOG.
 5. When a picture was meant to look different, run `bash scripts/gates.sh pictures` and look at `tests/golden/*.png` before you commit them.
-6. Run `cyrius distlib`, so that `dist/katachi.cyr` is current.
+6. Run `bash scripts/gates.sh bundles`, so that `dist/` is current.

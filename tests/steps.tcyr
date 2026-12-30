@@ -449,7 +449,7 @@ fn files() {
     katachi_box(&m, "a", 1.0, 1.0, 1.0);
     assert_eq(katachi_steps_file(&m, 0, "nowhere.cyml"), KATACHI_ERR_READ,
       "a program that takes in a list that isn't there");
-    assert_streq(katachi_error_image(&m), "nowhere.cyml: the file can't be read: nowhere.cyml", "...can say so");
+    assert_streq(katachi_error_image(&m), "nowhere.cyml", "...can say so");
     katachi_drop(&m);
     return katachi_steps_drop(&s);
 }

@@ -16,6 +16,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **steps** — changes of a list can be taken back, by themselves or in muharrir's history ([ADR 0029](docs/adr/0029-a-change-holds-what-comes-in-its-place.md)).
 - **steps** — `KatachiLive` follows a list with a mesh and runs only the steps from the first one that changed. A slider on a model of 10,000 faces takes 24 to 34 ms up to the triangles, and 3 ms when it
   concerns the last part only.
+- **the tool `katachi`** — `katachi new` begins a model, as a project or a list. `katachi check` looks for mistakes in any `.glb`. Lists of steps have the commands of a model (`params`, `check`, `build`, `table`),
+  and `convert` and `program` write them in the other format and as a program ([ADR 0031](docs/adr/0031-the-tool-believes-nothing-in-a-file.md), [guide](docs/guides/using-the-tool.md)). A release has it for x86_64
+  and aarch64 Linux and for Windows.
 - **choose** — `katachi_choose_these` chooses faces or edges by their numbers, and refuses when the part has others by now.
 - **read** — `katachi_part_called` finds the second leg as `leg:2`, and `katachi_material_find` a material by its name.
 - `examples/mug.cyml`: a mug with five sliders, as a list of steps.

@@ -308,6 +308,6 @@ fn katachi_steps_run(s: *KatachiSteps, m: *KatachiMesh, p: *KatachiParams): i64 
         _katachi_play_step(s, i, m, &g);
     }
     _katachi_stage_drop(&g);
-    if (s.error != KATACHI_ERR_NONE) { _katachi_fail(m, s.error, 0, -1); }
+    _katachi_steps_tell(s, m, 0);
     return s.error;
 }

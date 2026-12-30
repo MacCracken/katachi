@@ -1,0 +1,42 @@
+# main.cyr — MODELNAME. This is a bowl; change it into what you want to make.
+#
+# Build it:   cyrius build
+# Use it:     build/MODELNAME params
+#             build/MODELNAME check
+#             build/MODELNAME build MODELNAME.glb --set width=0.3
+
+# Its parameters: a name, where it stands, the least and the most it may be, and what it is for.
+fn declare(p: *KatachiParams) {
+    katachi_number(p, "width", 0.24, 0.16, 0.5, "how wide the bowl is, in metres");
+    katachi_number(p, "height", 0.1, 0.06, 0.3, "how high it is");
+    katachi_number(p, "wall", 0.008, 0.004, 0.015, "how thick its wall is");
+    katachi_whole(p, "sides", 48, 6, 128, "how many flat sides its round has");
+    return 0;
+}
+
+# Its parts. Units are metres, Y is up, and the front looks along +Z.
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var rim: f64 = katachi_param(p, "width") / 2.0;
+    var foot: f64 = rim * 0.45;
+    var high: f64 = katachi_param(p, "height");
+    var wall: f64 = katachi_param(p, "wall");
+
+    # Half of the bowl, cut through the middle: along the ground, up the outside, over the rim and down the inside.
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, foot, 0.0);
+    katachi_curve(&o, rim * 0.8, 0.0, rim, high * 0.4, rim, high, 12);
+    katachi_to(&o, rim - wall, high);
+    katachi_curve(&o, rim - wall, high * 0.4 + wall, rim * 0.8 - wall, wall, foot - wall / 2.0, wall, 12);
+    katachi_to(&o, 0.0, wall);
+
+    # Turned around the Y axis that is a bowl.
+    var bowl = katachi_lathe(m, "bowl", &o, katachi_param_whole(p, "sides"));
+    katachi_path_drop(&o);
+    katachi_paint(m, bowl, katachi_material(m, "clay", 0xB5653C, 0.0, 0.8));
+    return 0;
+}
+
+var r = katachi_main("MODELNAME", &declare, &build);
+sys_exit_group(r);

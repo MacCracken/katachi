@@ -94,7 +94,8 @@ The window itself is the first step of the frontend, in a repository of its own.
       ([ADR 0028](../adr/0028-a-model-can-be-a-list-of-steps.md), [0029](../adr/0029-a-change-holds-what-comes-in-its-place.md)).
 - [x] **7.3 Small changes stay fast** (2026-12-30): a slider on a model of 10,000 faces answers within a frame or two. It was 107 ms, and is 16 to 34
       ([ADR 0030](../adr/0030-a-window-gets-numbers-of-its-own.md)).
-- [ ] **7.4 The tool `katachi`**: `new` makes a starter model, `check` takes any `.glb`. It reads files from strangers, so it is fuzzed.
+- [x] **7.4 The tool `katachi`** (2026-12-30): `new` makes a starter model, `check` takes any `.glb`, and lists of steps have the commands of a model. It reads files from strangers, so it is fuzzed
+      ([ADR 0031](../adr/0031-the-tool-believes-nothing-in-a-file.md)).
 - [ ] **Release 0.5.0**
 
 ## 0.9.0 — Hardening
@@ -110,7 +111,7 @@ The window itself is the first step of the frontend, in a repository of its own.
 - [ ] Every public function documented and tested, 80 % coverage or more
 - [x] The same bytes for every sample model on three targets, in CI (2026-12-30: on a real aarch64 Linux and a real Windows)
 - [ ] Every check of the plan's §6.3 has a model that fails it and one that just passes
-- [ ] `katachi check` fuzzed with hostile files
+- [x] `katachi check` fuzzed with hostile files (2026-12-30)
 - [ ] Benchmarks recorded
 - [ ] Two consumers in use. The first is cyrius-mine-cart; the second is the frontend, or kiran after its port
 - [ ] The security audit has no open finding

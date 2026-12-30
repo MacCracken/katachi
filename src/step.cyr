@@ -386,37 +386,61 @@ fn _katachi_add_int(b: *KatachiBuf, n): i64 {
     return _katachi_add_text(b, &t);
 }
 
+# Adds where it went wrong, such as "step 4, bevel_chosen, width", and `: ` when there is anything to say.
+fn _katachi_explain_where(s: *KatachiSteps, out: *KatachiBuf): i64 {
+    var ok = 1;
+    if (s.line > 0) {
+        ok = _katachi_add_text(out, "line ") * _katachi_add_int(out, s.line) * _katachi_add_text(out, ": ");
+    }
+    if (s.at < 0) { return ok; }
+    ok = ok * _katachi_add_text(out, "step ") * _katachi_add_int(out, s.at + 1);
+    var a: *KatachiStep = katachi_steps_step(s, s.at);
+    var arg: KatachiArg;
+    if (a != 0) {
+        ok = ok * _katachi_add_text(out, ", ") * _katachi_add_text(out, katachi_call_name(a.call));
+        if (katachi_call_arg(a.call, s.key, &arg) == 1) {
+            ok = ok * _katachi_add_text(out, ", ") * _katachi_add_text(out, _katachi_arg_key(&arg));
+        }
+    }
+    return ok * _katachi_add_text(out, ": ");
+}
+
+# Adds what it is about, such as "widht (there is no slider with this name)".
+fn _katachi_explain_about(s: *KatachiSteps, out: *KatachiBuf): i64 {
+    var ok = 1;
+    if (s.about != 0) { ok = _katachi_add_text(out, s.about); }
+    if (s.why == 0) { return ok; }
+    ok = ok * _katachi_add_text(out, " (") * _katachi_add_text(out, _katachi_formula_why(s.why));
+    return ok * _katachi_add_text(out, ")");
+}
+
 # Says at the end of `out` what went wrong and where, such as "step 4, bevel_chosen, width: the formula can't be worked
 # out: widht (there is no slider with this name)". Steps are counted from 1 there. 1, or 0 when memory is refused.
 fn katachi_steps_explain(s: *KatachiSteps, out: *KatachiBuf): i64 {
+    var ok = _katachi_explain_where(s, out) * _katachi_add_text(out, katachi_error_text(s.error));
+    if (s.about != 0) { ok = ok * _katachi_add_text(out, ": "); }
+    return ok * _katachi_explain_about(s, out);
+}
+
+# Notes the error of the list in the mesh, and what it is about: `file` before it, unless that is 0.
+fn _katachi_steps_tell(s: *KatachiSteps, m: *KatachiMesh, file): i64 {
+    if (s.error == KATACHI_ERR_NONE) { return KATACHI_ERR_NONE; }
+    var bad = _katachi_fail(m, s.error, 0, -1);
+    if (m.lost != 0 && file == 0) { return bad; }    # the library has said it: a picture
+    if (file != 0 && s.about != 0) {                 # it is the file itself
+        if (streq(s.about, file) == 1) { file = 0; }
+    }
+    var why: KatachiBuf;
+    katachi_buf_init(&why);
     var ok = 1;
-    if (s.line > 0) {
-        ok = _katachi_add_text(out, "line ") + _katachi_add_int(out, s.line) + _katachi_add_text(out, ": ");
+    if (file != 0) { ok = _katachi_add_text(&why, file) * _katachi_add_text(&why, ": "); }
+    ok = ok * _katachi_explain_where(s, &why) * _katachi_explain_about(s, &why) * _katachi_buf_bytes(&why, "\0", 1);
+    if (ok == 1) {
+        if (m.lost != 0) { fl_free(m.lost); }
+        var n = why.len - 1;                         # without the `: ` before nothing
+        if (n >= 2) { if (memeq(why.ptr + n - 2, ": ", 2) == 1) { store8(why.ptr + n - 2, 0); } }
+        m.lost = _katachi_copy_text(why.ptr);
     }
-    var a: *KatachiStep = katachi_steps_step(s, s.at);
-    if (s.at >= 0) {
-        _katachi_add_text(out, "step ");
-        _katachi_add_int(out, s.at + 1);
-        var arg: KatachiArg;
-        if (a != 0) {
-            _katachi_add_text(out, ", ");
-            _katachi_add_text(out, katachi_call_name(a.call));
-            if (katachi_call_arg(a.call, s.key, &arg) == 1) {
-                _katachi_add_text(out, ", ");
-                _katachi_add_text(out, _katachi_arg_key(&arg));
-            }
-        }
-        _katachi_add_text(out, ": ");
-    }
-    _katachi_add_text(out, katachi_error_text(s.error));
-    if (s.about != 0) {
-        _katachi_add_text(out, ": ");
-        _katachi_add_text(out, s.about);
-    }
-    if (s.why != 0) {
-        _katachi_add_text(out, " (");
-        _katachi_add_text(out, _katachi_formula_why(s.why));
-        _katachi_add_text(out, ")");
-    }
-    return ok > 0;
+    katachi_buf_drop(&why);
+    return bad;
 }

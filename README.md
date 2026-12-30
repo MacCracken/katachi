@@ -48,6 +48,21 @@ pushing and insetting faces makes, a radio, six shapes laid flat, an urn in thre
 
 ![A plate with holes, a vase, a pipe, a hull, steps and a disc with bolts](docs/images/solids.png)
 
+## Without a compiler
+
+A model can also be a list of the same calls, in CYML or TOML, with sliders and formulas. The tool `katachi` runs it, and writes it as a Cyrius program when you want to go on in code. It also looks for mistakes in
+any `.glb`, whoever made it.
+
+```sh
+katachi build examples/mug.cyml mug.glb --set width=0.1
+katachi check somebodys-car.glb
+katachi new lamp
+```
+
+![A blue mug with a handle](docs/images/mug.png)
+
+[The tool](docs/guides/using-the-tool.md) has all of its commands. This is what a window will save: [writing a program around katachi](docs/guides/writing-a-frontend.md) is about sliders, clicks and taking things back.
+
 ## Hard surfaces
 
 This radio begins as boxes and cylinders. The rest is a few calls: its front is cut off leaning, panels are inset and pushed in, the hole in the handle is a bridge from one side to the other, and all
@@ -99,6 +114,7 @@ katachi makes shapes, and is meant to be the library under a frontend for modeli
 - [Plan](docs/development/plan.md): scope, design and measurements
 - [Decisions](docs/adr/README.md) and [notes on the code](docs/architecture/README.md)
 - [Writing a model](docs/guides/writing-a-model.md) and [looking at a model](docs/guides/looking-at-a-model.md)
+- [The tool `katachi`](docs/guides/using-the-tool.md): new models, checking any file, and lists of steps
 - [Writing a program around katachi](docs/guides/writing-a-frontend.md): a window that shows models and changes them
 - [Getting started](docs/guides/getting-started.md) for work on katachi itself
 

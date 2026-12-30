@@ -19,3 +19,8 @@ edce09dc948ce248adaa2738697ca81b88bbdfb34cbfd2f218e667d9378f9640  bracket:build
 70f96c05b2a878e1a4f27cc866031a062338ab081b949f08dbf60a5021b42e2f  bracket:build --set soft=0 --set bore=0.03 --set cell=0.003 --set triangles=0
 ff2141a054456f2c7a0cf9feba9da7fd8e3ce00ffec13c04a941d45034076284  cart:build --set pose=1
 4c06d852d1780bcb46ae2349808b0a7e384964d73fb3247a4a485719a5715701  cart:table
+70dcb4f3d7f110c880e35b020b9ac5d6de2334c512dc028865b0278f19b5a121  examples/mug.cyml
+088b94b7c2d78aa21bcf7cb8fbc798939a0bc78a284a41932e43d716f806ae54  tests/lists/edits.cyml
+e86f225ab24c176527c1f9f2c99829c4905be1ece3b9fdd8a87347f95fde3aca  tests/lists/looks.cyml
+b07b03774684d910d5a25c79d263c4e1162588bbf7d5777c1d5468c9572c2a99  tests/lists/solids.cyml
+6f2c13864644312dbd169cef455e9c09424ec36cc4196ca761961fc4faa6faa2  tests/lists/hand.toml

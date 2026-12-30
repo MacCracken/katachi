@@ -28,7 +28,7 @@ struct KatachiMesh {
     error; error_part; error_face;
     budget;                                          # the most triangles it may have, or 0
     view: KatachiView;
-    images: KatachiBuf; folder; lost;                # see src/image.cyr
+    images: KatachiBuf; folder; lost;                # see src/image.cyr; lost is what the error is about, or 0
 }
 
 # Stands for every part where a function takes one.

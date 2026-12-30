@@ -1,0 +1,251 @@
+# tool.fcyr — damaged files for the tool `katachi`: .glb files for its check, and lists of steps in both formats.
+# Whatever is in them, it answers with a mesh or with a reason: it never crashes, never reads past the end and never
+# leaves memory behind.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/hashmap.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
+include "view/scene.cyr"
+include "programs/foreign.cyr"
+
+var seed = 2463534242;
+
+# Marsaglia's xorshift64.
+fn next(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+
+# A random number from 0 to n - 1.
+fn below(n): i64 { return (next() >> 1) % n; }
+
+# A list with sliders, formulas, lists of numbers, a note, and steps that leave things for others.
+const LIST = "name = \"mug\"\n\n[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0.1\nmost = 1\nhelp = \"wide\"\n"
+    + "[[entries]]\nslider = \"n\"\nvalue = 8\nleast = 3\nmost = 24\nwhole = true\n"
+    + "[[entries]]\ndo = \"material\"\nname = \"oak\"\nrgb = 0xFF8040\nrough = 1\n"
+    + "[[entries]]\ndo = \"path\"\nname = \"round\"\n"
+    + "[[entries]]\ndo = \"circle\"\npath = \"round\"\nradius = \"w / 2 + 0.1\"\nsegments = \"n\"\n---\nIt is round.\n"
+    + "[[entries]]\ndo = \"extrude\"\nname = \"disc\"\noutline = \"round\"\ndepth = 0.2\noff = \"n > 20\"\n"
+    + "[[entries]]\ndo = \"choose_faces\"\npart = \"disc\"\nname = \"front\"\n"
+    + "[[entries]]\ndo = \"keep_within\"\nchoice = \"front\"\nlow = [-1, -1, 0.09]\nhigh = [1, \"w * 2\", 1]\n"
+    + "[[entries]]\ndo = \"inset_chosen\"\nchoice = \"front\"\nhow = \"coat\"\nwidth = 0.02\nrim = \"rim\"\n"
+    + "[[entries]]\ndo = \"paint_chosen\"\nchoice = \"rim\"\nmaterial = \"oak\"\n"
+    + "[[entries]]\ndo = \"copy\"\npart = \"disc\"\nname = \"two\"\n"
+    + "[[entries]]\ndo = \"loft\"\nname = \"l\"\noutlines = [\"round\", \"round\"]\nat = [0, 1]\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"disc:2\"\ny = \"sin(pi / 6)\"\n";
+
+# Damages the `len` bytes at p in one place or two. What it puts there is often something that a file has.
+fn damage(p, len, letters: cstring) {
+    for (var k = below(2); k >= 0; k = k - 1) {
+        var at = below(len);
+        var kind = below(8);
+        if (kind > 5) {                              # another number, where there is one
+            for (var i = 0; i < 40 && at < len - 1; i = i + 1) {
+                if (load8(p + at) >= 48 && load8(p + at) <= 57) { break; }
+                at = at + 1;
+            }
+            kind = 1;
+        }
+        if (kind == 0) { store8(p + at, next() & 255); }
+        if (kind == 1) { store8(p + at, 48 + below(10)); }
+        if (kind == 2) { store8(p + at, load8(letters + below(strlen(letters)))); }
+        if (kind == 3) { store8(p + at, load8(p + below(len))); }
+        if (kind == 4) {                             # a stretch of it is somewhere else as well
+            var from = below(len);
+            var n = below(30);
+            if (from + n <= len && at + n <= len) { memmove(p + at, p + from, n); }
+        }
+        if (kind == 5) {                             # a line goes to somewhere else
+            while (at > 0 && load8(p + at - 1) != 10) { at = at - 1; }
+            var n = below(20);
+            if (at + n < len) { memmove(p + at, p + at + n, len - at - n); }
+        }
+    }
+    return 0;
+}
+
+# A file with nodes in nodes, a mirrored one, two materials in one part, and an open sheet.
+fn sample(out: *KatachiBuf) {
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    var red = katachi_material(&m, "x", 0x808080, 0.5, 0.5);
+    katachi_two_sided(&m, red);
+    var box = katachi_box(&m, "a", 1.0, 1.0, 1.0);
+    katachi_choose_faces(&m, box, &c);
+    katachi_keep_looking(&m, &c, 0.0, 1.0, 0.0, 1.0);
+    katachi_paint_chosen(&m, &c, red);
+    katachi_choice_drop(&c);
+    katachi_sphere(&m, "b", 1.0, 8, 4);
+    katachi_plane(&m, "c", 1.0, 1.0);
+    katachi_glb(&m, out, 0);
+    return katachi_drop(&m);
+}
+
+# Checks damaged .glb files: 0, or 1 at the first broken promise.
+fn files(rounds): i64 {
+    var good: KatachiBuf;
+    var s: KvScene;
+    var f: KfForeign;
+    var m: KatachiMesh;
+    var r: KatachiReport;
+    katachi_buf_init(&good);
+    sample(&good);
+    kv_init(&s);
+    katachi_init(&m);
+    var bad = kf_read(&f, &s, &m, good.ptr, good.len);
+    if (bad != 0 || kf_check(&f, &r) != KATACHI_ERR_NONE) {
+        println("fuzz: the sample itself is refused");
+        return 1;
+    }
+    katachi_report_drop(&r);
+    katachi_drop(&m);
+    kv_drop(&s);
+    var held = fl_live_count();
+    var json = load32(good.ptr + 12);
+    var read = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var len = good.len;
+        if (below(12) == 0) { len = below(len) + 1; }
+        var copy = fl_alloc(len);                    # a block of its own, so that reading past its end shows
+        memcpy(copy, good.ptr, len);
+        if (below(3) == 0 || len < json + 40) { damage(copy, len, "[]{},:-.\"e"); }
+        elif (below(2) == 0) { damage(copy + 20, json, "[]{},:-.\"e"); }
+        else { damage(copy + 28 + json, len - json - 28, "\x01\x02\x80\xFF\x7F"); }
+        if (kf_read(&f, &s, &m, copy, len) == 0) {
+            if (kf_check(&f, &r) == KATACHI_ERR_NONE) { katachi_report_drop(&r); }
+            read = read + 1;
+        }
+        katachi_drop(&m);
+        kv_drop(&s);
+        fl_free(copy);
+        if (fl_live_count() != held) {
+            println("fuzz: memory left behind by a file");
+            return 1;
+        }
+    }
+    katachi_buf_drop(&good);
+    print("fuzz: ", 6);
+    fmt_int(read);
+    print(" damaged files checked, ", 24);
+    fmt_int(rounds - read);
+    println(" refused");
+    return 0;
+}
+
+# 1 when both lists are written in the same way.
+fn same(a: *KatachiSteps, b: *KatachiSteps, format): i64 {
+    var x: KatachiBuf;
+    var y: KatachiBuf;
+    katachi_buf_init(&x);
+    katachi_buf_init(&y);
+    var ok = katachi_steps_write(a, format, &x) + katachi_steps_write(b, format, &y) == 0 && x.len == y.len;
+    if (ok == 1 && x.len > 0) { ok = memeq(x.ptr, y.ptr, x.len) == 1; }
+    katachi_buf_drop(&x);
+    katachi_buf_drop(&y);
+    return ok;
+}
+
+# Reads, runs and rewrites damaged lists: 0, or 1 at the first broken promise.
+fn lists(rounds): i64 {
+    var s: KatachiSteps;
+    var again: KatachiSteps;
+    var m: KatachiMesh;
+    var out: KatachiBuf;
+    var texts: KatachiBuf;                           # the list in both formats
+    var ends: i64[3];
+    katachi_steps_init(&s);
+    katachi_steps_init(&again);
+    katachi_init(&m);
+    katachi_buf_init(&out);
+    katachi_buf_init(&texts);
+    var bad = katachi_steps_read(&s, LIST, strlen(LIST), KATACHI_CYML);
+    if (bad == 0) { bad = katachi_steps_run(&s, &m, 0); }
+    if (bad == 0) { bad = katachi_steps_write(&s, KATACHI_CYML, &texts); }
+    ends[0] = 0;
+    ends[1] = texts.len;
+    if (bad == 0) { bad = katachi_steps_write(&s, KATACHI_TOML, &texts); }
+    ends[2] = texts.len;
+    if (bad != 0) {
+        println("fuzz: the list itself is refused");
+        return 1;
+    }
+    katachi_drop(&m);
+    katachi_steps_drop(&s);
+    var held = fl_live_count();
+    var read = 0;
+    var ran = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var format = i & 1;
+        var len = ends[format + 1] - ends[format];
+        var copy = fl_alloc(len);
+        memcpy(copy, texts.ptr + ends[format], len);
+        damage(copy, len, "[]=\"'\n#-.,()ew*");
+        if (below(15) == 0) { len = below(len); }
+        if (katachi_steps_read(&s, copy, len, format) == KATACHI_ERR_NONE) {
+            read = read + 1;
+            # What was read can be written in either format, and is the same list again.
+            for (var other = 0; other < 2; other = other + 1) {
+                out.len = 0;
+                if (katachi_steps_write(&s, other, &out) != 0 || katachi_steps_read(&again, out.ptr, out.len,
+                    other) != 0
+                  || same(&s, &again, other) == 0) {
+                    println("fuzz: a list that isn't the same after it was written");
+                    print(out.ptr, out.len);
+                    return 1;
+                }
+            }
+            if (katachi_steps_run(&s, &m, 0) == KATACHI_ERR_NONE) {
+                ran = ran + 1;
+                out.len = 0;
+                if (katachi_steps_program(&s, &out) != KATACHI_ERR_NONE) {
+                    println("fuzz: a list that runs, and can't be written as a program");
+                    return 1;
+                }
+            }
+            elif (katachi_steps_error_step(&s) < 0 || katachi_error(&m) != katachi_steps_error(&s)) {
+                println("fuzz: a list that fails and doesn't say where");
+                return 1;
+            }
+        }
+        out.len = 0;
+        if (katachi_steps_error(&s) != KATACHI_ERR_NONE && katachi_steps_explain(&s, &out) == 0) { return 1; }
+        katachi_buf_drop(&out);
+        katachi_drop(&m);
+        katachi_steps_drop(&s);
+        katachi_steps_drop(&again);
+        fl_free(copy);
+        if (fl_live_count() != held) {
+            println("fuzz: memory left behind by a list");
+            return 1;
+        }
+    }
+    katachi_buf_drop(&texts);
+    print("fuzz: ", 6);
+    fmt_int(rounds - read);
+    print(" damaged lists refused, ", 24);
+    fmt_int(read - ran);
+    print(" that failed at a step, ", 24);
+    fmt_int(ran);
+    println(" that made a model");
+    return 0;
+}
+
+# Runs the rounds: 0, or 1 at the first broken promise.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    if (lists(6000) != 0 || files(4000) != 0) { return 1; }
+    if (fl_poison_violations() != 0) {
+        println("fuzz: memory was written where it shouldn't be");
+        return 1;
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

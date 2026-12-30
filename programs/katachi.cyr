@@ -1,0 +1,295 @@
+# katachi.cyr — the tool: it begins a model, looks for mistakes in any .glb, and works with models that are lists of
+# steps. A model that is a program has its own commands (src/run.cyr).
+#
+#     katachi new NAME                                 a folder with a model to begin with, as a program
+#     katachi new NAME.cyml                            the same as a list of steps; or NAME.toml
+#     katachi check FILE.glb [--json] [--triangles N]  what is wrong with a file from anywhere
+#     katachi params LIST [--json] [--set NAME=VALUE]...           LIST is a .cyml or .toml
+#     katachi check LIST [--json] [--set NAME=VALUE]...
+#     katachi build LIST OUT.glb [--set NAME=VALUE]...
+#     katachi table LIST OUT.cyr [--set NAME=VALUE]...
+#     katachi program LIST OUT.cyr                     writes the list as a Cyrius program
+#     katachi convert LIST OUT                         writes it as the other kind of file
+#     katachi version
+#
+# check, build and table take --images FOLDER: from where the pictures of a list are looked for.
+#
+# The exit code is 0, 1 when something is wrong with the file or the model, and 2 when the command line is wrong. A
+# command that fails writes no file.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/hashmap.cyr"
+include "lib/bayan.cyr"
+include "lib/sakshi.cyr"
+include "lib/overflow.cyr"
+include "lib/thread_local.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
+include "lib/soorat-gltf.cyr"
+include "view/scene.cyr"
+include "programs/foreign.cyr"
+
+var kt_held = 0;                                     # the list that a command is about
+
+# That list.
+fn kt_list(): *KatachiSteps { return kt_held; }
+
+# Says how the tool is used: 2.
+fn kt_usage(title: cstring): i64 {
+    _katachi_warn("usage: katachi new NAME | NAME.cyml | NAME.toml\n");
+    _katachi_warn("       katachi check FILE.glb [--json] [--triangles N]\n");
+    _katachi_warn("       katachi params | check LIST [--json] [--set NAME=VALUE]...\n");
+    _katachi_warn("       katachi build LIST OUT.glb [--set NAME=VALUE]...\n");
+    _katachi_warn("       katachi table LIST OUT.cyr [--set NAME=VALUE]...\n");
+    _katachi_warn("       katachi program LIST OUT.cyr\n");
+    _katachi_warn("       katachi convert LIST OUT.cyml | OUT.toml\n");
+    _katachi_warn("       katachi version\n");
+    _katachi_warn("LIST is a model as a list of steps, a .cyml or .toml. check, build and table take --images "
+      + "FOLDER:\n");
+    _katachi_warn("from where its pictures are looked for\n");
+    return 2;
+}
+
+# Says what failed, about `about` unless that is 0: 1.
+fn kt_failed(about: cstring, what: cstring): i64 {
+    _katachi_warn("katachi: ");
+    if (about != 0) {
+        _katachi_warn(about);
+        _katachi_warn(": ");
+    }
+    _katachi_warn(what);
+    _katachi_warn("\n");
+    return 1;
+}
+
+# ── a new model ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Writes `text` into the file `path`, with the model's name for MODELNAME and the version of katachi for
+# KATACHIVERSION. An error code. A file that is there stays as it is, and is an error.
+fn kt_write(path: cstring, text: cstring, name: cstring): i64 {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    var ok = 1;
+    for (var i = 0; load8(text + i) != 0 && ok == 1; i = i + 1) {
+        if (kt_begins(text + i, "MODELNAME") == 1) {
+            ok = _katachi_add_text(&out, name);
+            i = i + 8;
+        } elif (kt_begins(text + i, "KATACHIVERSION") == 1) {
+            ok = _katachi_buf_bytes(&out, KT_VERSION(), kt_version_length());
+            i = i + 13;
+        } else { ok = _katachi_buf_bytes(&out, text + i, 1); }
+    }
+    if (ok == 0) { return KATACHI_ERR_MEMORY; }
+    var bad = KATACHI_ERR_NONE;
+    var fd = file_create_exclusive(path, 0x1A4);
+    if (fd < 0) { bad = KATACHI_ERR_FILE; }
+    else {
+        var at = 0;
+        while (at < out.len && bad == KATACHI_ERR_NONE) {
+            var n = file_write(fd, out.ptr + at, out.len - at);
+            if (n <= 0) { bad = KATACHI_ERR_FILE; } else { at = at + n; }
+        }
+        if (file_close(fd) != 0) { bad = KATACHI_ERR_FILE; }
+    }
+    katachi_buf_drop(&out);
+    return bad;
+}
+
+# 1 when the text at `p` begins with `with`.
+fn kt_begins(p, with: cstring): i64 {
+    for (var i = 0; load8(with + i) != 0; i = i + 1) { if (load8(p + i) != load8(with + i)) { return 0; } }
+    return 1;
+}
+
+# How long the version is, without the end of its line.
+fn kt_version_length(): i64 {
+    var n = 0;
+    while (load8(KT_VERSION() + n) > 32) { n = n + 1; }
+    return n;
+}
+
+# a, b and c behind each other, on the freelist, or 0.
+fn kt_path(a: cstring, b: cstring, c: cstring): cstring {
+    var p = fl_alloc(strlen(a) + strlen(b) + strlen(c) + 1);
+    if (p == 0) { return 0; }
+    memcpy(p, a, strlen(a));
+    memcpy(p + strlen(a), b, strlen(b));
+    memcpy(p + strlen(a) + strlen(b), c, strlen(c) + 1);
+    return p;
+}
+
+# Writes one file of a new project, or makes a folder when `text` is 0: 1, or 0 with a message.
+fn kt_make(folder: cstring, rest: cstring, text: cstring, name: cstring): i64 {
+    var path = kt_path(folder, rest, "");
+    if (path == 0) { return kt_failed(0, "out of memory") == 0; }
+    var bad = 0;
+    if (text == 0) { bad = xmkdir(path, 0x1ED) != 0; } else { bad = kt_write(path, text, name) != KATACHI_ERR_NONE; }
+    if (bad == 1) { kt_failed(path, "it is there already, or can't be written"); }
+    fl_free(path);
+    return bad == 0;
+}
+
+# katachi new: the exit code.
+fn kt_new(word: cstring): i64 {
+    var format = katachi_steps_format(word);
+    var name = _katachi_copy_text(word);
+    if (name == 0) { return kt_failed(0, "out of memory"); }
+    if (format >= 0) { store8(name + strlen(name) - 5, 0); }
+    # Its name becomes that of a program and a folder, so it is no path and begins with no dash.
+    if (_katachi_param_name_ok(name) == 0) {
+        return kt_failed(word, "a name has letters, digits, _ and -, and begins with a letter");
+    }
+    if (format >= 0) {
+        if (katachi_steps_read(kt_list(), KT_LIST(), KT_LIST_len(), KATACHI_CYML) != KATACHI_ERR_NONE) {
+            return kt_failed(word, "out of memory");
+        }
+        if (file_exists(word) == 1) { return kt_failed(word, "it is there already"); }
+        var bad = katachi_steps_title(kt_list(), name);
+        if (bad == KATACHI_ERR_NONE) { bad = katachi_steps_save(kt_list(), word); }
+        if (bad != KATACHI_ERR_NONE) { return kt_failed(word, katachi_error_text(bad)); }
+    }
+    if (format >= 0) {
+        _katachi_say(word);
+        _katachi_say(": a bowl in ");
+        _katachi_say_int(katachi_steps_count(kt_list()));
+        _katachi_say(" steps. Next: katachi params ");
+        _katachi_say(word);
+        _katachi_say(", and katachi build ");
+        _katachi_say(word);
+        _katachi_say(" ");
+        _katachi_say(name);
+        println(".glb");
+        return 0;
+    }
+    if (kt_make(name, "", 0, name) == 0) { return 1; }
+    if (kt_make(name, "/src", 0, name) == 0) { return 1; }
+    if (kt_make(name, "/cyrius.cyml", KT_MANIFEST(), name) == 0) { return 1; }
+    if (kt_make(name, "/.gitignore", "/build/\n/lib/\n", name) == 0) { return 1; }
+    if (kt_make(name, "/src/main.cyr", KT_MAIN(), name) == 0) { return 1; }
+    _katachi_say(name);
+    _katachi_say("/: a bowl as a program. Next: cd ");
+    _katachi_say(name);
+    _katachi_say(" && cyrius build && build/");
+    _katachi_say(name);
+    _katachi_say(" build ");
+    _katachi_say(name);
+    println(".glb");
+    return 0;
+}
+
+# ── a file from anywhere ────────────────────────────────────────────────────────────────────────────────────────────
+
+# katachi check FILE.glb: the exit code.
+fn kt_check(path: cstring): i64 {
+    var json = 0;
+    var most = 0;
+    var i = 2;
+    while (i < argc()) {
+        var word = argv(i);
+        if (streq(word, "--json") == 1) { json = 1; }
+        elif (streq(word, "--triangles") == 1 && i + 1 < argc()) {
+            i = i + 1;
+            most = atoi(argv(i));
+            if (_katachi_number_ok(argv(i)) == 0 || most < 1) { return kt_usage(0); }
+        }
+        elif (word != path) { return kt_usage(0); }
+        i = i + 1;
+    }
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), path, KV_MAX_FILE, &len);
+    if (bytes == 0 || len == 0) {
+        return kt_failed(path, "the file can't be read, or it is empty or larger than 256 MB");
+    }
+    var s: KvScene;
+    var f: KfForeign;
+    var m: KatachiMesh;
+    var r: KatachiReport;
+    kv_init(&s);
+    katachi_init(&m);
+    var bad = kf_read(&f, &s, &m, bytes, len);
+    if (bad != 0) { return kt_failed(path, bad); }
+    if (most > 0) { katachi_budget(&m, most); }
+    if (kf_check(&f, &r) != KATACHI_ERR_NONE) { return kt_failed(path, "out of memory"); }
+    return _katachi_say_report(path, &m, &r, json);
+}
+
+# ── lists ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Reads the list in the file `path`: 1, or 0 with a message.
+fn kt_load(path: cstring): i64 {
+    if (katachi_steps_load(kt_list(), path) == KATACHI_ERR_NONE) { return 1; }
+    var why: KatachiBuf;
+    katachi_buf_init(&why);
+    if (katachi_steps_explain(kt_list(), &why) == 0 || _katachi_buf_bytes(&why, "\0", 1) == 0) { return 0; }
+    kt_failed(path, why.ptr);
+    return 0;
+}
+
+# What a list makes, for the commands that a model has.
+fn kt_run(m: *KatachiMesh, p: *KatachiParams): i64 { return katachi_steps_run(kt_list(), m, 0); }
+
+# katachi program and katachi convert: the exit code.
+fn kt_rewrite(from: cstring, to: cstring, program): i64 {
+    if (load8(to) == 45) { return kt_usage(0); }
+    if (program == 0 && katachi_steps_format(to) < 0) { return kt_usage(0); }
+    if (kt_load(from) == 0) { return 1; }
+    var bad = KATACHI_ERR_NONE;
+    if (program == 1) {
+        var out: KatachiBuf;
+        katachi_buf_init(&out);
+        if (katachi_steps_program(kt_list(), &out) != KATACHI_ERR_NONE) {
+            out.len = 0;
+            if (katachi_steps_explain(kt_list(), &out) == 0 || _katachi_buf_bytes(&out, "\0", 1) == 0) { return 1; }
+            return kt_failed(from, out.ptr);
+        }
+        if (file_write_atomic(to, out.ptr, out.len) != 0) { bad = KATACHI_ERR_FILE; }
+    } else { bad = katachi_steps_save(kt_list(), to); }
+    if (bad != KATACHI_ERR_NONE) { return kt_failed(to, katachi_error_text(bad)); }
+    _katachi_say(to);
+    _katachi_say(": ");
+    _katachi_say_count(katachi_steps_count(kt_list()), "step", "steps", 1);
+    println("");
+    return 0;
+}
+
+# Does what the command line says: the exit code.
+fn main(): i64 {
+    alloc_init();
+    args_init();
+    kt_held = fl_alloc(sizeof(KatachiSteps));
+    if (kt_held == 0) { return kt_failed(0, "out of memory"); }
+    katachi_steps_init(kt_list());
+    if (argc() < 2) { return kt_usage(0); }
+    var command = argv(1);
+    if (streq(command, "version") == 1 && argc() == 2) {
+        print("katachi ", 8);
+        print(KT_VERSION(), kt_version_length());
+        println("");
+        return 0;
+    }
+    if (argc() < 3) { return kt_usage(0); }
+    if (streq(command, "new") == 1 && argc() == 3) { return kt_new(argv(2)); }
+    if (streq(command, "program") == 1 && argc() == 4) { return kt_rewrite(argv(2), argv(3), 1); }
+    if (streq(command, "convert") == 1 && argc() == 4) { return kt_rewrite(argv(2), argv(3), 0); }
+    # The others take their file anywhere among the options: it is the first word that ends like a list, or for `check`
+    # the first one that isn't an option.
+    var file = 0;
+    for (var i = 2; i < argc() && file == 0; i = i + 1) {
+        if (load8(argv(i)) == 45) {
+            if (streq(argv(i), "--json") == 0) { i = i + 1; }
+            continue;
+        }
+        if (katachi_steps_format(argv(i)) >= 0) { file = i; }
+        elif (streq(command, "check") == 1) { return kt_check(argv(i)); }
+    }
+    if (file == 0) { return kt_usage(0); }
+    if (kt_load(argv(file)) == 0) { return 1; }
+    var title = argv(file);
+    var s: *KatachiSteps = kt_list();
+    if (s.title != 0) { title = s.title; }
+    return _katachi_command(title, katachi_steps_sliders(kt_list()), &kt_run, file, &kt_usage);
+}
+
+var r = main();
+sys_exit_group(r);

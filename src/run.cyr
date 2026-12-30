@@ -99,7 +99,9 @@ fn _katachi_say_error(title: cstring, m: *KatachiMesh): i64 {
     if (katachi_error_image(m) != 0) {
         _katachi_warn(": ");
         _katachi_warn(katachi_error_image(m));
-        _katachi_warn("\n--images FOLDER says from where the model's pictures are looked for");
+        if (katachi_error(m) == KATACHI_ERR_IMAGE) {
+            _katachi_warn("\n--images FOLDER says from where the model's pictures are looked for");
+        }
     }
     _katachi_warn("\n");
     return 1;
@@ -199,10 +201,10 @@ fn _katachi_say_problem(m: *KatachiMesh, p: *KatachiProblem, json): i64 {
         if (json == 1) { _katachi_say("]"); } else { _katachi_say(")"); }
     }
     var lost = 0;
-    if (p.error == KATACHI_ERR_IMAGE) { lost = katachi_error_image(m); }
+    if (p.error != KATACHI_ERR_NONE) { lost = katachi_error_image(m); }
     if (json == 1) {
         if (lost != 0) {
-            _katachi_say(",\"picture\":");
+            if (p.error == KATACHI_ERR_IMAGE) { _katachi_say(",\"picture\":"); } else { _katachi_say(",\"about\":"); }
             _katachi_say_quoted(lost);
         }
         _katachi_say(",\"text\":");
@@ -226,31 +228,36 @@ fn _katachi_say_check(title: cstring, m: *KatachiMesh, json): i64 {
         _katachi_warn(": out of memory\n");
         return 1;
     }
-    var all = katachi_problems(&r, KATACHI_ALL);
+    return _katachi_say_report(title, m, &r, json);
+}
+
+# Says what is in the report `r` about `m`, and frees it: the exit code.
+fn _katachi_say_report(title: cstring, m: *KatachiMesh, r: *KatachiReport, json): i64 {
+    var all = katachi_problems(r, KATACHI_ALL);
     if (json == 1) {
         _katachi_say("{\"count\":");
         _katachi_say_int(all);
         _katachi_say(",\"triangles\":");
         _katachi_say_int(r.triangles);
         _katachi_say(",\"problems\":[");
-        for (var i = 0; i < katachi_problems_kept(&r); i = i + 1) {
+        for (var i = 0; i < katachi_problems_kept(r); i = i + 1) {
             if (i > 0) { _katachi_say(","); }
-            _katachi_say_problem(m, katachi_problem(&r, i), 1);
+            _katachi_say_problem(m, katachi_problem(r, i), 1);
         }
         println("]}");
     } else {
         for (var kind = 1; kind < _KATACHI_KINDS; kind = kind + 1) {
             var shown = 0;
-            for (var i = 0; i < katachi_problems_kept(&r) && shown < _KATACHI_LINES; i = i + 1) {
-                var p: *KatachiProblem = katachi_problem(&r, i);
+            for (var i = 0; i < katachi_problems_kept(r) && shown < _KATACHI_LINES; i = i + 1) {
+                var p: *KatachiProblem = katachi_problem(r, i);
                 if (p.kind != kind) { continue; }
                 _katachi_say_problem(m, p, 0);
                 shown = shown + 1;
             }
-            if (katachi_problems(&r, kind) > shown) {
+            if (katachi_problems(r, kind) > shown) {
                 _katachi_say(katachi_problem_name(kind));
                 _katachi_say(": ");
-                _katachi_say_int(katachi_problems(&r, kind) - shown);
+                _katachi_say_int(katachi_problems(r, kind) - shown);
                 println(" more");
             }
         }
@@ -260,7 +267,7 @@ fn _katachi_say_check(title: cstring, m: *KatachiMesh, json): i64 {
         if (r.triangles > 0) { _katachi_say_count(r.triangles, "triangle", "triangles", 0); }
         println("");
     }
-    katachi_report_drop(&r);
+    katachi_report_drop(r);
     return all > 0;
 }
 
@@ -299,8 +306,9 @@ fn _katachi_make(title: cstring, p: *KatachiParams, build, command, path: cstrin
     return r;
 }
 
-# Runs a command with the parameters of `p`: the words from number `first` on.
-fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
+# Runs the command of the command line with the parameters of `p`: the exit code. `skip`: a word that isn't for it, by
+# its number, or 0. `wrong`: the address of what says how it is used, for a title.
+fn _katachi_command(title: cstring, p: *KatachiParams, build, skip, wrong): i64 {
     var command = _KATACHI_NONE;
     if (argc() >= 2) {
         if (streq(argv(1), "params") == 1) { command = _KATACHI_PARAMS; }
@@ -308,7 +316,7 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
         if (streq(argv(1), "build") == 1) { command = _KATACHI_BUILD; }
         if (streq(argv(1), "table") == 1) { command = _KATACHI_TABLE; }
     }
-    if (command == _KATACHI_NONE) { return _katachi_usage(title); }
+    if (command == _KATACHI_NONE) { return fncall1(wrong, title); }
     var writes = command == _KATACHI_BUILD || command == _KATACHI_TABLE;
     var json = 0;
     var path = 0;
@@ -316,6 +324,10 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
     var i = 2;
     while (i < argc()) {
         var word = argv(i);
+        if (i == skip) {
+            i = i + 1;
+            continue;
+        }
         if (streq(word, "--set") == 1 && i + 1 < argc()) {
             i = i + 1;
             var bad = katachi_set(p, argv(i));
@@ -333,11 +345,11 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build): i64 {
             folder = argv(i);
         } elif (streq(word, "--json") == 1 && writes == 0) { json = 1; }
         elif (writes == 1 && path == 0 && load8(word) != 45) { path = word; }
-        else { return _katachi_usage(title); }
+        else { return fncall1(wrong, title); }
         i = i + 1;
     }
     if (command == _KATACHI_PARAMS) { return _katachi_say_params(p, json); }
-    if (writes == 1 && path == 0) { return _katachi_usage(title); }
+    if (writes == 1 && path == 0) { return fncall1(wrong, title); }
     return _katachi_make(title, p, build, command, path, json, folder);
 }
 
@@ -356,7 +368,7 @@ fn katachi_main(title: cstring, declare, build): i64 {
         _katachi_warn(katachi_error_text(katachi_params_error(&p)));
         _katachi_warn("\n");
         r = 1;
-    } else { r = _katachi_command(title, &p, build); }
+    } else { r = _katachi_command(title, &p, build, 0, &_katachi_usage); }
     katachi_params_drop(&p);
     return r;
 }

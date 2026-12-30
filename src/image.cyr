@@ -139,7 +139,8 @@ fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64 {
     return 0;
 }
 
-# The path of the picture that couldn't be used, or 0. The mesh keeps it.
+# What the error is about: the path of the picture that couldn't be used, or the step of a list that failed; or 0. The
+# mesh keeps it.
 #must_use
 fn katachi_error_image(m: *KatachiMesh): cstring { return m.lost; }
 
