@@ -473,6 +473,48 @@ fn lay(m: *KatachiMesh, part) {
     return katachi_choice_drop(&made);
 }
 
+var lit = 0;
+
+# Works out light for a part or for all. What is refused changes nothing, and what is done changes nothing but the
+# light, which is from 0 to 1.
+fn light(m: *KatachiMesh, part) {
+    if (katachi_parts(m) == 0) { katachi_box(m, "box", size(), size(), size()); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (katachi_faces(m) > 300) { return 0; }
+    if (below(8) > 0 && katachi_parts(m) > 0) { part = 1 + below(katachi_parts(m)); }
+    var good = writable(m);
+    var before = mesh_sum(m);
+    var held: KatachiBuf;
+    var b: *KatachiBuf = _katachi_corners(m);
+    katachi_buf_init(&held);
+    if (_katachi_buf_bytes(&held, b.ptr, b.len * sizeof(KatachiCorner)) == 0) { return 0; }
+    var bright: f64 = size() / 4.0;
+    var bad = 0;
+    if (below(2) == 0) { bad = katachi_light_sky(m, part, bright, size(), below(40)); }
+    else { bad = katachi_light_sun(m, part, bright, size() - size(), size(), size() - size()); }
+    if (bad != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return katachi_buf_drop(&held);
+    }
+    lit = lit + 1;
+    for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
+            var x: f64 = katachi_face_light(m, part, k, i);
+            if (!(x >= 0.0 && x <= 1.0)) { broken = broken + 1; }
+        }
+    }
+    if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    if (below(2) == 0) { return katachi_buf_drop(&held); }       # it may stay, and go into the file
+    for (var i = 0; i < b.len; i = i + 1) {
+        var at = i * sizeof(KatachiCorner) + offsetof(KatachiCorner, lit);
+        store64(b.ptr + at, load64(held.ptr + at));
+    }
+    if (mesh_sum(m) != before) { broken = broken + 1; }
+    return katachi_buf_drop(&held);
+}
+
 var reduced = 0;
 
 # Takes triangles away from a part or from all. What is refused changes nothing, and what can be written is not refused.
@@ -629,7 +671,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(55);
+    var k = below(57);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -646,7 +688,8 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 52) { reduce(m, part); }
+    if (k >= 55) { light(m, part); }
+    if (k >= 52 && k < 55) { reduce(m, part); }
     if (k >= 50 && k < 52) { pack(m); }
     if (k >= 47 && k < 50) { lay(m, part); }
     if (k >= 45 && k < 47) { subdivide(m, part); }
@@ -846,6 +889,8 @@ fn main() {
     print(" packed, ", 9);
     fmt_int(reduced);
     print(" reduced, ", 10);
+    fmt_int(lit);
+    print(" lit, ", 6);
     fmt_int(unedited);
     print(" edits refused, ", 16);
     fmt_int(refused);

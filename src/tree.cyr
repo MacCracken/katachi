@@ -1,0 +1,208 @@
+# tree.cyr — a tree of boxes over the triangles of a model, for asking what a ray meets first and which triangles are
+# near another one.
+#
+# Each box is halved across its longest side, and the triangles go to the half where their middle lies. So a question
+# looks at a few dozen of them and not at all.
+
+const _KATACHI_LEAF = 4;                             # so many triangles aren't divided any more
+
+# place: 9 f64 for each triangle, its three corners. face: which face of the mesh it is a piece of. order: the
+# triangles, box by box. For each box, in the order in which they are entered: bounds, 6 f64, the lowest and the
+# highest corner; from and to, its triangles in `order`; and skip, the number of the next box when this one is of no
+# interest.
+struct KatachiTree {
+    pool: KatachiPool; triangles; boxes;
+    place: *f64; face: *i64; order: *i64; bounds: *f64; from: *i64; to: *i64; skip: *i64;
+}
+
+fn _katachi_tree_pool(t: *KatachiTree): *KatachiPool { var p = t; return p + offsetof(KatachiTree, pool); }
+
+# Fills in the bounds of the triangles order[from] to order[to - 1], at `out`; or of their middles, when `middles` is
+# 1.
+fn _katachi_tree_bounds(t: *KatachiTree, from, to, middles, out: *f64): i64 {
+    for (var i = from; i < to; i = i + 1) {
+        var p: *f64 = t.place + 9 * t.order[i];
+        for (var k = 0; k < 3; k = k + 1) {
+            for (var j = 0; j < 3; j = j + 1) {
+                var x: f64 = p[3 * j + k];
+                if (middles == 1) { x = (p[k] + p[3 + k] + p[6 + k]) / 3.0; }
+                if ((i == from && j == 0) || x < out[k]) { out[k] = x; }
+                if ((i == from && j == 0) || x > out[3 + k]) { out[3 + k] = x; }
+            }
+        }
+    }
+    return 0;
+}
+
+# Divides the triangles order[from] to order[to - 1] in two: where the second half begins. `room` has a word for each.
+fn _katachi_tree_divide(t: *KatachiTree, from, to, deep, room: *i64): i64 {
+    var b: f64[6];
+    _katachi_tree_bounds(t, from, to, 1, &b);
+    var axis = 0;
+    for (var k = 1; k < 3; k = k + 1) {
+        var here: f64 = b[3 + k] - b[k];
+        var best: f64 = b[3 + axis] - b[axis];
+        if (here > best) { axis = k; }
+    }
+    var middle: f64 = (b[axis] + b[3 + axis]) / 2.0;
+    var low = 0;
+    var high = 0;
+    for (var i = from; i < to; i = i + 1) {
+        var p: *f64 = t.place + 9 * t.order[i];
+        if ((p[axis] + p[3 + axis] + p[6 + axis]) / 3.0 < middle) {
+            t.order[from + low] = t.order[i];
+            low = low + 1;
+        } else {
+            room[high] = t.order[i];
+            high = high + 1;
+        }
+    }
+    memcpy(t.order + from + low, room, 8 * high);
+    # When all middles are in one place, or it gets too deep, any half will do.
+    if (low == 0 || high == 0 || deep > 40) { return (from + to) / 2; }
+    return from + low;
+}
+
+# Builds the tree of `part`, or of all parts for KATACHI_ALL, from the triangles at `cut`, as _katachi_cut makes them:
+# 1, or 0 when memory is refused. Its pool is to be dropped either way.
+fn _katachi_tree(m: *KatachiMesh, cut: *i64, part, t: *KatachiTree): i64 {
+    memset(t, 0, sizeof(KatachiTree));
+    var pool: *KatachiPool = _katachi_tree_pool(t);
+    var many = katachi_triangles(m, part);
+    t.place = _katachi_take_f64(pool, 9 * many);
+    t.face = _katachi_take(pool, many);
+    t.order = _katachi_take(pool, many);
+    t.bounds = _katachi_take_f64(pool, 12 * many + 6);
+    t.from = _katachi_take(pool, 2 * many + 1);
+    t.to = _katachi_take(pool, 2 * many + 1);
+    t.skip = _katachi_take(pool, 2 * many + 1);
+    var room: *i64 = _katachi_take(pool, many);
+    var waits: *i64 = _katachi_take(pool, 4 * 80);   # what is still to divide: from, to, how deep, and whose skip it is
+    if (pool.bad == 1) { return 0; }
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        if (part != KATACHI_ALL && f.part != part) { continue; }
+        var first = _katachi_first_triangle(f, k);
+        for (var i = first; i < first + f.count - 2; i = i + 1) {
+            for (var j = 0; j < 3; j = j + 1) {
+                var v = _katachi_corner_vertex(m, cut[3 * i + j]);
+                memcpy(t.place + 9 * t.triangles + 3 * j, _katachi_vertex_at(m, v), 24);
+            }
+            t.face[t.triangles] = k;
+            t.order[t.triangles] = t.triangles;
+            t.triangles = t.triangles + 1;
+        }
+    }
+    if (t.triangles == 0) { return 1; }
+    var waiting = 1;
+    waits[1] = t.triangles;
+    waits[3] = -1;
+    while (waiting > 0) {
+        waiting = waiting - 1;
+        var w: *i64 = waits + 4 * waiting;
+        var from = w[0];
+        var to = w[1];
+        var deep = w[2];
+        var box = t.boxes;
+        t.boxes = box + 1;
+        if (w[3] >= 0) { t.skip[w[3]] = box; }       # the first half is done, so this is what follows it
+        t.from[box] = from;
+        t.to[box] = to;
+        t.skip[box] = -1;
+        _katachi_tree_bounds(t, from, to, 0, t.bounds + 6 * box);
+        if (to - from <= _KATACHI_LEAF) { continue; }
+        var half = _katachi_tree_divide(t, from, to, deep, room);
+        w[0] = half;                                 # the second half waits below the first one
+        w[1] = to;
+        w[2] = deep + 1;
+        w[3] = box + 1;
+        w[4] = from;
+        w[5] = half;
+        w[6] = deep + 1;
+        w[7] = -1;
+        waiting = waiting + 2;
+    }
+    # A box without a known follower is the last of its parent's halves: it is followed by what follows the parent.
+    for (var box = 0; box < t.boxes; box = box + 1) { if (t.skip[box] < 0) { t.skip[box] = t.boxes; } }
+    for (var box = 0; box < t.boxes; box = box + 1) {
+        if (t.to[box] - t.from[box] <= _KATACHI_LEAF) { continue; }
+        var second = t.skip[box + 1];
+        t.skip[second] = t.skip[box];
+    }
+    return 1;
+}
+
+# Where the ray from `o` along `d` meets the triangle at `p`: how many times `d` away, or -1 when it misses it or runs
+# along it. On its rim counts as on it. (Möller, Trumbore 1997, "Fast, minimum storage ray/triangle intersection",
+# Journal of Graphics Tools 2(1).)
+fn _katachi_meets(p: *f64, o: *f64, d: *f64): f64 {
+    var ax: f64 = p[3] - p[0];
+    var ay: f64 = p[4] - p[1];
+    var az: f64 = p[5] - p[2];
+    var bx: f64 = p[6] - p[0];
+    var by: f64 = p[7] - p[1];
+    var bz: f64 = p[8] - p[2];
+    var hx: f64 = d[1] * bz - d[2] * by;
+    var hy: f64 = d[2] * bx - d[0] * bz;
+    var hz: f64 = d[0] * by - d[1] * bx;
+    var det: f64 = ax * hx + ay * hy + az * hz;
+    if (det == 0.0) { return -1.0; }
+    var sx: f64 = o[0] - p[0];
+    var sy: f64 = o[1] - p[1];
+    var sz: f64 = o[2] - p[2];
+    var u: f64 = (sx * hx + sy * hy + sz * hz) / det;
+    if (u < -0.000000001 || u > 1.000000001) { return -1.0; }
+    var qx: f64 = sy * az - sz * ay;
+    var qy: f64 = sz * ax - sx * az;
+    var qz: f64 = sx * ay - sy * ax;
+    var v: f64 = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+    if (v < -0.000000001 || u + v > 1.000000001) { return -1.0; }
+    return (bx * qx + by * qy + bz * qz) / det;
+}
+
+# The first triangle that the ray from `o` along `d`, of length 1, meets less than `far` away: its number, or -1. How
+# far away it is goes to `at`, unless that is 0: then any triangle will do, and that is quicker.
+fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i64 {
+    var over: f64[3];
+    var found = -1;
+    for (var k = 0; k < 3; k = k + 1) {
+        over[k] = 1000000000000000000000000000000.0;
+        if (d[k] != 0.0) { over[k] = 1.0 / d[k]; }
+    }
+    var box = 0;
+    while (box < t.boxes) {
+        var b: *f64 = t.bounds + 6 * box;
+        var near: f64 = 0.0;
+        var end: f64 = far;
+        for (var k = 0; k < 3; k = k + 1) {
+            var x: f64 = (b[k] - o[k]) * over[k];
+            var y: f64 = (b[3 + k] - o[k]) * over[k];
+            if (x > y) {
+                var z: f64 = x;
+                x = y;
+                y = z;
+            }
+            if (x > near) { near = x; }
+            if (y < end) { end = y; }
+        }
+        # A hair more than the box: a ray along its side is in it.
+        if (near > end * 1.000000001 + 0.000000000001) {
+            box = t.skip[box];
+            continue;
+        }
+        if (t.to[box] - t.from[box] <= _KATACHI_LEAF) {
+            for (var i = t.from[box]; i < t.to[box]; i = i + 1) {
+                var here: f64 = _katachi_meets(t.place + 9 * t.order[i], o, d);
+                if (here < 0.0 || here >= far) { continue; }
+                found = t.order[i];
+                if (at == 0) { return found; }
+                far = here;
+                at[0] = here;
+            }
+            box = t.skip[box];
+            continue;
+        }
+        box = box + 1;
+    }
+    return found;
+}

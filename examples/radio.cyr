@@ -12,6 +12,7 @@ fn declare(p: *KatachiParams) {
     katachi_number(p, "round", 0.01, 0.002, 0.014, "how far its edges are rounded, in metres");
     katachi_whole(p, "steps", 4, 1, 8, "in how many steps; 1 is a flat chamfer");
     katachi_whole(p, "slats", 7, 3, 12, "how many slats the speaker has");
+    katachi_whole(p, "lit", 0, 0, 1, "1 keeps light and shadow at the corners, for a program that has no lamps");
     return 0;
 }
 
@@ -189,7 +190,12 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     part = katachi_mirror(m, part, KATACHI_X);
     katachi_mirror(m, part, KATACHI_Z);
     katachi_mirror(m, part - 1, KATACHI_Z);
-    return katachi_move(m, KATACHI_ALL, 0.0, 0.006, 0.0);
+    katachi_move(m, KATACHI_ALL, 0.0, 0.006, 0.0);
+    if (katachi_param_whole(p, "lit") == 1) {        # last, when everything is where it stays
+        katachi_light_sky(m, KATACHI_ALL, 0.75, 0.3, 256);
+        katachi_light_sun(m, KATACHI_ALL, 0.5, -0.6, 1.0, 1.2);
+    }
+    return 0;
 }
 
 var r = katachi_main("radio", &declare, &build);

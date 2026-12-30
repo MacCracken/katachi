@@ -1,0 +1,426 @@
+# bake.tcyr — light worked out at the corners. How much of the sky a disc, a wall or a corner of a room hides is known
+# from formulas, and where a shadow falls from the sun's direction. The tree that finds what is in the way is compared
+# with looking at every triangle.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# How bright the vertex at (x, y, z) of `part` is on the face that looks in the direction (nx, ny, nz), or -1.
+fn at(m: *KatachiMesh, part, x: f64, y: f64, z: f64, nx: f64, ny: f64, nz: f64): f64 {
+    for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+        var n: f64[3];
+        katachi_face_looks(m, part, k, &n);
+        if (n[0] * nx + n[1] * ny + n[2] * nz < 0.999) { continue; }
+        for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
+            var p: f64[3];
+            katachi_vertex_place(m, part, katachi_face_vertex(m, part, k, i), &p);
+            if (f64_abs(p[0] - x) + f64_abs(p[1] - y) + f64_abs(p[2] - z) > 0.0000001) { continue; }
+            return katachi_face_light(m, part, k, i);
+        }
+    }
+    return -1.0;
+}
+
+# The darkest and the brightest corner of `part`.
+fn ends(m: *KatachiMesh, part): (f64, f64) {
+    var low: f64 = 9.0;
+    var high: f64 = -9.0;
+    for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
+            var x: f64 = katachi_face_light(m, part, k, i);
+            if (x < low) { low = x; }
+            if (x > high) { high = x; }
+        }
+    }
+    return (low, high);
+}
+
+# A sheet of `wide` by `wide` on the ground whose middle is a vertex.
+fn ground(m: *KatachiMesh, wide: f64) {
+    var part = katachi_plane(m, "ground", wide, wide);
+    katachi_cut(m, part, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 0.0, 0);
+    katachi_cut(m, part, KATACHI_CUT_DIVIDE, 0.0, 0.0, 1.0, 0.0, 0);
+    return part;
+}
+
+# The sky.
+fn sky(m: *KatachiMesh) {
+    test_group("nothing in the way");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 16, 8);
+    assert_eq(katachi_light_sky(m, 1, 0.75, 10.0, 64), KATACHI_ERR_NONE, "a ball under an even sky");
+    var low, high = ends(m, 1);
+    assert(low == 0.75 && high == 0.75, "...is as bright everywhere");
+    katachi_light_sky(m, 1, 0.75, 10.0, 64);
+    low, high = ends(m, 1);
+    assert(low == 1.0 && high == 1.0, "...and with another as much no brighter than can be");
+
+    test_group("under a disc");
+    # From below its middle, a disc of radius r at the height h hides r² / (r² + h²) of the light.
+    for (var i = 0; i < 3; i = i + 1) {
+        var high_up: f64 = 0.5 * f64_from(1 << i);
+        katachi_drop(m);
+        ground(m, 0.1);
+        katachi_cylinder(m, "disc", 1.0, 0.000001, 256);
+        katachi_move(m, 2, 0.0, high_up, 0.0);
+        katachi_light_sky(m, 1, 1.0, 100.0, 1024);
+        var want: f64 = 1.0 - 1.0 / (1.0 + high_up * high_up);
+        assert(f64_abs(at(m, 1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0) - want) < 0.005, "at 0.5, 1 and 2 metres above it");
+    }
+    katachi_drop(m);
+    ground(m, 0.1);
+    katachi_cylinder(m, "disc", 1.0, 0.000001, 64);
+    katachi_move(m, 2, 0.0, 0.5, 0.0);
+    katachi_light_sky(m, 1, 1.0, 0.4, 256);
+    assert_close(at(m, 1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0), 1.0, 1, "farther away than asked for it hides nothing");
+
+    for (var i = 0; i < 4; i = i + 1) {              # the same lying on every other side
+        katachi_drop(m);
+        ground(m, 0.1);
+        katachi_cylinder(m, "disc", 1.0, 0.000001, 256);
+        katachi_move(m, 2, 0.0, 1.0, 0.0);
+        katachi_turn(m, KATACHI_ALL, KATACHI_X + 2 * (i / 2), 90.0 - 180.0 * f64_from(i % 2));
+        katachi_light_sky(m, 1, 1.0, 100.0, 1024);
+        var n: f64[3];
+        katachi_face_looks(m, 1, 0, &n);
+        assert(f64_abs(at(m, 1, 0.0, 0.0, 0.0, n[0], n[1], n[2]) - 0.5) < 0.005, "...whichever way the ground looks");
+    }
+
+    test_group("beside a wall");
+    # A wall without end, h high and x away, hides (1 - x / root(x² + h²)) / 2.
+    for (var i = 0; i < 3; i = i + 1) {
+        var x: f64 = 0.5 * f64_from(1 << i);
+        katachi_drop(m);
+        ground(m, 0.01);
+        katachi_box(m, "wall", 0.1, 1.0, 1000.0);
+        katachi_move(m, 2, x + 0.05, 0.5, 0.0);
+        katachi_light_sky(m, 1, 1.0, 10000.0, 1024);
+        var want: f64 = 1.0 - (1.0 - x / f64_sqrt(x * x + 1.0)) / 2.0;
+        assert(f64_abs(at(m, 1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0) - want) < 0.005, "at 0.5, 1 and 2 metres from it");
+    }
+
+    test_group("the corners of a room");
+    katachi_drop(m);
+    katachi_box(m, "room", 4.0, 3.0, 5.0);
+    turn_inside_out(m);
+    katachi_light_sky(m, 1, 1.0, 1000.0, 256);
+    low, high = ends(m, 1);
+    assert(low == 0.0 && high == 0.0, "a closed room sees no sky");
+    katachi_drop(m);
+    ground(m, 100.0);
+    katachi_box(m, "wall", 1.0, 1000.0, 1000.0);
+    katachi_move(m, 2, 50.5, 500.0, 0.0);
+    katachi_box(m, "wall", 1000.0, 1000.0, 1.0);
+    katachi_move(m, 3, 0.0, 500.0, 50.5);
+    katachi_light_sky(m, 1, 1.0, 20.0, 1024);
+    # In the crease between floor and wall half of the sky is left, and a quarter where two walls meet. A corner is
+    # asked about from half a hundredth of its shorter edge away, here a quarter of a metre, so it sees a little more.
+    assert(f64_abs(at(m, 1, 50.0, 0.0, 0.0, 0.0, 1.0, 0.0) - 0.5) < 0.02, "half of it is left at a wall");
+    assert(f64_abs(at(m, 1, 0.0, 0.0, 50.0, 0.0, 1.0, 0.0) - 0.5) < 0.02, "...and at the other");
+    assert(f64_abs(at(m, 1, 50.0, 0.0, 50.0, 0.0, 1.0, 0.0) - 0.25) < 0.02, "a quarter where two walls meet");
+    return assert(at(m, 1, -50.0, 0.0, -50.0, 0.0, 1.0, 0.0) > 0.99, "...and all of it far away from both");
+}
+
+# Turns every face of the first part around.
+fn turn_inside_out(m: *KatachiMesh) {
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_of(m, 1, k);
+        for (var i = 0; i < f.count / 2; i = i + 1) {
+            var a: *KatachiCorner = _katachi_corner_at(m, f.first + i);
+            var b: *KatachiCorner = _katachi_corner_at(m, f.first + f.count - 1 - i);
+            var v = a.vertex;
+            a.vertex = b.vertex;
+            b.vertex = v;
+        }
+    }
+    return 0;
+}
+
+# The sun.
+fn sun(m: *KatachiMesh) {
+    var half: f64 = f64_sqrt(0.5);
+    test_group("a sun that stands at 45 degrees");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    assert_eq(katachi_light_sun(m, 1, 0.8, 3.0, 3.0, 0.0), KATACHI_ERR_NONE, "a box");
+    assert_close(at(m, 1, 0.5, 0.5, 0.5, 0.0, 1.0, 0.0), 0.8 * half, 1, "its top gets the cosine of that");
+    assert_close(at(m, 1, 0.5, 0.5, 0.5, 1.0, 0.0, 0.0), 0.8 * half, 1, "...and so does its right side");
+    assert(at(m, 1, 0.5, 0.5, 0.5, 0.0, 0.0, 1.0) == 0.0, "none falls on its front, which it runs along");
+    assert(at(m, 1, -0.5, 0.5, 0.5, -1.0, 0.0, 0.0) == 0.0, "...nor on its left side");
+
+    test_group("its shadow");
+    katachi_drop(m);
+    var g = katachi_plane(m, "ground", 8.0, 8.0);
+    for (var i = -7; i < 8; i = i + 1) {
+        katachi_cut(m, g, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 0.5 * f64_from(i), 0);
+        katachi_cut(m, g, KATACHI_CUT_DIVIDE, 0.0, 0.0, 1.0, 0.5 * f64_from(i), 0);
+    }
+    katachi_box(m, "post", 0.7, 1.8, 0.7);
+    katachi_move(m, 2, 0.0, 0.9, 0.0);
+    katachi_light_sun(m, KATACHI_ALL, 1.0, 1.0, 1.0, 0.0);
+    var wrong = 0;
+    for (var i = -8; i < 9; i = i + 1) {
+        for (var k = -8; k < 9; k = k + 1) {
+            var x: f64 = 0.5 * f64_from(i);
+            var z: f64 = 0.5 * f64_from(k);
+            var here: f64 = at(m, 1, x, 0.0, z, 0.0, 1.0, 0.0);
+            # It is 1.8 high, so the shadow goes from under it to 1.8 beyond its left side.
+            var dark = f64_abs(z) < 0.35 && x < 0.35 && x > -0.35 - 1.8;
+            if (dark == 1 && here != 0.0) { wrong = wrong + 1; }
+            if (dark == 0 && close(here, half, 1) == 0) { wrong = wrong + 1; }
+        }
+    }
+    assert_eq(wrong, 0, "on 289 places of the ground it falls where it should");
+
+    test_group("light on round and on sharp edges");
+    katachi_drop(m);
+    katachi_cylinder(m, "log", 1.0, 2.0, 16);
+    katachi_light_sun(m, 1, 1.0, 1.0, 2.0, 0.5);
+    var l: KatachiLinks;
+    var apart = 0;
+    var same = 0;
+    katachi_links(m, 1, &l);
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        var n = katachi_face_corners(m, 1, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var other, there = katachi_across(&l, k, i);
+            var next = (there + 1) % katachi_face_corners(m, 1, other);
+            var a: f64 = katachi_face_light(m, 1, k, i);
+            var b: f64 = katachi_face_light(m, 1, other, next);
+            if (katachi_edge_sharp(m, &l, 1, k, i) == 1) { apart = apart + (a != b); } else { same = same + (a == b); }
+        }
+    }
+    katachi_links_drop(&l);
+    assert_eq(same, 32, "on its side both faces at each edge have the same light");
+    return assert(apart > 40, "...and at the rims the lid has another than the side");
+}
+
+# The tree against looking at everything.
+fn tree(m: *KatachiMesh) {
+    var normals: KatachiNormals;
+    var t: KatachiTree;
+    test_group("what a ray meets first");
+    katachi_drop(m);
+    katachi_torus(m, "ring", 1.0, 0.3, 24, 12);
+    katachi_box(m, "box", 0.5, 0.5, 0.5);
+    katachi_cylinder(m, "disc", 2.0, 0.01, 50);
+    katachi_move(m, 3, 0.0, -0.6, 0.0);
+    katachi_normals(m, &normals);
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * katachi_triangles(m, KATACHI_ALL)));
+    _katachi_cut(m, normals.faces, cut);
+    assert_eq(_katachi_tree(m, cut, KATACHI_ALL, &t), 1, "a tree over three parts");
+    assert_eq(t.triangles, katachi_triangles(m, KATACHI_ALL), "...has all of their triangles");
+    var wrong = 0;
+    var met = 0;
+    for (var i = 0; i < 4000; i = i + 1) {
+        var o: f64[3];
+        var d: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            o[k] = between(-2.0, 2.0);
+            d[k] = between(-1.0, 1.0);
+        }
+        if (i % 5 == 0) { d[i / 5 % 3] = 0.0; }      # some along an axis or two
+        if (i % 10 == 0) { d[(i / 5 + 1) % 3] = 0.0; }
+        if (hvec3d_try_normalize(&d, &d) == 0) { continue; }
+        var best: f64 = 1.5;                         # nothing farther away than this
+        var nearest = -1;
+        for (var k = 0; k < t.triangles; k = k + 1) {
+            var here: f64 = _katachi_meets(t.place + 9 * k, &o, &d);
+            if (here >= 0.0 && here < best) {
+                best = here;
+                nearest = k;
+            }
+        }
+        var far: f64[1];
+        far[0] = 1.5;
+        var found = _katachi_first_hit(&t, &o, &d, 1.5, &far);
+        if ((found < 0) != (nearest < 0) || far[0] != best) { wrong = wrong + 1; }
+        if ((_katachi_first_hit(&t, &o, &d, 1.5, 0) < 0) != (nearest < 0)) { wrong = wrong + 1; }
+        met = met + (nearest >= 0);
+    }
+    assert_eq(wrong, 0, "4,000 rays meet the same as when every triangle is looked at");
+    assert(met > 500 && met < 3500, "...many of them something, and many nothing");
+    fl_free(cut);
+    katachi_normals_drop(&normals);
+    _katachi_pool_drop(_katachi_tree_pool(&t));
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    for (var i = 0; i < 9; i = i + 1) { katachi_copy(m, 1); }
+    return assert_eq(katachi_light_sky(m, 1, 1.0, 1.0, 8), KATACHI_ERR_NONE, "ten boxes in one place come to an end");
+}
+
+# What becomes of the light.
+fn afterwards(m: *KatachiMesh) {
+    var out: KatachiBuf;
+    var plain: KatachiBuf;
+    var gm: u8[32];
+    test_group("in the file");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 12, 6);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_buf_init(&plain);
+    katachi_glb(m, &plain, 0);
+    assert(katachi_face_light(m, 1, 0, 0) == 1.0, "without any light a corner is as bright as can be");
+    assert(katachi_face_light(m, 1, 0, 9) == -1.0, "...and one that isn't there is -1");
+    katachi_light_sun(m, 1, 1.0, 0.3, 1.0, 0.2);
+    katachi_buf_init(&out);
+    assert_eq(katachi_glb(m, &out, 0), KATACHI_ERR_NONE, "it is written");
+    var a = arena_allocator_growable(1 << 20);
+    var bad = sr_load_gltf_meshes(out.ptr, out.len, a, &gm);
+    if (bad != 0) { println(sr_gltf_last_error()); }
+    assert_eq(bad, 0, "soorat's loader takes it");
+    if (bad != 0) { return 0; }
+    var meshes = load64(&gm);
+    var far = 0;
+    var seen = 0;
+    var sun: f64[3];
+    hvec3d_set(&sun, 0.3, 1.0, 0.2);
+    hvec3d_normalize_or_zero(&sun, &sun);
+    for (var i = 0; i < 2; i = i + 1) {
+        var md = meshes + 40 * i;
+        for (var k = 0; k < load64(md + 8); k = k + 1) {
+            var v = load64(md) + 48 * k;             # position, normal, texture place, color: 12 f32
+            var red: f64 = f32_to(load32(v + 32));
+            var want: f64 = 1.0;
+            if (i == 0) {
+                want = 0.0;
+                for (var j = 0; j < 3; j = j + 1) { want = want + f32_to(load32(v + 12 + 4 * j)) * sun[j]; }
+                if (want < 0.0) { want = 0.0; }
+            }
+            seen = seen + 1;
+            if (f64_abs(red - want) > 0.0001 || load32(v + 32) != load32(v + 40)) { far = far + 1; }
+            if (load32(v + 44) != f32_from(1.0)) { far = far + 1; }
+        }
+    }
+    assert(far == 0 && seen > 80, "...and finds the light at every vertex: on the ball the sun's, on the box none");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 12, 6);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    out.len = 0;
+    katachi_glb(m, &out, 0);
+    var same = out.len == plain.len && memeq(out.ptr, plain.ptr, out.len) == 1;
+    assert(same, "a model without light has none in its file");
+
+    test_group("a name that is taken");
+    var x: KatachiExtra;
+    var data: u8[64];
+    memset(&data, 0, 64);
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    x.name = "COLOR_0";
+    x.component = 5121;
+    x.many = 4;
+    x.data = &data;
+    out.len = 0;
+    assert_eq(katachi_glb_with(m, &out, 0, &x, 1), KATACHI_ERR_NONE, "colors of another program");
+    katachi_light_sun(m, 1, 1.0, 0.0, 1.0, 0.0);
+    out.len = 0;
+    assert_eq(katachi_glb_with(m, &out, 0, &x, 1), KATACHI_ERR_EXTRA, "...don't go together with light");
+    m.error = KATACHI_ERR_NONE;
+    katachi_buf_drop(&out);
+    katachi_buf_drop(&plain);
+
+    test_group("copies and fewer triangles keep it");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 24, 12);
+    katachi_light_sun(m, 1, 1.0, 1.0, 1.0, 1.0);
+    katachi_copy(m, 1);
+    katachi_mirror(m, 1, KATACHI_X);
+    var low, high = ends(m, 1);
+    var low_2, high_2 = ends(m, 2);
+    var low_3, high_3 = ends(m, 3);
+    assert(low == low_2 && high == high_2 && low == low_3 && high == high_3, "a copy and a mirrored one");
+    assert(low == 0.0 && high > 0.9, "...dark and bright");
+    katachi_reduce(m, 1, 100, 10.0);
+    var strays = 0;
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, 1, k); i = i + 1) {
+            var p: f64[3];
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
+            var want: f64 = (p[0] + p[1] + p[2]) / f64_sqrt(3.0);
+            if (want < 0.0) { want = 0.0; }
+            if (f64_abs(katachi_face_light(m, 1, k, i) - want) > 0.01) { strays = strays + 1; }
+        }
+    }
+    return assert_eq(strays, 0, "a reduced ball has the light of the round one");
+}
+
+# Asks for light that is refused with `code`, which has to change nothing.
+fn refused(m: *KatachiMesh, part, bright: f64, far: f64, rays, code, what: cstring) {
+    var k: KatachiBuf;
+    keep(m, &k);
+    assert_eq(katachi_light_sky(m, part, bright, far, rays), code, what);
+    assert_eq(unchanged(m, &k), 1, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    return katachi_buf_drop(&k);
+}
+
+# What can't be done.
+fn refuse(m: *KatachiMesh) {
+    var zero: f64 = 0.0;
+    test_group("what is refused");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    refused(m, 2, 1.0, 1.0, 16, KATACHI_ERR_PART, "there is one part");
+    refused(m, 1, -1.0, 1.0, 16, KATACHI_ERR_SIZE, "a sky that takes light away");
+    refused(m, 1, zero / zero, 1.0, 16, KATACHI_ERR_SIZE, "...or is no number");
+    refused(m, 1, 1.0, 0.0, 16, KATACHI_ERR_SIZE, "nothing that is near enough");
+    refused(m, 1, 1.0, 1.0, 0, KATACHI_ERR_COUNT, "no direction to look in");
+    refused(m, 1, 1.0, 1.0, KATACHI_MAX_RAYS + 1, KATACHI_ERR_COUNT, "...or too many");
+    assert_eq(katachi_light_sun(m, 1, 1.0, 0.0, 0.0, 0.0), KATACHI_ERR_SIZE, "a sun that stands nowhere");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_light_sun(m, 1, -1.0, 0.0, 1.0, 0.0), KATACHI_ERR_SIZE, "...or shines darkness");
+    m.error = KATACHI_ERR_NONE;
+    for (var i = 0; i < 4; i = i + 1) { katachi_vertex_to(m, 1, i, 0.0, 0.0, 0.0); }
+    return refused(m, 1, 1.0, 1.0, 16, KATACHI_ERR_FLAT, "a face without an area");
+}
+
+# Every allocation refused in turn: the error, the mesh as it was, and nothing left behind.
+fn starve(m: *KatachiMesh) {
+    test_group("memory refused at every step");
+    for (var what = 0; what < 2; what = what + 1) {
+        var steps = 0;
+        var clean = 1;
+        while (steps < 500) {
+            var k: KatachiBuf;
+            katachi_drop(m);
+            katachi_sphere(m, "ball", 1.0, 8, 4);
+            keep(m, &k);
+            var held = fl_live_count();
+            fl_fail_after(steps);
+            var code = 0;
+            if (what == 0) { code = katachi_light_sky(m, 1, 1.0, 1.0, 8); }
+            else { code = katachi_light_sun(m, 1, 1.0, 0.0, 1.0, 0.0); }
+            fl_fail_after(-1);
+            if (code != KATACHI_ERR_NONE) { if (code != KATACHI_ERR_MEMORY || unchanged(m, &k) == 0) { clean = 0; } }
+            if (fl_live_count() != held) { clean = 0; }
+            katachi_buf_drop(&k);
+            if (code == KATACHI_ERR_NONE) { break; }
+            steps = steps + 1;
+        }
+        assert(steps > 20 && steps < 500, "refused at many steps, and then it went through");
+        assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
+    }
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    sky(&m);
+    sun(&m);
+    tree(&m);
+    afterwards(&m);
+    refuse(&m);
+    starve(&m);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before + 1, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

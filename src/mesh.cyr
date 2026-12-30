@@ -8,8 +8,9 @@
 # from 0 within their part. Everything lies in arrays in the order it was made, which is the order it is written in.
 
 struct KatachiVertex { x: f64; y: f64; z: f64; peak; }          # peak: a point, where faces keep their own normals
-struct KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; }  # vertex: its number in the whole mesh
-# quiet: 1 for a corner that takes the light of the faces around it and adds nothing (src/bevel.cyr).
+struct KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; lit: f64; }     # vertex: its number in the whole mesh
+# quiet: 1 for a corner that takes the light of the faces around it and adds nothing (src/bevel.cyr). lit: 1 more than
+# how bright it is (src/bake.cyr), or 0 when that was never worked out.
 struct KatachiFace { first; count; material; part; }            # first: its first corner
 # textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0.
 struct KatachiPart { name; first_vertex; vertices; first_face; faces; textured; instead; }

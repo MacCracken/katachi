@@ -352,6 +352,26 @@ if (detail == 2) { katachi_reduce(m, KATACHI_ALL, many / 10, 0.05); }
 Do it last. What was changed is triangles afterwards, choices from before mean nothing, and vertices have other numbers. When the number can't be reached, nothing says so but `katachi_triangles`, or
 `check` when there is a `katachi_budget`.
 
+## Light that stays
+
+A program without lamps shows every side of a model in the same color. Light can be worked out once and kept:
+
+```cyrius
+katachi_light_sky(m, KATACHI_ALL, 0.75, 0.3, 256);           # darker where something within 30 cm is in the way
+katachi_light_sun(m, KATACHI_ALL, 0.5, -0.6, 1.0, 1.2);      # and a sun at the upper left in front
+```
+
+| Call | Does |
+|---|---|
+| `katachi_light_sky(m, part, bright, far, rays)` | adds `bright` where nothing is in the way of light, less where something nearer than `far` metres is. 64 `rays` are rough, 1,024 are good |
+| `katachi_light_sun(m, part, bright, x, y, z)` | adds `bright` where a sun in this direction shines straight on, less where it comes in slanting, nothing in its shadow |
+| `katachi_face_light(m, part, face, corner)` | reads how bright a corner is, from 0 to 1 |
+
+All parts are in the way, also when one alone is lit. The file has the brightness at its vertices, as `COLOR_0`, and glTF multiplies the color of the material by it. More than 1 is 1.
+
+Light is kept at the corners, so a shadow is as fine as the faces it falls on. Divide a large one with `katachi_cut`. Do it last: a corner that an edit makes later is as bright as can be. Copies keep their
+light, and so does what `katachi_reduce` leaves. `build/radio build radio.glb --set lit=1` shows it.
+
 ## A shape of your own
 
 ```cyrius

@@ -24,6 +24,7 @@ MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --s
     "stool:build --images ../../../.. --set cushion=0"
     "shapes:build" "solids:build" "edits:build" "edits:build --set frame=0.15 --set teeth=24 --set steps=5"
     "radio:build" "radio:build --set width=0.4 --set round=0.014 --set steps=1 --set slats=4"
+    "radio:build --set lit=1"
     "nets:build" "nets:build --set stretch=1" "nets:build --set bend=40 --set stretch=1.5"
     "nets:build --set packed=1"
     "urn:build --images ../../../.." "urn:build --images ../../../.. --set detail=1"

@@ -42,3 +42,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0019](0019-seams-are-cut-until-it-lies-flat.md) | Seams are chosen, and more are cut until everything lies flat | — |
 | [0020](0020-one-picture-for-each-material.md) | All pieces of a material go into one picture, at one scale | — |
 | [0021](0021-a-reduction-takes-vertices-away.md) | A reduction takes vertices away and keeps the places of the others | — |
+| [0022](0022-light-is-kept-at-the-corners.md) | Baked light is one brightness at each corner, and everything is in its way | — |

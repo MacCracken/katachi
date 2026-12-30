@@ -28,6 +28,9 @@ The methods that katachi's code will follow. A function names its source in its 
 | ...with a picture on them | Hoppe (1999), *New quadric metric for simplifying meshes with appearance attributes*, IEEE Visualization 99 | M5 |
 | When an edge can go without harm | Dey, Edelsbrunner, Guha, Nekhayev (1999), *Topology preserving edge contraction*, Publications de l'Institut Mathématique 66 | M5 |
 | The fewest triangles of a ring, in the tests | Császár (1949), *A polyhedron without diagonals*, Acta Scientiarum Mathematicarum 13 | M5 |
+| Where a ray meets a triangle | Möller, Trumbore (1997), *Fast, minimum storage ray/triangle intersection*, Journal of Graphics Tools 2(1) | M5 |
+| Directions around a normal | Duff et al. (2017), *Building an orthonormal basis, revisited*, Journal of Computer Graphics Techniques 6(1) | M5 |
+| How much light a disc or a wall hides, in the tests | Howell, *A catalog of radiation heat transfer configuration factors*, University of Texas | M5 |
 | Meshing solids with sharp edges | Ju, Losasso, Schaefer, Warren (2002), *Dual contouring of Hermite data*, ACM TOG 21(3) | M6 |
 
 An inset needs none to decide whether it is right: when every rim has the way around of its face, and every smaller face is an outline that goes that way around, they cover the old face exactly once.

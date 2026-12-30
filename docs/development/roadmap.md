@@ -66,7 +66,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
       `.glb` holds them. The stool is made of oak that [hada](https://github.com/MacCracken/hada) computed.
 - [x] **5.4 Reduction** (2026-12-29) to a number of triangles or by an error in metres. Seams, sharp edges and places in the texture stay, so that all levels of detail share one picture
       ([ADR 0021](../adr/0021-a-reduction-takes-vertices-away.md)). [The urn](../../examples/urn.cyr) has three.
-- [ ] **5.5 Baked shading** at the corners, for games without light.
+- [x] **5.5 Baked shading** (2026-12-29) at the corners, for games without light: how much of the sky each one sees, and a sun with shadows
+      ([ADR 0022](../adr/0022-light-is-kept-at-the-corners.md)).
 - [ ] **5.6 The last two checks**: `self_overlap` and `thin_part`.
 - [ ] **Release 0.3.0**
 

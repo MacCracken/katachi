@@ -839,7 +839,7 @@ fn _katachi_reduction_draft(m: *KatachiMesh, r: *KatachiReduction, part, at, gon
                 var c: *KatachiCorner = _katachi_corner_at(m, r.source[i]);
                 var sharp = (r.line[i] & _KATACHI_LINE_OWN) != 0;
                 _katachi_draft_corner(d, r.vertex[i] - p.first_vertex, sharp, c.u, c.v);
-                _katachi_draft_quiet(d, c.quiet);
+                _katachi_draft_light(d, c);
             }
         }
         at = end;

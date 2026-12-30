@@ -7,6 +7,7 @@ e322ccc2824ca516b1b237b5dc86c1f9d5c11933a326a06fd167992be09afe28  stool:build --
 35e10280cedd118ad4a540637f1c67153fcc6da66fd82c7d4603321bbb4d937f  edits:build --set frame=0.15 --set teeth=24 --set steps=5
 583a65a091a2ed85a6eb1ba3ca366395883abcc4cde6d739498929f9d9109272  radio:build
 3781121a2a8384c43b69625eb36dc9baf40924e1b6f04e2c86767513b6c701a3  radio:build --set width=0.4 --set round=0.014 --set steps=1 --set slats=4
+6a1eac91b168879f62fb777faedfbd8169a888208ca8e0da6ff812c275da5a7b  radio:build --set lit=1
 e2daba55e5e1c2cba31d38df7580c7be22721434208cd4ba14c25d7139533516  nets:build
 f982605d0412721b3434b0f026b05fc44d98e322a4a8f2790f3aabb359c98b48  nets:build --set stretch=1
 d357c3e8dbf6b159325b96551b8aab7706a2ebf12bcebecd4b36b5f8224b7602  nets:build --set bend=40 --set stretch=1.5

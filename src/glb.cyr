@@ -23,8 +23,9 @@ struct KatachiGlb {
 # is called in the file.
 struct KatachiExtra { name; component; many; data; }
 
-# A vertex: position, normal and texture place, 8 f32, and one more: the side of its tangent, or 0 without a normal map.
-const _KATACHI_POINT = 36;
+# A vertex: position, normal and texture place, 8 f32, and two more: the side of its tangent, or 0 without a normal map,
+# and how bright it is.
+const _KATACHI_POINT = 40;
 
 fn _katachi_glb_buf(g: *KatachiGlb, offset): *KatachiBuf { var p = g; return p + offset; }
 
@@ -160,6 +161,7 @@ fn _katachi_point(g: *KatachiGlb, m: *KatachiMesh, i, side: f64, normals, heads:
     store32(&t + 20, f32_from(n[2] + 0.0));
     store32(&t + 24, f32_from(c.u));
     store32(&t + 28, f32_from(c.v));
+    store32(&t + 36, f32_from(_katachi_brightness(c)));
     var at = heads[c.vertex];
     while (at != 0) {
         if (memeq(points.ptr + (at - 1) * _KATACHI_POINT, &t, _KATACHI_POINT) == 1) { return at - 1; }
@@ -243,6 +245,20 @@ fn _katachi_extras_ok(list: *KatachiExtra, n): i64 {
     return 1;
 }
 
+# 1 when one of the `n` things at `list` wants to be the color at the vertices, where the model has light of its own.
+fn _katachi_two_lights(m: *KatachiMesh, list: *KatachiExtra, n): i64 {
+    var corners: *KatachiBuf = _katachi_corners(m);
+    for (var i = 0; i < n; i = i + 1) {
+        var x: *KatachiExtra = list + i;
+        if (streq(x.name, "COLOR_0") == 0) { continue; }
+        for (var k = 0; k < corners.len; k = k + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, k);
+            if (c.lit != 0.0) { return 1; }
+        }
+    }
+    return 0;
+}
+
 # Writes what the points of this primitive carry, each thing with a view and an accessor of its own: 1, or 0 when memory
 # is refused.
 fn _katachi_put_extras(g: *KatachiGlb): i64 {
@@ -265,6 +281,22 @@ fn _katachi_put_extras(g: *KatachiGlb): i64 {
     return 1;
 }
 
+# How bright each point of this primitive is, as a grey of four u16 with 65,535 for 1, at the end of the data: 1, or 0
+# when memory is refused.
+fn _katachi_put_light(g: *KatachiGlb): i64 {
+    var points: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, points));
+    var to = _katachi_accessor(g, points.len, 8, "VEC4", 5123, 34962);
+    if (to == 0) { return 0; }
+    for (var i = 0; i < points.len; i = i + 1) {
+        var bright: f64 = f32_to(load32(points.ptr + i * _KATACHI_POINT + 36));
+        var level = f64_to(bright * 65535.0 + 0.5);
+        for (var k = 0; k < 3; k = k + 1) { store16(to + 8 * i + 2 * k, level); }
+        store16(to + 8 * i + 6, 65535);
+    }
+    _katachi_put(g, _katachi_glb_buf(g, offsetof(KatachiGlb, accessors)), ",\"normalized\":true}");
+    return 1;
+}
+
 # Writes the faces of part `part` that have material `id` as one primitive into the list `out`.
 fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *i64, heads: *i64,
   out: *KatachiBuf): i64 {
@@ -278,6 +310,7 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
         var a: *KatachiMaterial = _katachi_material_at(m, id);
         bumps = a.normal_map != 0;
     }
+    var lit = 0;                                     # 1 when light has been worked out for any corner of these faces
     var owners: *KatachiBuf = _katachi_glb_buf(g, offsetof(KatachiGlb, owners));
     owners.len = 0;
     points.len = 0;
@@ -294,6 +327,10 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
             return 0;
         }
         var side: f64 = 0.0;
+        for (var i = f.first; i < f.first + f.count && lit == 0; i = i + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            lit = c.lit != 0.0;
+        }
         for (var i = 0; i < 3 * (f.count - 2); i = i + 1) {
             if (bumps == 1 && i % 3 == 0) { side = _katachi_uv_side(m, cut + from + i); }
             var number = _katachi_point(g, m, cut[from + i], side, normals, heads);
@@ -320,6 +357,7 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
     for (var i = 0; i < n; i = i + 1) { memcpy(tex + i * 8, points.ptr + i * _KATACHI_POINT + 24, 8); }
     _katachi_put(g, list, "}");
     if (bumps == 1) { if (_katachi_put_tangents(g, m, part, id, normals, cut) == 0) { return 0; } }
+    if (lit == 1) { if (_katachi_put_light(g) == 0) { return 0; } }
     if (_katachi_put_extras(g) == 0) { return 0; }
     var wide = n > 65535;                            # 65535 itself is not an index: it means "start again"
     var ix = 0;
@@ -344,15 +382,20 @@ fn _katachi_primitive(g: *KatachiGlb, m: *KatachiMesh, part, id, normals, cut: *
         _katachi_put(g, out, ",\"TANGENT\":");
         _katachi_put_int(g, out, first + 3);
     }
+    if (lit == 1) {
+        _katachi_put(g, out, ",\"COLOR_0\":");
+        _katachi_put_int(g, out, first + 3 + bumps);
+    }
+    var before = 3 + bumps + lit;
     for (var e = 0; e < g.extra_count; e = e + 1) {
         var x: *KatachiExtra = g.extras + e;
         _katachi_put(g, out, ",");
         _katachi_put_name(g, out, x.name);
         _katachi_put(g, out, ":");
-        _katachi_put_int(g, out, first + 3 + bumps + e);
+        _katachi_put_int(g, out, first + before + e);
     }
     _katachi_put(g, out, "},\"indices\":");
-    _katachi_put_int(g, out, first + 3 + bumps + g.extra_count);
+    _katachi_put_int(g, out, first + before + g.extra_count);
     _katachi_put(g, out, ",\"material\":");
     var written = id - 1;
     if (id == 0) { written = katachi_materials(m); }            # the plain grey comes after the others
@@ -539,6 +582,7 @@ fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, ex
     out.len = 0;
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (_katachi_extras_ok(extras, count) == 0) { return _katachi_fail(m, KATACHI_ERR_EXTRA, 0, -1); }
+    if (_katachi_two_lights(m, extras, count) == 1) { return _katachi_fail(m, KATACHI_ERR_EXTRA, 0, -1); }
     if (katachi_parts(m) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, 0, -1); }
     var plain = 0;
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {

@@ -13,13 +13,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([ADR 0020](docs/adr/0020-one-picture-for-each-material.md)).
 - **reduce** — `katachi_reduce` takes triangles away, down to a number or as far as an error in metres allows. Sharp edges, seams, the borders of materials and the places in the texture stay, so that all
   levels of detail share one picture ([ADR 0021](docs/adr/0021-a-reduction-takes-vertices-away.md)).
+- **bake** — light is worked out once and kept at the corners: `katachi_light_sky` by how much of the sky each one sees, and `katachi_light_sun` with shadows. The file has it as `COLOR_0`
+  ([ADR 0022](docs/adr/0022-light-is-kept-at-the-corners.md)). `katachi_face_light` reads it, and the radio has it with `--set lit=1`.
 - **read** — `katachi_triangles` tells how many triangles a part or the model has.
 - `examples/nets.cyr`: six shapes with their skins in front of them, or packed on one board.
 - `examples/urn.cyr`: a painted urn in three levels of detail, and `examples/urn_paint.cyr`, which paints its picture texel by texel from where each lies on the urn.
 
 ### Changed
 - There is a new error, `KATACHI_ERR_ROOM`, for a texture with too few texels for its pieces.
-- The fuzzer lays its models flat, packs and reduces them, and measures every promise.
+- The fuzzer lays its models flat, packs, reduces and lights them, and measures every promise.
+- A corner of the mesh has a new field, `lit`. Programs that read a mesh with the public functions don't see it.
 
 ### Performance
 - On a Ryzen 7 5800H with a load of 5, with lengths a fifth off at most: a box with round edges is laid flat in 21 ms, a ball of 1,024 faces in 37 ms, and one of 16,384 in 1.15 s.
