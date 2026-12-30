@@ -12,8 +12,8 @@
 | **0.1.1** | What others needed first | 5.3, and numbers at the vertices | released 2026-12-28 |
 | **0.1.2** | Reading and choosing | 4.1, and moving one vertex | 2026-12-29 |
 | **0.2.0** | Editing | M4 | 2026-12-29 |
-| **0.3.0** | For games | M5 | next |
-| **0.4.0** | Solids | M6 | |
+| **0.3.0** | For games | M5 | 2026-12-30 |
+| **0.4.0** | Solids | M6 | next |
 | **0.5.0** | Ready for the frontend | M7, katachi's half | |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -54,7 +54,7 @@
 
 Every edit is one call with numbers and changes nothing when it fails, so that the frontend can record it, repeat it and take it back.
 
-## 0.3.0 — For games (M5)
+## 0.3.0 — For games (M5) ✅
 
 *Done when* one model has three levels of detail, places in the texture that don't overlap, and a picture on its surface that `katachi-view` shows.
 
@@ -70,7 +70,7 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
       ([ADR 0022](../adr/0022-light-is-kept-at-the-corners.md)).
 - [x] **5.6 The last two checks** (2026-12-30): `self_overlap`, a surface that passes through itself or stands in its own body, and `thin_part`, a wall thinner than the model allows. Between parts the
       model says what has to stay apart ([ADR 0023](../adr/0023-no-place-is-inside-twice.md)). It found round corners that passed through themselves, which are repaired.
-- [ ] **Release 0.3.0**
+- [x] **Release 0.3.0** (2026-12-30). [The urn](../../examples/urn.cyr) is what it was done with.
 
 ## 0.4.0 — Solids (M6)
 

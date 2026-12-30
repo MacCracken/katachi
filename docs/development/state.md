@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.2.0**, of 2026-12-29, and 0.1.2 of the same day. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.3.0**, of 2026-12-30. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -20,9 +20,9 @@
 - **M4, editing, is done**, and that is 0.2.0. A mesh can be read, and faces and edges are chosen by what they are like ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). Chosen faces are
   pushed and inset ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)), parts are cut and openings joined ([ADR 0016](../adr/0016-cuts-and-bridges.md)), edges are taken off flat or round
   ([ADR 0017](../adr/0017-round-edges-leave-flat-faces-flat.md)), and coarse shapes are made round ([ADR 0018](../adr/0018-sharp-marks-hold-a-subdivision.md)). [The radio](../../examples/radio.cyr) is made
-  only with these calls. **M5, for games, is under way**: 5.1, unwrapping, 5.2, packing, 5.4, reduction, 5.5, baked light, and 5.6, the last two checks, are done
+  only with these calls. **M5, for games, is done**, and that is 0.3.0: 5.1, unwrapping, 5.2, packing, 5.4, reduction, 5.5, baked light, and 5.6, the last two checks
   ([ADR 0019](../adr/0019-seams-are-cut-until-it-lies-flat.md), [0020](../adr/0020-one-picture-for-each-material.md), [0021](../adr/0021-a-reduction-takes-vertices-away.md),
-  [0022](../adr/0022-light-is-kept-at-the-corners.md) and [0023](../adr/0023-no-place-is-inside-twice.md)). [The urn](../../examples/urn.cyr) shows the first three. **Next: the release 0.3.0** ([roadmap](roadmap.md)).
+  [0022](../adr/0022-light-is-kept-at-the-corners.md) and [0023](../adr/0023-no-place-is-inside-twice.md)). [The urn](../../examples/urn.cyr) shows the first three. **Next: M6**, solids from distances ([roadmap](roadmap.md)).
 - Not possible yet: moving a face along its neighbours, to where they have grown or shrunk with it. Pushing the top of a box in along its sides is refused; a cut with a lid makes it lower.
 - `check` finds every mistake that the plan names. A `.glb` can't be checked, only viewed.
 

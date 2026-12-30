@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+For games: a model gets its places in a texture, levels of detail, and light that is worked out once. Models that 0.2.0 made have the same bytes, but for round corners between edges of very
+different sharpness.
+
 ### Added
 - **unwrap** — `katachi_unwrap` cuts a part along seams and lays it flat in its texture. The model says how many times as long or as short a length may get, and where the seams don't suffice for that, more
   are cut. Boxes, cylinders and cones come out exactly, and nothing is sheared, folded or on top of itself ([ADR 0019](docs/adr/0019-seams-are-cut-until-it-lies-flat.md)).

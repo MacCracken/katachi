@@ -500,5 +500,5 @@ is right, and the command says so. [examples/cart.cyr](../../examples/cart.cyr) 
 
 ## From another project
 
-A project lists hisab 3.6.0 and katachi 0.2.0 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
+A project lists hisab 3.6.0 and katachi 0.3.0 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
 the written file, as cyrius-mine-cart does.

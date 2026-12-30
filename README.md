@@ -3,8 +3,9 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.2.0.** Shapes, solids from outlines, materials and textures, parameters, checks, pictures, glTF export and
-> integer tables work, and with 0.2.0 models are edited: faces are pushed and inset, parts cut, edges rounded. [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
+> **Status: 0.3.0.** Shapes, solids from outlines, editing, materials and textures, parameters, checks, pictures, glTF export and integer tables work.
+> New in 0.3.0, for games: parts are laid flat and packed into a texture, reduced for levels of detail, and lit once for programs without lamps.
+> [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
 
@@ -43,7 +44,7 @@ build/lamp build lamp.glb --set height=2       # write the model
 ```
 
 [Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, every basic shape, what outlines become, what
-pushing and insetting faces makes, a radio, and the mine cart.
+pushing and insetting faces makes, a radio, six shapes laid flat, an urn in three levels of detail, and the mine cart.
 
 ![A plate with holes, a vase, a pipe, a hull, steps and a disc with bolts](docs/images/solids.png)
 
@@ -53,6 +54,13 @@ This radio begins as boxes and cylinders. The rest is a few calls: its front is 
 edges are taken off round ([examples/radio.cyr](examples/radio.cyr)).
 
 ![A red portable radio with a handle, a speaker with slats, two knobs and an antenna](docs/images/radio.png)
+
+## For games
+
+The urn is cut along seams and laid flat, all its pieces are packed into one texture, and its painting is computed texel by texel from where each lies on the urn. Two more levels of detail have a third and
+a tenth of the triangles and use the same picture ([examples/urn.cyr](examples/urn.cyr)).
+
+![An urn with two handles and painted bands, with 2,542, 846 and 254 triangles](docs/images/urn.png)
 
 ## A picture of it
 
