@@ -12,7 +12,7 @@ fn _katachi_range(m: *KatachiMesh, part, from: *i64, to: *i64): i64 {
         to[0] = katachi_vertices(m);
         return 1;
     }
-    if (part < 1 || part > katachi_parts(m)) {
+    if (_katachi_is_part(m, part) == 0) {
         _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
         return 0;
     }
@@ -85,7 +85,7 @@ fn _katachi_flip(m: *KatachiMesh, part): i64 {
 # texture and their marks. An error code.
 fn katachi_vertex_to(m: *KatachiMesh, part, vertex, x: f64, y: f64, z: f64): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (part < 1 || part > katachi_parts(m)) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
     var p: *_KatachiPart = _katachi_part_at(m, part);
     if (vertex < 0 || vertex >= p.vertices) { return _katachi_fail(m, KATACHI_ERR_VERTEX, part, -1); }
     if (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) {

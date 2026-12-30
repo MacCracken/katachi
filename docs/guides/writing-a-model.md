@@ -298,6 +298,29 @@ katachi_subdivide(m, pebble, 3);
 The part gets smaller by this, as everything moves towards the middle of what is around it. All faces have new numbers afterwards. `KATACHI_ERR_FOLD` means that the middle of a face can't be seen from
 all of its corners, as in a U: divide it first with `katachi_cut` and `KATACHI_CUT_DIVIDE`.
 
+## Making parts one
+
+```cyrius
+katachi_join(m, body, wing);                                 # the wing belongs to the body now
+katachi_weld(m, body, 0.0001);                               # and where vertices of both meet, they are one
+```
+
+| Call | Does |
+|---|---|
+| `katachi_join(m, part, other)` | makes `other` a piece of `part`. Its faces keep their materials |
+| `katachi_weld(m, part, near)` | joins vertices within `near` metres of each other, or in exactly the same place for 0. Faces that lie back to back then go away, both |
+| `katachi_delete(m, part)` | takes a part away |
+
+To make something the same on both sides, make one half that is open in the middle, mirror it, join, and weld. A side that `katachi_scale_chosen` has made a line or a point needs a weld as well: it takes the faces
+without an area away.
+
+A part that was joined or deleted leaves its number, so those of the others stay right. A loop over all parts leaves it out:
+
+```cyrius
+for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+    if (katachi_part_faces(m, part) < 0) { continue; }
+```
+
 ## The same part again
 
 | Call | Makes |

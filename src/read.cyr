@@ -9,7 +9,7 @@
 
 # Face `face` of part `part`, or 0 when there is none.
 fn _katachi_face_of(m: *KatachiMesh, part, face): *_KatachiFace {
-    if (part < 1 || part > katachi_parts(m)) { return 0; }
+    if (_katachi_is_part(m, part) == 0) { return 0; }
     var p: *_KatachiPart = _katachi_part_at(m, part);
     if (face < 0 || face >= p.faces) { return 0; }
     return _katachi_face_at(m, p.first_face + face);
@@ -27,7 +27,7 @@ fn _katachi_corner_of(m: *KatachiMesh, part, face, corner): *_KatachiCorner {
 # (KatachiExtra) are in this order.
 #must_use
 fn katachi_vertex_number(m: *KatachiMesh, part, vertex): i64 {
-    if (part < 1 || part > katachi_parts(m)) { return -1; }
+    if (_katachi_is_part(m, part) == 0) { return -1; }
     var p: *_KatachiPart = _katachi_part_at(m, part);
     if (vertex < 0 || vertex >= p.vertices) { return -1; }
     return p.first_vertex + vertex;
@@ -39,7 +39,9 @@ fn katachi_vertex_number(m: *KatachiMesh, part, vertex): i64 {
 #must_use
 fn katachi_part_find(m: *KatachiMesh, name: cstring): i64 {
     if (name == 0) { return 0; }
-    for (var i = 1; i <= katachi_parts(m); i = i + 1) { if (streq(katachi_part_name(m, i), name) == 1) { return i; } }
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        if (_katachi_is_part(m, i) == 1) { if (streq(katachi_part_name(m, i), name) == 1) { return i; } }
+    }
     return 0;
 }
 
@@ -62,6 +64,7 @@ fn katachi_part_called(m: *KatachiMesh, text: cstring): i64 {
     var count = atoi(text + end + 1);
     for (var i = 1; i <= katachi_parts(m) && count > 0; i = i + 1) {
         var name = katachi_part_name(m, i);
+        if (name == 0) { continue; }
         if (strlen(name) != end) { continue; }
         if (memeq(name, text, end) == 0) { continue; }
         count = count - 1;
@@ -73,7 +76,7 @@ fn katachi_part_called(m: *KatachiMesh, text: cstring): i64 {
 # How many vertices the part has, or -1 when there is no such part.
 #must_use
 fn katachi_part_vertices(m: *KatachiMesh, part): i64 {
-    if (part < 1 || part > katachi_parts(m)) { return -1; }
+    if (_katachi_is_part(m, part) == 0) { return -1; }
     var p: *_KatachiPart = _katachi_part_at(m, part);
     return p.vertices;
 }
@@ -81,7 +84,7 @@ fn katachi_part_vertices(m: *KatachiMesh, part): i64 {
 # How many faces it has, or -1.
 #must_use
 fn katachi_part_faces(m: *KatachiMesh, part): i64 {
-    if (part < 1 || part > katachi_parts(m)) { return -1; }
+    if (_katachi_is_part(m, part) == 0) { return -1; }
     var p: *_KatachiPart = _katachi_part_at(m, part);
     return p.faces;
 }
@@ -90,7 +93,7 @@ fn katachi_part_faces(m: *KatachiMesh, part): i64 {
 #must_use
 fn katachi_triangles(m: *KatachiMesh, part): i64 {
     var n = 0;
-    if (part != KATACHI_ALL && (part < 1 || part > katachi_parts(m))) { return -1; }
+    if (part != KATACHI_ALL && _katachi_is_part(m, part) == 0) { return -1; }
     for (var k = 0; k < katachi_faces(m); k = k + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, k);
         if (part == KATACHI_ALL || f.part == part) { n = n + f.count - 2; }
@@ -198,7 +201,7 @@ fn katachi_links_drop(l: *KatachiLinks): i64 {
 fn katachi_links(m: *KatachiMesh, part, l: *KatachiLinks): i64 {
     memset(l, 0, sizeof(KatachiLinks));
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (part < 1 || part > katachi_parts(m)) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
     var p: *_KatachiPart = _katachi_part_at(m, part);
     l.part = part;
     if (p.faces == 0) { return KATACHI_ERR_NONE; }

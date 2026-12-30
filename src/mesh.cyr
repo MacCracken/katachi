@@ -13,9 +13,9 @@ struct _KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; lit: f64; }     # 
 # how bright it is (src/bake.cyr), or 0 when that was never worked out.
 struct _KatachiFace { first; count; material; part; }            # first: its first corner
 # textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0. apart and
-# thinnest: see src/walls.cyr.
+# thinnest: see src/walls.cyr. gone: 1 for a part that was taken away and only has its number (src/join.cyr).
 struct _KatachiPart {
-    name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64;
+    name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64; gone;
 }
 
 # Where a table is seen from, and its units (src/table.cyr). from: a KatachiSide, or 0 when no viewer is set. The viewer
@@ -119,11 +119,19 @@ fn _katachi_fail(m: *KatachiMesh, code, part, face): i64 {
     return m.error;
 }
 
-# How many parts, vertices and faces the mesh has.
+# How many parts were made: the highest number that one has. A part that was taken away is among them and has no name,
+# no vertices and no faces: see katachi_delete.
 #must_use
 fn katachi_parts(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_parts(m);
     return b.len;
+}
+
+# 1 when `part` is the number of a part that is there.
+fn _katachi_is_part(m: *KatachiMesh, part): i64 {
+    if (part < 1 || part > katachi_parts(m)) { return 0; }
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    return p.gone == 0;
 }
 
 # How many vertices the mesh has.
@@ -140,10 +148,10 @@ fn katachi_faces(m: *KatachiMesh): i64 {
     return b.len;
 }
 
-# The name of part `id`, or 0.
+# The name of part `id`, or 0 when there is none.
 #must_use
 fn katachi_part_name(m: *KatachiMesh, id): cstring {
-    if (id < 1 || id > katachi_parts(m)) { return 0; }
+    if (_katachi_is_part(m, id) == 0) { return 0; }
     var p: *_KatachiPart = _katachi_part_at(m, id);
     return p.name;
 }
@@ -200,7 +208,7 @@ fn _katachi_unpart(m: *KatachiMesh): i64 {
 fn katachi_vertex(m: *KatachiMesh, x: f64, y: f64, z: f64): i64 {
     if (m.error != KATACHI_ERR_NONE) { return -1; }
     var part = katachi_parts(m);
-    if (part == 0) {
+    if (_katachi_is_part(m, part) == 0) {
         _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
         return -1;
     }
@@ -254,7 +262,7 @@ fn _katachi_corners_ok(ids, n, have): i64 {
 fn katachi_face(m: *KatachiMesh, ids, n): i64 {
     if (m.error != KATACHI_ERR_NONE) { return -1; }
     var part = katachi_parts(m);
-    if (part == 0) {
+    if (_katachi_is_part(m, part) == 0) {
         _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
         return -1;
     }

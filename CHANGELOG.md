@@ -22,6 +22,8 @@ What a hand does in a window, and the names that stay.
   ([ADR 0033](docs/adr/0033-a-hand-is-believed.md)).
 - **open** — `katachi_delete_chosen` takes chosen faces away, or those around chosen edges and vertices, and gives back the edges of the opening. `katachi_close_chosen` closes openings, each by one or more of its edges
   ([ADR 0034](docs/adr/0034-the-way-around-an-opening-is-found.md)).
+- **join** — `katachi_join` makes two parts one, `katachi_weld` joins vertices that lie on each other and takes away what is between them, and `katachi_delete` takes a part away. The numbers of other parts stay
+  ([ADR 0035](docs/adr/0035-a-part-that-went-away-leaves-its-number.md)).
 - **choose** — vertices can be chosen, by `katachi_choose_vertices`, by numbers or by clicks, and `katachi_choose_from` goes from faces to edges to vertices and back.
 - **material, image** — `katachi_material_at` and `katachi_image_at` read a material and a picture: what a window needs to draw them.
 - **params** — `katachi_param_at` reads a parameter or a slider by its number, with its range and its help, for a panel that shows them all.

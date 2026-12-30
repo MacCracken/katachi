@@ -724,6 +724,7 @@ fn _katachi_reduction(m: *KatachiMesh, from, to, many, r: *_KatachiReduction): i
     for (var i = 0; i < corners.len; i = i + 1) { sides[i] = i; }
     var at = 0;
     for (var part = from; part <= to; part = part + 1) {
+        if (_katachi_is_part(m, part) == 0) { continue; }
         if (_katachi_reduction_lines(m, r, part, line, sides) == 0) { return 0; }
         at = _katachi_reduction_part(m, r, part, line, sides, at);
         if (at < 0) { return 0; }

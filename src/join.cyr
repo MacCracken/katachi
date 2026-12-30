@@ -1,0 +1,297 @@
+# join.cyr — taking a part away, making two parts one, and joining vertices that lie on each other.
+#
+#     katachi_join(m, body, wing);                     # the wing belongs to the body now
+#     katachi_weld(m, body, 0.0001);                   # and where vertices of both meet, they are one
+#
+# A part that went away leaves its number: nothing has it any more, and no other part gets it. So the numbers that a
+# program or a window has kept for the others stay right.
+
+# Takes everything out of `part`, which then is none. It needs no memory, so it can't fail.
+fn _katachi_part_away(m: *KatachiMesh, part): i64 {
+    var d: _KatachiDraft;
+    memset(&d, 0, sizeof(_KatachiDraft));
+    _katachi_draft_put(m, part, &d);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    p.gone = 1;
+    p.textured = 0;
+    p.apart = 0;
+    p.thinnest = 0.0;
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        p = _katachi_part_at(m, i);
+        if (p.instead == part) { p.instead = 0; }
+    }
+    return 0;
+}
+
+# Takes `part` away. The other parts keep their numbers, and nothing has this one any more. An error code.
+fn katachi_delete(m: *KatachiMesh, part): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    _katachi_part_away(m, part);
+    return KATACHI_ERR_NONE;
+}
+
+# Makes `other` a piece of `part`. Its vertices and faces come behind those that are there, with their materials, and
+# `other` is no part any more. What was said about `part`, such as katachi_textured, holds for all of it. Vertices of
+# both in the same place are still two: see katachi_weld. An error code.
+fn katachi_join(m: *KatachiMesh, part, other): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_is_part(m, part) == 0 || _katachi_is_part(m, other) == 0 || part == other) {
+        return _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
+    }
+    var d: _KatachiDraft;
+    memset(&d, 0, sizeof(_KatachiDraft));
+    var points = katachi_part_vertices(m, part);
+    _katachi_draft_old_vertices(m, part, &d);
+    if (d.bad == KATACHI_ERR_NONE) { _katachi_draft_old_vertices(m, other, &d); }
+    for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) { _katachi_draft_old_face(m, part, k, &d); }
+    var corners: *KatachiBuf = _katachi_draft_corners(&d);
+    var had = corners.len;
+    for (var k = 0; k < katachi_part_faces(m, other); k = k + 1) { _katachi_draft_old_face(m, other, k, &d); }
+    for (var i = had; i < corners.len; i = i + 1) {
+        var c: *_KatachiCorner = _katachi_draft_corner_at(&d, i);
+        c.vertex = c.vertex + points;
+    }
+    if (_katachi_draft_put(m, part, &d) == 1) { _katachi_part_away(m, other); }
+    _katachi_draft_drop(&d);
+    return m.error;
+}
+
+# ── joining vertices ────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A weld at work. to: for each vertex the one that it becomes, itself or an earlier one. first, count: where the corners
+# of each face begin in `ring`, and how many it has left. ring: the vertices of these corners, after joining, and was:
+# their corners of the part. gone: 1 for a face that goes away.
+struct _KatachiWeld { pool: _KatachiPool; to: *i64; first: *i64; count: *i64; ring: *i64; was: *i64; gone: *i64; }
+
+fn _katachi_weld_pool(w: *_KatachiWeld): *_KatachiPool { var p = w; return p + offsetof(_KatachiWeld, pool); }
+
+# Vertices are looked for along a direction in which hardly any two of a model lie at the same height.
+const _KATACHI_ODD_X = 0.2671;
+const _KATACHI_ODD_Y = 0.5344;
+const _KATACHI_ODD_Z = 0.8017;
+
+fn _katachi_weld_order(along, a, b): i64 {
+    var heights: *f64 = _katachi_f64s(along);
+    if (heights[a] < heights[b]) { return -1; }
+    if (heights[a] > heights[b]) { return 1; }
+    return a - b;
+}
+
+# The square of how far vertices `a` and `b` of the mesh are apart.
+fn _katachi_apart_squared(m: *KatachiMesh, a, b): f64 {
+    var p: *_KatachiVertex = _katachi_vertex_at(m, a);
+    var q: *_KatachiVertex = _katachi_vertex_at(m, b);
+    var x: f64 = p.x - q.x;
+    var y: f64 = p.y - q.y;
+    var z: f64 = p.z - q.z;
+    return x * x + y * y + z * z;
+}
+
+# Finds for each vertex of the part the first one within `near` that stays itself. How many are joined to another one,
+# or -1 when memory is refused.
+fn _katachi_weld_find(m: *KatachiMesh, p: *_KatachiPart, near: f64, w: *_KatachiWeld): i64 {
+    var n = p.vertices;
+    var pool: *_KatachiPool = _katachi_weld_pool(w);
+    var along: *f64 = _katachi_f64s(_katachi_take(pool, n));
+    var order: *i64 = _katachi_take(pool, n);
+    var place: *i64 = _katachi_take(pool, n);
+    var spare: *i64 = _katachi_take(pool, n);
+    w.to = _katachi_take(pool, n);
+    if (pool.bad == 1) { return -1; }
+    var size: f64 = 0.0;
+    for (var i = 0; i < n; i = i + 1) {
+        var v: *_KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
+        along[i] = _KATACHI_ODD_X * v.x + _KATACHI_ODD_Y * v.y + _KATACHI_ODD_Z * v.z;
+        var all: f64 = f64_abs(v.x) + f64_abs(v.y) + f64_abs(v.z);
+        if (all > size) { size = all; }
+        order[i] = i;
+    }
+    sort_stable_words(order, n, spare, &_katachi_weld_order, along);
+    for (var i = 0; i < n; i = i + 1) { place[order[i]] = i; }
+    var reach: f64 = near + size * 0.00000000000001;                         # and what rounding leaves
+    var joined = 0;
+    for (var v = 0; v < n; v = v + 1) {
+        var best = v;
+        for (var way = -1; way < 2; way = way + 2) {
+            var i = place[v] + way;
+            while (i >= 0 && i < n) {
+                var u = order[i];
+                if (f64_abs(along[u] - along[v]) > reach) { break; }
+                i = i + way;
+                if (u >= best || w.to[u] != u) { continue; }
+                if (_katachi_apart_squared(m, p.first_vertex + u, p.first_vertex + v) <= near * near) { best = u; }
+            }
+        }
+        w.to[v] = best;
+        joined = joined + (best != v);
+    }
+    return joined;
+}
+
+# Writes down the corners that each face has left. Of an edge whose ends are one vertex now, the corner goes away where
+# it started, and a face with fewer than three goes as a whole. An error code: KATACHI_ERR_FOLD when a face would have
+# one vertex twice.
+fn _katachi_weld_faces(m: *KatachiMesh, part, w: *_KatachiWeld): i64 {
+    var pool: *_KatachiPool = _katachi_weld_pool(w);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    var corners = 0;
+    for (var k = 0; k < p.faces; k = k + 1) { corners = corners + katachi_face_corners(m, part, k); }
+    w.first = _katachi_take(pool, p.faces);
+    w.count = _katachi_take(pool, p.faces);
+    w.gone = _katachi_take(pool, p.faces);
+    w.ring = _katachi_take(pool, corners);
+    w.was = _katachi_take(pool, corners);
+    var seen: *i64 = _katachi_take(pool, p.vertices);
+    if (pool.bad == 1) { return KATACHI_ERR_MEMORY; }
+    var at = 0;
+    for (var k = 0; k < p.faces; k = k + 1) {
+        w.first[k] = at;
+        var n = katachi_face_corners(m, part, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var v = w.to[katachi_face_vertex(m, part, k, i)];
+            if (v == w.to[katachi_face_vertex(m, part, k, (i + 1) % n)]) { continue; }
+            w.ring[at] = v;
+            w.was[at] = i;
+            at = at + 1;
+        }
+        w.count[k] = at - w.first[k];
+        w.gone[k] = w.count[k] < 3;
+        for (var i = w.first[k]; i < at && w.gone[k] == 0; i = i + 1) {
+            if (seen[w.ring[i]] == k + 1) { return KATACHI_ERR_FOLD; }
+            seen[w.ring[i]] = k + 1;
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Whether faces `a` and `b` have come to lie on each other: 1 when they look the same way, 2 when they lie back to back,
+# and 0 when they don't, or had the same vertices before.
+fn _katachi_weld_match(m: *KatachiMesh, part, w: *_KatachiWeld, a, b): i64 {
+    var n = w.count[a];
+    if (w.count[b] != n) { return 0; }
+    var ring: *i64 = w.ring + w.first[a];
+    var other: *i64 = w.ring + w.first[b];
+    var from = 0;
+    while (from < n) {
+        if (other[from] == ring[0]) { break; }
+        from = from + 1;
+    }
+    if (from == n) { return 0; }
+    var same = 1;
+    var back = 1;
+    var before = 1;
+    for (var i = 0; i < n; i = i + 1) {
+        if (other[(from + i) % n] != ring[i]) { same = 0; }
+        if (other[(from + n - i) % n] != ring[i]) { back = 0; }
+    }
+    if (same + back == 0) { return 0; }
+    for (var i = 0; i < n; i = i + 1) {
+        var j = (from + i) % n;
+        if (same == 0) { j = (from + n - i) % n; }
+        var x = katachi_face_vertex(m, part, a, w.was[w.first[a] + i]);
+        var y = katachi_face_vertex(m, part, b, w.was[w.first[b] + j]);
+        if (x != y) { before = 0; }
+    }
+    if (before == 1) { return 0; }
+    if (same == 1) { return 1; }
+    return 2;
+}
+
+# Takes away faces that have come to lie on each other: both when they lie back to back, as where two boxes stand on
+# each other, and else the later one. An error code.
+fn _katachi_weld_pairs(m: *KatachiMesh, part, w: *_KatachiWeld): i64 {
+    var pool: *_KatachiPool = _katachi_weld_pool(w);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    var head: *i64 = _katachi_take(pool, p.vertices);                        # the last face + 1 with this lowest vertex
+    var chain: *i64 = _katachi_take(pool, p.faces);                          # and the one before it
+    if (pool.bad == 1) { return KATACHI_ERR_MEMORY; }
+    for (var k = 0; k < p.faces; k = k + 1) {
+        if (w.gone[k] == 1) { continue; }
+        var low = w.ring[w.first[k]];
+        for (var i = 1; i < w.count[k]; i = i + 1) {
+            if (w.ring[w.first[k] + i] < low) { low = w.ring[w.first[k] + i]; }
+        }
+        for (var j = head[low]; j > 0 && w.gone[k] == 0; j = chain[j - 1]) {
+            if (w.gone[j - 1] == 1) { continue; }
+            var how = _katachi_weld_match(m, part, w, j - 1, k);
+            if (how == 0) { continue; }
+            w.gone[k] = 1;
+            if (how == 2) { w.gone[j - 1] = 1; }
+        }
+        chain[k] = head[low];
+        head[low] = k + 1;
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Writes the part as it is now into the draft: an error code. KATACHI_ERR_EMPTY when all of its faces went away.
+fn _katachi_weld_write(m: *KatachiMesh, part, w: *_KatachiWeld, d: *_KatachiDraft): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    var away: *i64 = _katachi_take(_katachi_weld_pool(w), p.vertices);
+    if (away == 0) { return KATACHI_ERR_MEMORY; }
+    _katachi_draft_old_vertices(m, part, d);
+    for (var k = 0; k < p.faces; k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
+            away[katachi_face_vertex(m, part, k, i)] = 1;
+        }
+    }
+    for (var v = 0; v < p.vertices; v = v + 1) { if (w.to[v] != v) { away[v] = 1; } }
+    var bad = d.bad;
+    for (var k = 0; k < p.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
+        if (w.gone[k] == 1) { continue; }
+        var f: *_KatachiFace = _katachi_face_of(m, part, k);
+        var now = _katachi_draft_face(d, f.material);
+        for (var i = w.first[k]; i < w.first[k] + w.count[k]; i = i + 1) {
+            var c: *_KatachiCorner = _katachi_corner_at(m, f.first + w.was[i]);
+            _katachi_draft_corner(d, w.ring[i], c.sharp, c.u, c.v);
+            _katachi_draft_light(d, c);
+            away[w.ring[i]] = 0;
+        }
+        # A corner that moved can take a face's area, or twist it.
+        var moved = 0;
+        for (var i = 0; i < f.count; i = i + 1) {
+            var v = katachi_face_vertex(m, part, k, i);
+            if (_katachi_apart_squared(m, p.first_vertex + v, p.first_vertex + w.to[v]) > 0.0) { moved = 1; }
+        }
+        bad = d.bad;
+        if (bad == KATACHI_ERR_NONE && moved == 1) { bad = _katachi_draft_sound(d, _katachi_draft_vertices(d), now); }
+    }
+    if (bad != KATACHI_ERR_NONE) { return bad; }
+    if (p.faces > 0 && _katachi_draft_count(d) == 0) { return KATACHI_ERR_EMPTY; }
+    _katachi_draft_without(d, away);
+    return KATACHI_ERR_NONE;
+}
+
+# Joins the vertices of `part` that lie within `near` metres of each other, 0 for those in exactly the same place: each
+# becomes the first one that is so near and stays itself, and nothing else moves. This makes one surface of two that
+# meet, as after katachi_join, or of a side that was scaled to a line or a point.
+#
+# Edges between joined vertices go away, and faces that have fewer than three corners then. Faces that come to lie on
+# each other back to back go away both, as where one box stands on another, and of two that look the same way the later
+# one. What is left keeps its order, and all marks, materials and places in the texture.
+#
+# KATACHI_ERR_FOLD when a face would have one vertex twice or be twisted too much, KATACHI_ERR_FLAT when one would lose
+# its area, and KATACHI_ERR_EMPTY when none would be left. An error code.
+fn katachi_weld(m: *KatachiMesh, part, near: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (!(near >= 0.0) || _katachi_near(near) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    var w: _KatachiWeld;
+    var d: _KatachiDraft;
+    memset(&w, 0, sizeof(_KatachiWeld));
+    memset(&d, 0, sizeof(_KatachiDraft));
+    var joined = _katachi_weld_find(m, _katachi_part_at(m, part), near, &w);
+    var bad = KATACHI_ERR_NONE;
+    if (joined < 0) { bad = KATACHI_ERR_MEMORY; }
+    if (joined > 0) {
+        bad = _katachi_weld_faces(m, part, &w);
+        if (bad == KATACHI_ERR_NONE) { bad = _katachi_weld_pairs(m, part, &w); }
+        if (bad == KATACHI_ERR_NONE) { bad = _katachi_weld_write(m, part, &w, &d); }
+        if (bad == KATACHI_ERR_NONE) { _katachi_draft_put(m, part, &d); }
+    }
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, part, -1); }
+    _katachi_pool_drop(_katachi_weld_pool(&w));
+    _katachi_draft_drop(&d);
+    return m.error;
+}

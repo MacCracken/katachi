@@ -144,6 +144,9 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("close_chosen", "m choice:choice made:choice+?", &katachi_close_chosen);
     _katachi_call("bridge", "m from:choice to:choice made:choice+?", &katachi_bridge);
     _katachi_call("cut", "m part:part how:0divide/open/close x:n0 y:n0 z:n0 distance:n0 made:choice+?", &katachi_cut);
+    _katachi_call("delete", "m part:part", &katachi_delete);
+    _katachi_call("join", "m part:part other:part", &katachi_join);
+    _katachi_call("weld", "m part:part near:n0", &katachi_weld);
     _katachi_call("subdivide", "m part:part levels:w", &katachi_subdivide);
     _katachi_call("sharpen", "m part:part degrees:n", &katachi_sharpen);
     return _katachi_call("reduce", "m part:part triangles:w error:n", &katachi_reduce);

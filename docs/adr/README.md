@@ -55,3 +55,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0032](0032-a-call-says-what-it-is-about.md) | A call says what it is about, and one thing has one name | — |
 | [0033](0033-a-hand-is-believed.md) | What a hand moves goes where it says, and mistakes are found afterwards | — |
 | [0034](0034-the-way-around-an-opening-is-found.md) | One edge names an opening, and the way around it is found | — |
+| [0035](0035-a-part-that-went-away-leaves-its-number.md) | A part that went away leaves its number, and joined vertices keep a place that there was | — |

@@ -110,7 +110,7 @@ fn kv_model_scene(d: *KvModel, s: *KvScene): cstring {
         s.images = alloc(16 * s.image_count);
         if (s.images == 0) { return "out of memory"; }
         for (var i = 1; i <= s.image_count; i = i + 1) {
-            var a: *KatachiImage = _katachi_image_at(m, i);
+            var a: *KatachiImage = katachi_image_at(m, i);
             store64(s.images + 16 * (i - 1), a.bytes);
             store64(s.images + 16 * (i - 1) + 8, a.len);
         }
@@ -133,7 +133,7 @@ fn kv_model_scene(d: *KvModel, s: *KvScene): cstring {
             }
             if (count > 0) { ok = _kv_add_run(kv_group(s, id), q, first, count, from, many * (id != n + 1)); }
         }
-        s.meshes = s.meshes + 1;
+        s.meshes = s.meshes + (katachi_show_indices(q) > 0);         # not one that was taken away
         s.triangles = s.triangles + katachi_show_indices(q) / 3;
     }
     if (ok == 0) { return "out of memory"; }

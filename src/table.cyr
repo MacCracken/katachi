@@ -56,7 +56,7 @@ fn katachi_table_units(m: *KatachiMesh, step: f64, texels): i64 {
 # they may lie in each other.
 fn katachi_instead(m: *KatachiMesh, part, other): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (part < 1 || part > katachi_parts(m) || other < 1 || other >= part) {
+    if (_katachi_is_part(m, part) == 0 || _katachi_is_part(m, other) == 0 || other >= part) {
         return _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
     }
     var p: *_KatachiPart = _katachi_part_at(m, part);
@@ -383,8 +383,8 @@ fn _katachi_put_word(g: *_KatachiGlb, b: *KatachiBuf, s: cstring, upper): i64 {
 fn _katachi_kind(m: *KatachiMesh, id): i64 {
     var kinds = 0;
     for (var i = 1; i <= id; i = i + 1) {
-        var first = 1;
-        while (streq(katachi_part_name(m, first), katachi_part_name(m, i)) == 0) { first = first + 1; }
+        if (_katachi_is_part(m, i) == 0) { continue; }
+        var first = katachi_part_find(m, katachi_part_name(m, i));
         if (first == i) { kinds = kinds + 1; }
         if (i == id) {
             if (first == i) { return kinds; }
@@ -474,6 +474,7 @@ fn _katachi_put_table(g: *_KatachiGlb, b: *KatachiBuf, m: *KatachiMesh, r: *_Kat
     _katachi_put_const(g, b, title, "_BOTTOM", _katachi_units(-m.view.low, m.view.step), "to this one");
     var kinds = 0;
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        if (_katachi_is_part(m, i) == 0) { continue; }
         if (_katachi_kind(m, i) <= kinds) { continue; }
         kinds = kinds + 1;
         _katachi_put(g, b, "const ");

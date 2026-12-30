@@ -13,7 +13,7 @@ struct _KatachiGlb {
     views: KatachiBuf; accessors: KatachiBuf; meshes: KatachiBuf; nodes: KatachiBuf; materials: KatachiBuf;
     bin: KatachiBuf; points: KatachiBuf; chain: KatachiBuf; indices: KatachiBuf; images: KatachiBuf;
     owners: KatachiBuf;                              # the mesh vertex of each point
-    failed; views_made; vertices; triangles;
+    failed; views_made; vertices; triangles; parts;                         # parts: how many are written so far
     extras: *KatachiExtra; extra_count;
 }
 
@@ -497,7 +497,8 @@ fn _katachi_put_part(g: *_KatachiGlb, m: *KatachiMesh, part, normals, cut: *i64,
     _katachi_put(g, meshes, "]}");
     _katachi_put_comma(g, nodes);
     _katachi_put(g, nodes, "{\"mesh\":");
-    _katachi_put_int(g, nodes, part - 1);
+    _katachi_put_int(g, nodes, g.parts);
+    g.parts = g.parts + 1;
     _katachi_put(g, nodes, ",\"name\":");
     _katachi_put_name(g, nodes, p.name);
     return _katachi_put(g, nodes, "}");
@@ -518,7 +519,7 @@ fn _katachi_assemble(g: *_KatachiGlb, m: *KatachiMesh, out: *KatachiBuf): i64 {
     if (_katachi_buf_add(out, 20, 1) == 0) { g.failed = 1; }
     _katachi_put(g, out, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"katachi\"},");
     _katachi_put(g, out, "\"scene\":0,\"scenes\":[{\"nodes\":[");
-    for (var i = 0; i < katachi_parts(m); i = i + 1) {
+    for (var i = 0; i < g.parts; i = i + 1) {
         if (i > 0) { _katachi_put(g, out, ","); }
         _katachi_put_int(g, out, i);
     }
@@ -583,11 +584,10 @@ fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, ex
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (_katachi_extras_ok(extras, count) == 0) { return _katachi_fail(m, KATACHI_ERR_EXTRA, 0, -1); }
     if (_katachi_two_lights(m, extras, count) == 1) { return _katachi_fail(m, KATACHI_ERR_EXTRA, 0, -1); }
-    if (katachi_parts(m) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, 0, -1); }
+    if (katachi_faces(m) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, 0, -1); }
     var plain = 0;
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
-        var p: *_KatachiPart = _katachi_part_at(m, i);
-        if (p.faces == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, i, -1); }
+        if (katachi_part_faces(m, i) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, i, -1); }
     }
     for (var i = 0; i < katachi_faces(m); i = i + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, i);
@@ -607,6 +607,7 @@ fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, ex
     if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut(m, normals.faces, cut); }
     if (bad == KATACHI_ERR_NONE) {
         for (var i = 1; i <= katachi_parts(m) && g.failed == 0; i = i + 1) {
+            if (_katachi_is_part(m, i) == 0) { continue; }
             _katachi_put_part(&g, m, i, normals.corners, cut, heads);
         }
         for (var i = 1; i <= katachi_materials(m); i = i + 1) { _katachi_put_material(&g, _katachi_material_at(m, i)); }
@@ -626,7 +627,7 @@ fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, ex
         bad = _katachi_assemble(&g, m, out);
     }
     if (bad == KATACHI_ERR_NONE && told != 0) {
-        told.parts = katachi_parts(m);
+        told.parts = g.parts;
         told.vertices = g.vertices;
         told.triangles = g.triangles;
         told.images = katachi_images(m);

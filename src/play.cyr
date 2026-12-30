@@ -76,7 +76,10 @@ fn _katachi_named_new(g: *_KatachiStage): *_KatachiNamed {
 # before what the mesh had already.
 fn _katachi_meant(m: *KatachiMesh, g: *_KatachiStage, kind, text: cstring): i64 {
     var n: *_KatachiNamed = _katachi_stage_find(g, kind, text);
-    if (n != 0) { return n.value; }
+    if (n != 0) {
+        if (kind == KATACHI_ARG_PART && _katachi_is_part(m, n.value) == 0) { return 0; }     # it was taken away
+        return n.value;
+    }
     if (kind == KATACHI_ARG_PART) { return katachi_part_called(m, text); }
     if (kind == KATACHI_ARG_MATERIAL) {
         if (streq(text, "all") == 1) { return KATACHI_ALL; }

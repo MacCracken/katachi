@@ -1,0 +1,300 @@
+# join.tcyr — taking parts away, making two parts one, and joining their vertices. Volumes are those of the bodies that
+# must come out, and how many vertices and faces they have is counted by hand.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+var held: Measure = Measure { 0.0, 0.0, 0, 0, 0 };
+
+# 1 when the first part is closed and has so many vertices and faces, and this volume.
+fn is_body(m: *KatachiMesh, vertices, faces, volume: f64): i64 {
+    measure(m, 1, 1, &held);
+    var right = katachi_part_vertices(m, 1) == vertices && katachi_part_faces(m, 1) == faces;
+    if (right == 0) { println("(it has other vertices or faces)"); }
+    return right == 1 && held.open == 0 && close(held.volume, volume, 4) == 1;
+}
+
+# How many parts the file has, or -1.
+fn written(m: *KatachiMesh): i64 {
+    var out: KatachiBuf;
+    var told: KatachiSummary;
+    katachi_buf_init(&out);
+    var bad = katachi_glb(m, &out, &told);
+    katachi_buf_drop(&out);
+    if (bad != KATACHI_ERR_NONE) { return -1; }
+    return told.parts;
+}
+
+# Asks for a weld that is refused with `code`, which has to change nothing.
+fn refused(m: *KatachiMesh, part, near: f64, code, what: cstring) {
+    var k: KatachiBuf;
+    keep(m, &k);
+    assert_eq(katachi_weld(m, part, near), code, what);
+    assert(unchanged(m, &k) == 1 && katachi_error(m) == code, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    return katachi_buf_drop(&k);
+}
+
+# Everything that can be done with all parts, on a mesh that has lost one.
+fn all(m: *KatachiMesh) {
+    var oak = katachi_material(m, "oak", 0x805020, 0.0, 0.5);
+    katachi_move(m, KATACHI_ALL, 1.0, 0.0, 0.0);
+    katachi_turn(m, KATACHI_ALL, KATACHI_Y, 90.0);
+    katachi_scale(m, KATACHI_ALL, -1.0, 1.0, 1.0);
+    katachi_paint(m, KATACHI_ALL, oak);
+    katachi_sharpen(m, KATACHI_ALL, 30.0);
+    katachi_uv_flat(m, KATACHI_ALL, KATACHI_ALL, KATACHI_Y);
+    katachi_uv_fit(m, KATACHI_ALL, KATACHI_ALL, 0.0, 0.0, 0.5, 0.5);
+    katachi_uv_box(m, KATACHI_ALL, 1.0);
+    katachi_textured(m, KATACHI_ALL, 0);
+    katachi_apart(m, KATACHI_ALL);
+    katachi_thinnest(m, KATACHI_ALL, 0.001);
+    katachi_pack(m, KATACHI_ALL, KATACHI_UPRIGHT, 1024, 2);
+    katachi_light_sky(m, KATACHI_ALL, 1.0, 1.0, 16);
+    katachi_light_sun(m, KATACHI_ALL, 1.0, 0.0, 1.0, 0.0);
+    katachi_reduce(m, KATACHI_ALL, 100, 0.1);
+    assert_eq(katachi_error(m), KATACHI_ERR_NONE, "what is done with all parts leaves out the one that is gone");
+    var parts = katachi_parts(m);
+    katachi_mirror(m, KATACHI_ALL, KATACHI_X);
+    katachi_repeat(m, 2, 2, 9.0, 0.0, 0.0);
+    katachi_around(m, KATACHI_ALL, 2, KATACHI_Y);
+    assert_eq(katachi_error(m) * 100 + katachi_parts(m) - parts, 14, "...and so do copies: 4 mirrored, 1, and 9 more");
+    var w: KatachiShow;
+    katachi_show_init(&w);
+    assert_eq(katachi_show(m, &w), KATACHI_ERR_NONE, "and a window");
+    assert(katachi_show_vertices(katachi_show_part(&w, 1)) == 0 && katachi_show_vertices(katachi_show_part(&w, 2)) > 0,
+      "...has nothing of it");
+    katachi_show_drop(&w);
+    while (katachi_parts(m) > parts) { _katachi_unpart(m); }
+    return 0;
+}
+
+# Parts that go away.
+fn parts(m: *KatachiMesh) {
+    test_group("a part goes away");
+    katachi_box(m, "leg", 1.0, 1.0, 1.0);
+    katachi_cylinder(m, "leg", 1.0, 1.0, 7);
+    var ball = katachi_sphere(m, "ball", 1.0, 5, 4);
+    katachi_move(m, ball, 5.0, 0.0, 0.0);
+    var at: f64[3];
+    var was: f64[3];
+    katachi_vertex_place(m, ball, 6, &was);
+    assert_eq(katachi_part_called(m, "leg:2"), 2, "the second leg");
+    assert_eq(katachi_delete(m, 1), KATACHI_ERR_NONE, "the first one is taken away");
+    assert_eq(katachi_parts(m) * 100 + katachi_part_find(m, "ball") * 10 + katachi_part_find(m, "leg"), 332,
+      "the others keep their numbers");
+    katachi_vertex_place(m, ball, 6, &at);
+    assert(memeq(&at, &was, 24) == 1 && katachi_part_faces(m, ball) == 20, "...and are what they were");
+    assert(katachi_part_name(m, 1) == 0 && katachi_part_faces(m, 1) == -1 && katachi_part_vertices(m, 1) == -1,
+      "nothing has its number");
+    assert_eq(katachi_part_called(m, "leg:2") * 10 + katachi_part_called(m, "leg:1"), 2, "there is one leg now");
+    assert_eq(katachi_move(m, 1, 1.0, 0.0, 0.0), KATACHI_ERR_PART, "it can't be moved");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_delete(m, 1), KATACHI_ERR_PART, "nor taken away again");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(written(m), 2, "a file has two parts");
+    assert_eq(found(m, KATACHI_ALL), 0, "and no mistakes");
+    assert_eq(katachi_copy(m, KATACHI_ALL) * 10 + katachi_parts(m), 45, "a copy of all are two more");
+    all(m);
+    katachi_box(m, "last", 1.0, 1.0, 1.0);
+    katachi_delete(m, 6);
+    assert_eq(katachi_vertex(m, 0.0, 0.0, 0.0), -1, "a part that is gone gets no vertex");
+    assert_eq(katachi_error(m), KATACHI_ERR_PART, "...the reason");
+    m.error = KATACHI_ERR_NONE;
+    for (var i = 2; i < 6; i = i + 1) { katachi_delete(m, i); }
+    assert_eq(written(m), -1, "without any part there is nothing to write");
+    assert_eq(katachi_error(m), KATACHI_ERR_EMPTY, "...the reason");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_box(m, "new", 1.0, 1.0, 1.0) * 10 + written(m), 71, "and it goes on with the next number");
+    katachi_drop(m);
+
+    test_group("in a table");
+    katachi_box(m, "old", 0.1, 0.1, 0.1);
+    katachi_box(m, "body", 0.1, 0.1, 0.1);
+    katachi_box(m, "wheel", 0.1, 0.1, 0.1);
+    katachi_move(m, 3, 0.5, 0.0, 0.0);
+    katachi_instead(m, 3, 1);
+    katachi_delete(m, 1);
+    katachi_seen_from(m, KATACHI_FRONT, 2.0, 0.0, 0.0, 0.0);
+    var out: KatachiBuf;
+    var seen: KatachiTable;
+    katachi_buf_init(&out);
+    assert_eq(katachi_table(m, "thing", &out, &seen), KATACHI_ERR_NONE, "two parts of three");
+    # Rows are only for what the viewer can see: the front of each, and the side of the wheel that looks to the middle.
+    assert_eq(seen.triangles * 100 + seen.most, 606, "with three squares that the viewer sees");
+    katachi_buf_drop(&out);
+    return katachi_drop(m);
+}
+
+# Two parts become one.
+fn joins(m: *KatachiMesh) {
+    test_group("boxes on each other");
+    var c: KatachiChoice;
+    var oak = katachi_material(m, "oak", 0x805020, 0.0, 0.5);
+    katachi_box(m, "low", 2.0, 1.0, 3.0);
+    katachi_box(m, "high", 2.0, 2.0, 3.0);
+    katachi_box(m, "other", 1.0, 1.0, 1.0);
+    katachi_move(m, 2, 0.0, 1.5, 0.0);
+    katachi_paint(m, 2, oak);
+    assert_eq(katachi_join(m, 1, 2), KATACHI_ERR_NONE, "one part");
+    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 1612, "with all that both had");
+    assert_eq(katachi_face_material(m, 1, 5) * 10 + katachi_face_material(m, 1, 6), oak, "and their materials");
+    assert(katachi_part_name(m, 2) == 0 && katachi_part_faces(m, 3) == 6 && written(m) == 2, "the other one is gone");
+    assert_eq(katachi_weld(m, 1, 0.0), KATACHI_ERR_NONE, "their vertices are joined");
+    assert_eq(is_body(m, 12, 10, 18.0), 1, "a box of 2 by 3 by 3, without the two faces inside");
+    assert_eq(found(m, KATACHI_ALL), 0, "that has no mistakes");
+    katachi_drop(m);
+
+    test_group("two halves");
+    katachi_cylinder(m, "log", 1.0, 2.0, 12);
+    measure(m, 1, 1, &held);
+    var volume: f64 = held.volume;
+    katachi_move(m, 1, 0.3, 0.0, 0.0);
+    katachi_cut(m, 1, KATACHI_CUT_OPEN, 1.0, 0.0, 0.0, 0.3, 0);
+    katachi_move(m, 1, -0.3, 0.0, 0.0);
+    katachi_mirror(m, 1, KATACHI_X);
+    katachi_join(m, 1, 2);
+    measure(m, 1, 1, &held);
+    assert(held.open > 0, "are open");
+    var had = katachi_part_vertices(m, 1);
+    assert_eq(katachi_weld(m, 1, 0.000001), KATACHI_ERR_NONE, "and closed when they are joined");
+    measure(m, 1, 1, &held);
+    assert(held.open == 0 && held.euler == 2 && close(held.volume, volume, 1000) == 1, "a log as large as it was");
+    assert_eq(had - katachi_part_vertices(m, 1), 4, "four vertices less");
+    katachi_drop(m);
+
+    test_group("twice the same");
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    katachi_copy(m, 1);
+    katachi_join(m, 1, 2);
+    katachi_weld(m, 1, 0.0);
+    assert_eq(is_body(m, 8, 6, 6.0), 1, "is once");
+    return katachi_drop(m);
+}
+
+# Vertices that come together in one part.
+fn welds(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    memset(&c, 0, sizeof(KatachiChoice));
+    test_group("a side that became a line, or a point");
+    katachi_box(m, "roof", 2.0, 1.0, 3.0);
+    look(m, &c, 0.0, 1.0, 0.0);
+    katachi_scale_chosen(m, &c, KATACHI_MIDDLE, 0.0, 1.0, 1.0);
+    assert_eq(katachi_weld(m, 1, 0.0), KATACHI_ERR_NONE, "a ridge");
+    assert_eq(is_body(m, 6, 5, 3.0), 1, "a roof of half the volume, with two gables of three corners");
+    katachi_drop(m);
+    katachi_box(m, "tip", 2.0, 1.0, 3.0);
+    look(m, &c, 0.0, 1.0, 0.0);
+    katachi_scale_chosen(m, &c, KATACHI_MIDDLE, 0.0, 1.0, 0.0);
+    katachi_weld(m, 1, 0.0);
+    assert_eq(is_body(m, 5, 5, 2.0), 1, "a pyramid of a third");
+    katachi_drop(m);
+
+    test_group("how near is near");
+    katachi_part(m, "row");
+    for (var i = 0; i < 4; i = i + 1) { katachi_vertex(m, 0.75 * f64_from(i), 0.0, 0.0); }
+    katachi_vertex(m, 0.0, 3.0, 4.0);
+    katachi_vertex(m, 3.0, 3.0, 4.0);
+    _katachi_small(m, 0, 3, 5, 4);
+    assert_eq(katachi_weld(m, 1, 0.74), KATACHI_ERR_NONE, "nothing within 74 cm");
+    assert_eq(katachi_part_vertices(m, 1), 6, "...and nothing is joined");
+    katachi_weld(m, 1, 0.75);
+    var at: f64[3];
+    katachi_vertex_place(m, 1, 1, &at);
+    assert(katachi_part_vertices(m, 1) == 4 && at[0] == 1.5, "of a row each second one goes to the one before it");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 40, 30);
+    var points = katachi_part_vertices(m, 1);
+    katachi_copy(m, 1);
+    katachi_move(m, 2, 0.0003, -0.0002, 0.0004);
+    katachi_join(m, 1, 2);
+    katachi_weld(m, 1, 0.0006);
+    assert_eq(katachi_part_vertices(m, 1) * 10000 + katachi_part_faces(m, 1), points * 10000 + 1200,
+      "a ball and another one half a millimetre away are one");
+    katachi_drop(m);
+
+    test_group("a leaf keeps its two sides");
+    katachi_part(m, "leaf");
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 1.0, 0.0);
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 0.0, -1.0, 0.0);
+    katachi_vertex(m, 1.0, -1.0, 0.0);
+    _katachi_small(m, 0, 1, 2, -1);
+    _katachi_small(m, 0, 2, 1, -1);
+    _katachi_small(m, 3, 4, 5, -1);
+    katachi_weld(m, 1, 0.0);
+    assert_eq(katachi_part_faces(m, 1) * 10 + katachi_part_vertices(m, 1), 35, "when its stem is joined to it");
+    katachi_drop(m);
+
+    test_group("what is refused");
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    var zero: f64 = 0.0;
+    refused(m, 1, -1.0, KATACHI_ERR_SIZE, "less than no distance");
+    refused(m, 1, zero / zero, KATACHI_ERR_SIZE, "no number");
+    refused(m, 2, 0.0, KATACHI_ERR_PART, "a part that isn't there");
+    refused(m, 1, 5.0, KATACHI_ERR_EMPTY, "all in one point");
+    assert_eq(katachi_join(m, 1, 1), KATACHI_ERR_PART, "a part and itself");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_join(m, 1, 2), KATACHI_ERR_PART, "a part and none");
+    katachi_drop(m);
+    katachi_part(m, "eight");
+    var ids: i64[6];
+    for (var i = 0; i < 6; i = i + 1) { ids[i] = i; }
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 0.0, 0.0);
+    katachi_vertex(m, 1.0, 1.0, 0.0);
+    katachi_vertex(m, 0.01, 0.0, 0.0);
+    katachi_vertex(m, 0.0, 1.0, 0.0);
+    katachi_vertex(m, -1.0, 1.0, 0.0);
+    katachi_face(m, &ids, 6);
+    refused(m, 1, 0.1, KATACHI_ERR_FOLD, "a face that would have one vertex twice");
+    katachi_choice_drop(&c);
+    return katachi_drop(m);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    parts(&m);
+    joins(&m);
+    welds(&m);
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 200) {
+        katachi_drop(&m);
+        katachi_box(&m, "a", 1.0, 1.0, 1.0);
+        katachi_box(&m, "b", 1.0, 1.0, 1.0);
+        katachi_move(&m, 2, 1.0, 0.0, 0.0);
+        fl_fail_after(steps);
+        katachi_join(&m, 1, 2);
+        katachi_weld(&m, 1, 0.0);
+        fl_fail_after(-1);
+        var code = katachi_error(&m);
+        var faces = katachi_part_faces(&m, 1);
+        if (code == KATACHI_ERR_NONE) {
+            if (faces != 10 || katachi_part_vertices(&m, 1) != 12) { clean = 0; }
+            break;
+        }
+        var both = faces == 12 && katachi_part_faces(&m, 2) == -1;
+        var none = faces == 6 && katachi_part_faces(&m, 2) == 6;
+        if (code != KATACHI_ERR_MEMORY || both + none != 1) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 20 && steps < 200, "refused at some steps, and then it went through");
+    assert_eq(clean, 1, "each time with the error, and the boxes are two, one, or joined");
+
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

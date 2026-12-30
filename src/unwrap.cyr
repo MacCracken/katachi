@@ -512,7 +512,7 @@ fn _katachi_net_seams(m: *KatachiMesh, n: *_KatachiNet, seams: *KatachiChoice, m
 # isn't stretched. Triangles that have hardly an area don't count: rounding decides what theirs would be. 1, or 0 when
 # there is no such face, or one has no area, on the part or in the texture.
 fn katachi_uv_scale(m: *KatachiMesh, part, face, out: *f64): i64 {
-    if (part < 1 || part > katachi_parts(m)) { return 0; }
+    if (_katachi_is_part(m, part) == 0) { return 0; }
     var from = face;
     var to = face + 1;
     if (face == KATACHI_ALL) {

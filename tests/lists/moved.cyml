@@ -160,3 +160,46 @@ do = "inset_chosen"
 choice = "lid"
 how = "coat"
 width = 0.05
+
+[[entries]]
+do = "box"
+name = "crate"
+width = 0.5
+height = 0.5
+depth = 0.5
+
+[[entries]]
+do = "move"
+part = "crate"
+x = 4.2
+
+[[entries]]
+do = "copy"
+part = "crate"
+name = "upper crate"
+
+[[entries]]
+do = "move"
+part = "upper crate"
+y = 0.5
+
+[[entries]]
+do = "join"
+part = "crate"
+other = "upper crate"
+
+[[entries]]
+do = "weld"
+part = "crate"
+near = 0.001
+---
+The two sides that touched are gone, and it is one tall box.
+
+[[entries]]
+do = "copy"
+part = "ball"
+name = "second ball"
+
+[[entries]]
+do = "delete"
+part = "ball"

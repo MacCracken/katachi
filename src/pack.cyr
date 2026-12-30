@@ -114,6 +114,7 @@ fn _katachi_pack_pieces(m: *KatachiMesh, material, k: *_KatachiPacking): i64 {
     }
     for (var i = 0; i < faces; i = i + 1) { up[i] = i; }
     for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+        if (_katachi_is_part(m, part) == 0) { continue; }
         if (_katachi_pack_join(m, part, material, up, joined) == 0) { return 0; }
     }
     for (var i = 0; i < faces; i = i + 1) {          # the smallest number stands for each, so it comes first

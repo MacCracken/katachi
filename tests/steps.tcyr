@@ -302,6 +302,10 @@ fn mistakes() {
       1, "something is missing");
     assert_eq(fails("[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = 1\nheight = 1\ndepth = 1\n", KATACHI_ERR_UNKNOWN,
         "step 2, box, name: there is nothing with this name, or something else has it already: a"), 1, "a name twice");
+    assert_eq(fails("[[entries]]\ndo = \"delete\"\npart = \"a\"\n[[entries]]\ndo = \"move\"\npart = \"a\"\n",
+        KATACHI_ERR_UNKNOWN,
+        "step 3, move, part: there is nothing with this name, or something else has it already: a"), 1,
+      "a part that was taken away");
     assert_eq(fails("[[entries]]\ndo = \"path\"\nname = \"o\"\n[[entries]]\ndo = \"path_smooth\"\npath = \"o\"\n",
         KATACHI_ERR_COUNT,
         "step 3, path_smooth: too few or too many segments, rings or sides"), 1, "an outline without a point");

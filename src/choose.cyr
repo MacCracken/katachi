@@ -86,7 +86,7 @@ fn _katachi_choice_new(m: *KatachiMesh, part, what, c: *KatachiChoice): i64 {
         _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
         return 0;
     }
-    if (part >= 1 && part <= katachi_parts(m)) { return 1; }
+    if (_katachi_is_part(m, part) == 1) { return 1; }
     _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
     return 0;
 }
@@ -396,7 +396,7 @@ fn _katachi_mark_edges(m: *KatachiMesh, c: *KatachiChoice, l: *KatachiLinks, end
 # noted. A choice may be older than the mesh it is used on, so each of them is looked at.
 fn _katachi_choice_ok(m: *KatachiMesh, c: *KatachiChoice, what): i64 {
     if (m.error != KATACHI_ERR_NONE) { return 0; }
-    var ok = (what == -1 || c.what == what) && c.part >= 1 && c.part <= katachi_parts(m);
+    var ok = (what == -1 || c.what == what) && _katachi_is_part(m, c.part) == 1;
     for (var i = 0; ok == 1 && i < katachi_chosen(c); i = i + 1) {
         if (c.what == KATACHI_VERTEX) {
             ok = katachi_chosen_vertex(c, i) < katachi_part_vertices(m, c.part);

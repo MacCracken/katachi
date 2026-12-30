@@ -734,7 +734,7 @@ fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, distance: f64
         made.what = how != KATACHI_CUT_CLOSE;
     }
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (part < 1 || part > katachi_parts(m)) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
     if (how < KATACHI_CUT_DIVIDE || how > KATACHI_CUT_CLOSE || _katachi_near(distance) == 0) {
         return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
     }

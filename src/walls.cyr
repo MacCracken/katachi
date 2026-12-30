@@ -11,6 +11,7 @@ fn katachi_apart(m: *KatachiMesh, part): i64 {
     var to: i64[1];
     if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
     for (var i = from[0]; i <= to[0]; i = i + 1) {
+        if (_katachi_is_part(m, i) == 0) { continue; }
         var p: *_KatachiPart = _katachi_part_at(m, i);
         p.apart = 1;
     }
@@ -24,6 +25,7 @@ fn katachi_thinnest(m: *KatachiMesh, part, least: f64): i64 {
     if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
     if (_katachi_length(m, least) == 0) { return m.error; }
     for (var i = from[0]; i <= to[0]; i = i + 1) {
+        if (_katachi_is_part(m, i) == 0) { continue; }
         var p: *_KatachiPart = _katachi_part_at(m, i);
         p.thinnest = least;
     }

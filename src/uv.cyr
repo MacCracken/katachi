@@ -77,6 +77,7 @@ fn katachi_uv_fit(m: *KatachiMesh, part, face, left: f64, top: f64, right: f64, 
     var first: i64[1];
     var end: i64[1];
     for (var id = from[0]; id <= to[0]; id = id + 1) {
+        if (_katachi_is_part(m, id) == 0) { continue; }
         if (_katachi_which_faces(m, id, face, &first, &end) == 0) { return m.error; }
         var box: f64[4];
         for (var k = first[0]; k < end[0]; k = k + 1) { _katachi_uv_box(m, k, &box, k == first[0]); }
@@ -104,6 +105,7 @@ fn katachi_uv_flat(m: *KatachiMesh, part, face, axis): i64 {
     var first: i64[1];
     var end: i64[1];
     for (var id = from[0]; id <= to[0]; id = id + 1) {
+        if (_katachi_is_part(m, id) == 0) { continue; }
         if (_katachi_which_faces(m, id, face, &first, &end) == 0) { return m.error; }
         for (var k = first[0]; k < end[0]; k = k + 1) {
             var f: *_KatachiFace = _katachi_face_at(m, k);

@@ -242,7 +242,7 @@ fn _katachi_level(m: *KatachiMesh, which: *i64): i64 {
 # face can't be seen from all of its corners, as in a U. An error code.
 fn katachi_subdivide(m: *KatachiMesh, part, levels): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (part < 1 || part > katachi_parts(m)) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (_katachi_is_part(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
     if (levels < 1 || levels > KATACHI_MAX_LEVELS) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
     if (katachi_part_faces(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, part, -1); }
     # The levels are made in a mesh of their own, so that the last one can fail and nothing has happened.

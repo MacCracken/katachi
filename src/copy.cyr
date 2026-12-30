@@ -63,7 +63,8 @@ fn _katachi_which(m: *KatachiMesh, part, from: *i64, to: *i64): i64 {
         from[0] = 1;
         to[0] = katachi_parts(m);
     }
-    if (from[0] >= 1 && from[0] <= to[0] && to[0] <= katachi_parts(m)) { return 1; }
+    if (part == KATACHI_ALL && to[0] > 0) { return 1; }
+    if (_katachi_is_part(m, part) == 1) { return 1; }
     _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
     return 0;
 }
@@ -82,7 +83,7 @@ fn katachi_copy(m: *KatachiMesh, part): i64 {
     var to: i64[1];
     if (_katachi_which(m, part, &from, &to) == 0) { return 0; }
     var have = katachi_parts(m);
-    for (var i = from[0]; i <= to[0]; i = i + 1) { _katachi_copy_one(m, i); }
+    for (var i = from[0]; i <= to[0]; i = i + 1) { if (_katachi_is_part(m, i) == 1) { _katachi_copy_one(m, i); } }
     return _katachi_keep(m, have, have + 1);
 }
 
@@ -118,6 +119,7 @@ fn katachi_repeat(m: *KatachiMesh, part, count, x: f64, y: f64, z: f64): i64 {
     for (var k = 1; k < count && m.error == KATACHI_ERR_NONE; k = k + 1) {
         var n: f64 = f64_from(k);
         for (var i = 0; i < size; i = i + 1) {
+            if (_katachi_is_part(m, from[0] + i) == 0) { continue; }
             katachi_move(m, _katachi_copy_one(m, from[0] + i), n * x, n * y, n * z);
         }
     }
@@ -143,6 +145,7 @@ fn katachi_around(m: *KatachiMesh, part, count, axis): i64 {
     for (var k = 1; k < count && m.error == KATACHI_ERR_NONE; k = k + 1) {
         _katachi_circle(k, count, &s, &c);
         for (var i = 0; i < size; i = i + 1) {
+            if (_katachi_is_part(m, from[0] + i) == 0) { continue; }
             _katachi_turn_by(m, _katachi_copy_one(m, from[0] + i), axis, s[0], c[0]);
         }
     }
