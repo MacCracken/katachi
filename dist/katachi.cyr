@@ -6299,31 +6299,38 @@ fn _katachi_cut_cover(e: *_KatachiCutter, one: *KatachiPath): i64 {
     return bad;
 }
 
-# Closes the openings whose edges are chosen in `rim`: a lid on each that has something around it, and holes where there
-# is something inside. An error code.
+# Closes the openings whose edges are chosen in `rim`: an error code.
 fn _katachi_cut_close(e: *_KatachiCutter, rim: *KatachiChoice): i64 {
     var all: KatachiPath;
     katachi_path_init(&all);
     var bad = _katachi_cut_loops(e, rim, &all);
-    var loops = _katachi_loop_count(&all);
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut_lids(e, &all); }
+    katachi_path_drop(&all);
+    return bad;
+}
+
+# Writes a lid into the new part for each loop of `all` that has something around it, with holes where there is
+# something inside. An error code.
+fn _katachi_cut_lids(e: *_KatachiCutter, all: *KatachiPath): i64 {
+    var bad = KATACHI_ERR_NONE;
+    var loops = _katachi_loop_count(all);
     for (var l = 0; l < loops && bad == KATACHI_ERR_NONE; l = l + 1) {
-        if (_katachi_loop_size(&all, l) < 3) { bad = KATACHI_ERR_OUTLINE; continue; }
-        if (_katachi_leftward(&all, l) == 0) {
-            if (_katachi_hole_of(&all, l) < 0) { bad = KATACHI_ERR_OUTLINE; }
+        if (_katachi_loop_size(all, l) < 3) { bad = KATACHI_ERR_OUTLINE; continue; }
+        if (_katachi_leftward(all, l) == 0) {
+            if (_katachi_hole_of(all, l) < 0) { bad = KATACHI_ERR_OUTLINE; }
             continue;
         }
         var one: KatachiPath;
         katachi_path_init(&one);
-        if (_katachi_loop_copy(&all, l, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
+        if (_katachi_loop_copy(all, l, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
         for (var k = 0; k < loops && bad == KATACHI_ERR_NONE; k = k + 1) {
-            if (_katachi_loop_size(&all, k) < 3 || _katachi_leftward(&all, k) == 1) { continue; }
-            if (_katachi_hole_of(&all, k) != l) { continue; }
-            if (_katachi_loop_copy(&all, k, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
+            if (_katachi_loop_size(all, k) < 3 || _katachi_leftward(all, k) == 1) { continue; }
+            if (_katachi_hole_of(all, k) != l) { continue; }
+            if (_katachi_loop_copy(all, k, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
         }
         if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut_cover(e, &one); }
         katachi_path_drop(&one);
     }
-    katachi_path_drop(&all);
     return bad;
 }
 
@@ -6423,6 +6430,469 @@ fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, distance: f64
     }
     katachi_choice_drop(&rim);
     _katachi_cutter_drop(&e);
+    return m.error;
+}
+
+# --- open.cyr ---
+
+# open.cyr — deleting chosen faces, and closing openings.
+#
+#     katachi_delete_chosen(m, &top, &rim);            # the box is open, and rim names the edges around the opening
+#     katachi_close_chosen(m, &rim, &lid);             # and closed again
+#
+# Both write the part anew and swap it in at the end, so one that is refused changes nothing. What is left keeps its
+# order: faces and vertices behind something that went away move up.
+
+# ── deleting ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Marks at `gone`, a word for each face, those that go away with what is chosen: the faces themselves, or all that have
+# a chosen edge or vertex. How many are left. `marks` has a word for each vertex of the part and one for each corner.
+fn _katachi_mark_gone(m: *KatachiMesh, c: *KatachiChoice, l: *KatachiLinks, marks: *i64, gone: *i64): i64 {
+    var edges: *i64 = marks + katachi_part_vertices(m, c.part);
+    if (c.what == KATACHI_VERTEX) { _katachi_mark_vertices(m, c, marks); }
+    if (c.what == KATACHI_EDGE) { _katachi_mark_edges(m, c, l, marks, edges); }
+    var left = 0;
+    for (var k = 0; k < l.faces; k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, c.part, k); i = i + 1) {
+            if (c.what == KATACHI_VERTEX) { gone[k] = gone[k] | marks[katachi_face_vertex(m, c.part, k, i)]; }
+            if (c.what == KATACHI_EDGE) { gone[k] = gone[k] | edges[_katachi_link(l, k, i)]; }
+        }
+        if (c.what == KATACHI_FACE) { gone[k] = _katachi_is_chosen(c, k, 0); }
+        left = left + (gone[k] == 0);
+    }
+    return left;
+}
+
+# What becomes of the edge that starts at corner `corner` of a face that stays: 0 when it loses no face, 1 when it has
+# others left, 2 when it is open now. Plus 4 when a face that goes away had marked it as sharp.
+fn _katachi_edge_loses(m: *KatachiMesh, l: *KatachiLinks, face, corner, gone: *i64): i64 {
+    var many = katachi_edge_faces(l, face, corner);
+    if (many < 2) { return 0; }
+    if (many == 2) {
+        var other, at = katachi_across(l, face, corner);
+        if (gone[other] == 0) { return 0; }
+        var c: *_KatachiCorner = _katachi_corner_of(m, l.part, other, at);
+        return 2 + 4 * c.sharp;
+    }
+    # An edge of three faces and more has no other side, so they are looked for.
+    var a = katachi_face_vertex(m, l.part, face, corner);
+    var b = katachi_face_vertex(m, l.part, face, (corner + 1) % katachi_face_corners(m, l.part, face));
+    var lost = 0;
+    var sharp = 0;
+    for (var k = 0; k < l.faces; k = k + 1) {
+        if (gone[k] == 0) { continue; }
+        var n = katachi_face_corners(m, l.part, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var x = katachi_face_vertex(m, l.part, k, i);
+            var y = katachi_face_vertex(m, l.part, k, (i + 1) % n);
+            if ((x != a || y != b) && (x != b || y != a)) { continue; }
+            var c: *_KatachiCorner = _katachi_corner_of(m, l.part, k, i);
+            lost = lost + 1;
+            sharp = sharp | c.sharp;
+        }
+    }
+    if (lost == 0) { return 0; }
+    return 1 + (many - lost == 1) + 4 * sharp;
+}
+
+# Writes the faces that stay into the draft `d`, and the edges that are open now into `made`, unless that is 0. `away`
+# has a word for each vertex, 1 for those that go away in the end. An error code.
+fn _katachi_delete_write(m: *KatachiMesh, l: *KatachiLinks, gone: *i64, away: *i64, d: *_KatachiDraft,
+  made: *KatachiChoice): i64 {
+    _katachi_draft_old_vertices(m, l.part, d);
+    for (var k = 0; k < l.faces; k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, l.part, k) && gone[k] == 1; i = i + 1) {
+            away[katachi_face_vertex(m, l.part, k, i)] = 1;
+        }
+    }
+    for (var k = 0; k < l.faces && d.bad == KATACHI_ERR_NONE; k = k + 1) {
+        if (gone[k] == 1) { continue; }
+        var now = _katachi_draft_old_face(m, l.part, k, d);
+        for (var i = 0; i < katachi_face_corners(m, l.part, k) && d.bad == KATACHI_ERR_NONE; i = i + 1) {
+            away[katachi_face_vertex(m, l.part, k, i)] = 0;
+            var loses = _katachi_edge_loses(m, l, k, i, gone);
+            if (loses == 0) { continue; }
+            var f: *_KatachiFace = _katachi_draft_face_at(d, now);
+            var c: *_KatachiCorner = _katachi_draft_corner_at(d, f.first + i);
+            if (loses >= 4) { c.sharp = 1; }
+            if ((loses & 3) != 2 || made == 0) { continue; }
+            if (_katachi_choose(m, made, now, i) == 0) { d.bad = KATACHI_ERR_MEMORY; }
+        }
+    }
+    if (d.bad == KATACHI_ERR_NONE) { _katachi_draft_without(d, away); }
+    return d.bad;
+}
+
+# Deletes the chosen faces, or all faces that have a chosen edge or a chosen vertex, and the vertices that no face has
+# then. Edges that they had marked as sharp stay so. `made` is a new record that will name the edges around the opening,
+# to be freed with katachi_choice_drop, or 0. `c` is used up: its numbers mean something else now.
+#
+# KATACHI_ERR_EMPTY when no face would be left; katachi_delete takes a whole part away. An error code.
+fn katachi_delete_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice): i64 {
+    if (made == c) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (made != 0) {
+        memset(made, 0, sizeof(KatachiChoice));
+        made.part = c.part;
+        made.what = KATACHI_EDGE;
+    }
+    if (_katachi_choice_ok(m, c, -1) == 0) { return m.error; }
+    if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
+    var l: KatachiLinks;
+    if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
+    var points = katachi_part_vertices(m, c.part);
+    # For each vertex and corner a mark, for each face whether it goes away, and for each vertex the same.
+    var words: *i64 = _katachi_i64s(_katachi_words(points + l.corners + l.faces + points + 1));
+    var d: _KatachiDraft;
+    memset(&d, 0, sizeof(_KatachiDraft));
+    if (words == 0) { _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); } else {
+        var gone: *i64 = words + points + l.corners;
+        var away: *i64 = gone + l.faces;
+        var left = _katachi_mark_gone(m, c, &l, words, gone);
+        for (var i = 0; i < points && c.what == KATACHI_VERTEX; i = i + 1) { away[i] = words[i]; }
+        if (left == 0) { _katachi_fail(m, KATACHI_ERR_EMPTY, c.part, -1); }
+        elif (_katachi_delete_write(m, &l, gone, away, &d, made) != KATACHI_ERR_NONE) {
+            _katachi_fail(m, d.bad, c.part, -1);
+        } else { _katachi_draft_put(m, c.part, &d); }
+        fl_free(words);
+    }
+    _katachi_draft_drop(&d);
+    katachi_links_drop(&l);
+    if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
+    return m.error;
+}
+
+# ── closing ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Rings of open edges. list: the edges of all of them, the face * 2^32 + the corner, one ring after the other and each
+# the way its lid will go. starts: where each begins in the list. ways: 3 f64 for each, the direction in which its lid
+# will look. host: for each the ring that it lies in, or itself. head: for each vertex the first open edge that ends
+# there, counted through all corners of the part, plus 1; and chain, two words for each corner: the next one that ends
+# at the same vertex, plus 1, and its own face and corner.
+struct _KatachiOpenings { list: KatachiBuf; starts: KatachiBuf; ways: KatachiBuf; host: KatachiBuf; head; chain; }
+
+fn _katachi_openings_list(o: *_KatachiOpenings): *KatachiBuf { var p = o; return p + offsetof(_KatachiOpenings, list); }
+fn _katachi_openings_starts(o: *_KatachiOpenings): *KatachiBuf {
+    var p = o;
+    return p + offsetof(_KatachiOpenings, starts);
+}
+fn _katachi_openings_ways(o: *_KatachiOpenings): *KatachiBuf { var p = o; return p + offsetof(_KatachiOpenings, ways); }
+fn _katachi_openings_host(o: *_KatachiOpenings): *KatachiBuf { var p = o; return p + offsetof(_KatachiOpenings, host); }
+
+fn _katachi_openings_drop(o: *_KatachiOpenings): i64 {
+    if (o.head != 0) { fl_free(o.head); }
+    if (o.chain != 0) { fl_free(o.chain); }
+    katachi_buf_drop(_katachi_openings_list(o));
+    katachi_buf_drop(_katachi_openings_starts(o));
+    katachi_buf_drop(_katachi_openings_ways(o));
+    return katachi_buf_drop(_katachi_openings_host(o));
+}
+
+# How many rings there are, where ring `r` begins, and which way its lid looks.
+fn _katachi_openings_count(o: *_KatachiOpenings): i64 {
+    var b: *KatachiBuf = _katachi_openings_starts(o);
+    return b.len;
+}
+fn _katachi_ring_begin(o: *_KatachiOpenings, r): i64 {
+    var b: *KatachiBuf = _katachi_openings_starts(o);
+    var list: *KatachiBuf = _katachi_openings_list(o);
+    if (r == b.len) { return list.len; }
+    return load64(b.ptr + 8 * r);
+}
+fn _katachi_ring_way(o: *_KatachiOpenings, r): *f64 {
+    var b: *KatachiBuf = _katachi_openings_ways(o);
+    return b.ptr + 24 * r;
+}
+fn _katachi_ring_host(o: *_KatachiOpenings, r): *i64 {
+    var b: *KatachiBuf = _katachi_openings_host(o);
+    return b.ptr + 8 * r;
+}
+
+# Edge `i` of the list: its face, its corner, and the vertex of the part where the lid's edge begins there. That is the
+# end of the face's edge, as the lid goes against it.
+fn _katachi_ring_edge(o: *_KatachiOpenings, i): (i64, i64) {
+    var b: *KatachiBuf = _katachi_openings_list(o);
+    var word = load64(b.ptr + 8 * i);
+    return (word >> 32, word & 0xFFFFFFFF);
+}
+fn _katachi_ring_vertex(m: *KatachiMesh, part, o: *_KatachiOpenings, i): i64 {
+    var face, corner = _katachi_ring_edge(o, i);
+    return katachi_face_vertex(m, part, face, (corner + 1) % katachi_face_corners(m, part, face));
+}
+fn _katachi_ring_place(m: *KatachiMesh, part, o: *_KatachiOpenings, i): *f64 {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    return _katachi_vertex_at(m, p.first_vertex + _katachi_ring_vertex(m, part, o, i));
+}
+
+# Lists all open edges of the part by the vertex where each ends, in o.head and o.chain. 1, or 0 when memory is refused.
+fn _katachi_openings_find(m: *KatachiMesh, l: *KatachiLinks, o: *_KatachiOpenings): i64 {
+    o.head = _katachi_words(katachi_part_vertices(m, l.part));
+    o.chain = _katachi_words(2 * l.corners);
+    if (o.head == 0 || o.chain == 0) { return 0; }
+    var head: *i64 = _katachi_i64s(o.head);
+    var chain: *i64 = _katachi_i64s(o.chain);
+    for (var k = l.faces - 1; k >= 0; k = k - 1) {
+        var n = katachi_face_corners(m, l.part, k);
+        for (var i = n - 1; i >= 0; i = i - 1) {
+            if (katachi_edge_faces(l, k, i) != 1) { continue; }
+            var at = _katachi_link(l, k, i);
+            var end = katachi_face_vertex(m, l.part, k, (i + 1) % n);
+            chain[2 * at] = head[end];
+            chain[2 * at + 1] = (k << 32) + i;
+            head[end] = at + 1;
+        }
+    }
+    return 1;
+}
+
+# How far the direction at `b` is from the one at `a`, counter-clockwise for someone that `n` points at: more than 0 and
+# up to 4, growing with the angle. A whole turn is 4.
+fn _katachi_around_from(a: *f64, b: *f64, n: *f64): f64 {
+    var side: f64[3];
+    side[0] = n[1] * a[2] - n[2] * a[1];
+    side[1] = n[2] * a[0] - n[0] * a[2];
+    side[2] = n[0] * a[1] - n[1] * a[0];
+    var lift: f64 = _katachi_dot(a, n) * _katachi_dot(b, n);
+    var x: f64 = _katachi_dot(a, b) * _katachi_dot(n, n) - lift;
+    var y: f64 = _katachi_dot(&side, b) * f64_sqrt(_katachi_dot(n, n));
+    var all: f64 = f64_abs(x) + f64_abs(y);
+    if (all == 0.0) { return 4.0; }
+    if (y > 0.0) {
+        if (x >= 0.0) { return y / all; }
+        return 1.0 - x / all;
+    }
+    if (x < 0.0) { return 2.0 - y / all; }
+    return 3.0 + x / all;
+}
+
+# The open edge that ends where the one at corner `corner` of the face begins: it comes next around the opening. When
+# several end there, openings touch in that vertex, and theirs is the one across the smallest gap. (-1, -1) when none
+# does.
+fn _katachi_ring_next(m: *KatachiMesh, l: *KatachiLinks, o: *_KatachiOpenings, face, corner): (i64, i64) {
+    var head: *i64 = _katachi_i64s(o.head);
+    var chain: *i64 = _katachi_i64s(o.chain);
+    var v = katachi_face_vertex(m, l.part, face, corner);
+    if (head[v] == 0) { return (-1, -1); }
+    var best = head[v] - 1;
+    if (chain[2 * best] != 0) {
+        var p: *_KatachiPart = _katachi_part_at(m, l.part);
+        var n: f64[3];                               # the way up there, by the faces around
+        var x: f64[3];
+        var a: f64[3];
+        katachi_face_looks(m, l.part, face, &n);
+        for (var i = head[v]; i > 0; i = chain[2 * i - 2]) {
+            if (katachi_face_looks(m, l.part, chain[2 * i - 1] >> 32, &x) == 1) { hvec3d_add(&n, &n, &x); }
+        }
+        var to = katachi_face_vertex(m, l.part, face, (corner + 1) % katachi_face_corners(m, l.part, face));
+        _katachi_between(m, p.first_vertex + v, p.first_vertex + to, &a);
+        # A face lies counter-clockwise of the edge that starts there, so the opening lies clockwise of it.
+        var most: f64 = 0.0;
+        for (var i = head[v]; i > 0; i = chain[2 * i - 2]) {
+            var from = katachi_face_vertex(m, l.part, chain[2 * i - 1] >> 32, chain[2 * i - 1] & 0xFFFFFFFF);
+            _katachi_between(m, p.first_vertex + v, p.first_vertex + from, &x);
+            var turn: f64 = _katachi_around_from(&a, &x, &n);
+            if (turn > most) { most = turn; best = i - 1; }
+        }
+    }
+    return (chain[2 * best + 1] >> 32, chain[2 * best + 1] & 0xFFFFFFFF);
+}
+
+# Follows the opening that has this edge around, unless that was done: `seen` has a word for each corner. An error code:
+# KATACHI_ERR_OUTLINE when it isn't open or the way doesn't come back.
+fn _katachi_ring_follow(m: *KatachiMesh, l: *KatachiLinks, face, corner, seen: *i64, o: *_KatachiOpenings): i64 {
+    if (katachi_edge_faces(l, face, corner) != 1) { return KATACHI_ERR_OUTLINE; }
+    if (seen[_katachi_link(l, face, corner)] == 1) { return KATACHI_ERR_NONE; }
+    var list: *KatachiBuf = _katachi_openings_list(o);
+    var start = _katachi_buf_add(_katachi_openings_starts(o), 1, 8);
+    if (start == 0) { return KATACHI_ERR_MEMORY; }
+    store64(start, list.len);
+    var first = _katachi_link(l, face, corner);
+    var here = first;
+    while (seen[here] == 0) {
+        seen[here] = 1;
+        var to = _katachi_buf_add(list, 1, 8);
+        if (to == 0) { return KATACHI_ERR_MEMORY; }
+        store64(to, (face << 32) + corner);
+        face, corner = _katachi_ring_next(m, l, o, face, corner);
+        if (face < 0) { return KATACHI_ERR_OUTLINE; }
+        here = _katachi_link(l, face, corner);
+    }
+    if (here != first || list.len - load64(start) < 3) { return KATACHI_ERR_OUTLINE; }
+    return KATACHI_ERR_NONE;
+}
+
+# Finds out which way the lid of ring `r` looks: the sum of the triangles from its first corner. An error code:
+# KATACHI_ERR_FLAT when they cancel out.
+fn _katachi_ring_looks(m: *KatachiMesh, part, o: *_KatachiOpenings, r): i64 {
+    if (_katachi_buf_add(_katachi_openings_ways(o), 1, 24) == 0) { return KATACHI_ERR_MEMORY; }
+    var way: *f64 = _katachi_ring_way(o, r);
+    var begin = _katachi_ring_begin(o, r);
+    var a: f64[3];
+    var b: f64[3];
+    var x: f64[3];
+    hvec3d_set(way, 0.0, 0.0, 0.0);
+    hvec3d_set(&a, 0.0, 0.0, 0.0);
+    var reach: f64 = 0.0;
+    for (var i = begin + 1; i < _katachi_ring_begin(o, r + 1); i = i + 1) {
+        hvec3d_sub(&b, _katachi_ring_place(m, part, o, i), _katachi_ring_place(m, part, o, begin));
+        var far: f64 = hvec3d_length_squared(&b);
+        if (far > reach) { reach = far; }
+        hvec3d_cross(&x, &a, &b);
+        hvec3d_add(way, way, &x);
+        memcpy(&a, &b, 24);
+    }
+    if (!(hvec3d_length(way) > reach * 0.000000000001)) { return KATACHI_ERR_FLAT; }
+    hvec3d_normalize_or_zero(way, way);
+    return KATACHI_ERR_NONE;
+}
+
+# 1 when all corners of ring `r` lie in the plane through the first corner of ring `s` that its lid looks out of, but
+# for a thousand-millionth of how far apart they are.
+fn _katachi_ring_in_plane(m: *KatachiMesh, part, o: *_KatachiOpenings, r, s): i64 {
+    var at: *f64 = _katachi_ring_place(m, part, o, _katachi_ring_begin(o, s));
+    var b: f64[3];
+    var off: f64 = 0.0;
+    var size: f64 = 0.0;
+    for (var i = _katachi_ring_begin(o, r); i < _katachi_ring_begin(o, r + 1); i = i + 1) {
+        hvec3d_sub(&b, _katachi_ring_place(m, part, o, i), at);
+        var up: f64 = f64_abs(_katachi_dot(&b, _katachi_ring_way(o, s)));
+        var far: f64 = hvec3d_length(&b);
+        if (up > off) { off = up; }
+        if (far > size) { size = far; }
+    }
+    return off <= size * 0.000000001;
+}
+
+# Adds ring `r` as a loop to `all`, seen from where `e.way` points to, as _katachi_cut_loops writes one. An error code:
+# KATACHI_ERR_FOLD when the lid would lie on a face beside it.
+fn _katachi_ring_loop(m: *KatachiMesh, e: *_KatachiCutter, o: *_KatachiOpenings, r, all: *KatachiPath): i64 {
+    var right, up = _katachi_flat_axes(e.way);
+    var loop = _katachi_buf_add(_katachi_loops(all), 1, 8);
+    if (loop == 0) { return KATACHI_ERR_MEMORY; }
+    store64(loop, katachi_path_points(all));
+    for (var i = _katachi_ring_begin(o, r); i < _katachi_ring_begin(o, r + 1); i = i + 1) {
+        if (_katachi_buf_add(_katachi_points(all), 1, sizeof(_KatachiPoint)) == 0) { return KATACHI_ERR_MEMORY; }
+        var point: *_KatachiPoint = _katachi_point_at(all, katachi_path_points(all) - 1);
+        var face, corner = _katachi_ring_edge(o, i);
+        var p: *f64 = _katachi_ring_place(m, e.part, o, i);
+        var looks: f64[3];
+        var x: f64[3];
+        _katachi_draft_sum(_katachi_cut_kept(e), face, &looks);
+        hvec3d_normalize_or_zero(&looks, &looks);
+        hvec3d_cross(&x, &looks, e.way);
+        if (_katachi_dot(&looks, e.way) < 0.0 && hvec3d_length(&x) < _KATACHI_THIN) { return KATACHI_ERR_FOLD; }
+        point.x = p[right];
+        point.y = p[up];
+        point.z = f64_from(face);
+        point.curved = _katachi_ring_vertex(m, e.part, o, i);
+        point.smooth = _katachi_breaks(&looks, e.way);
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Finds for each ring the one that it lies in: the outermost of those in the same plane around it, or itself. An error
+# code.
+fn _katachi_rings_nest(m: *KatachiMesh, e: *_KatachiCutter, o: *_KatachiOpenings): i64 {
+    var n = _katachi_openings_count(o);
+    if (_katachi_buf_add(_katachi_openings_host(o), n, 8) == 0) { return KATACHI_ERR_MEMORY; }
+    var bad = KATACHI_ERR_NONE;
+    for (var r = 0; r < n; r = r + 1) { store64(_katachi_ring_host(o, r), r); }
+    for (var s = 0; s < n && n > 1 && bad == KATACHI_ERR_NONE; s = s + 1) {
+        if (_katachi_ring_in_plane(m, e.part, o, s, s) == 0) { continue; }
+        var one: KatachiPath;
+        katachi_path_init(&one);
+        e.way = _katachi_ring_way(o, s);
+        var right, up = _katachi_flat_axes(e.way);
+        bad = _katachi_ring_loop(m, e, o, s, &one);
+        for (var r = 0; r < n && bad == KATACHI_ERR_NONE; r = r + 1) {
+            if (r == s || _katachi_ring_in_plane(m, e.part, o, r, s) == 0) { continue; }
+            var p: *f64 = _katachi_ring_place(m, e.part, o, _katachi_ring_begin(o, r));
+            var at: _KatachiPoint;
+            memset(&at, 0, sizeof(_KatachiPoint));
+            at.x = p[right];
+            at.y = p[up];
+            if (_katachi_inside(&one, 0, &at) == 1) { store64(_katachi_ring_host(o, r), s); }
+        }
+        katachi_path_drop(&one);
+    }
+    # A ring in a ring in a ring belongs to the outermost.
+    for (var r = 0; r < n; r = r + 1) {
+        for (var i = 0; i < n; i = i + 1) {
+            store64(_katachi_ring_host(o, r), load64(_katachi_ring_host(o, load64(_katachi_ring_host(o, r)))));
+        }
+    }
+    return bad;
+}
+
+# Writes the lids of all openings into the draft of `e`: an error code.
+fn _katachi_rings_close(m: *KatachiMesh, e: *_KatachiCutter, o: *_KatachiOpenings): i64 {
+    var bad = _katachi_rings_nest(m, e, o);
+    for (var s = 0; s < _katachi_openings_count(o) && bad == KATACHI_ERR_NONE; s = s + 1) {
+        if (load64(_katachi_ring_host(o, s)) != s) { continue; }
+        var all: KatachiPath;
+        katachi_path_init(&all);
+        e.way = _katachi_ring_way(o, s);
+        for (var r = 0; r < _katachi_openings_count(o) && bad == KATACHI_ERR_NONE; r = r + 1) {
+            if (load64(_katachi_ring_host(o, r)) == s) { bad = _katachi_ring_loop(m, e, o, r, &all); }
+        }
+        if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut_lids(e, &all); }
+        katachi_path_drop(&all);
+    }
+    return bad;
+}
+
+# Closes openings with new faces. `c` are chosen edges that only one face has. One of them is enough for the opening
+# that it belongs to: the way around is found. An opening inside of another one in the same plane, as at the end of a
+# pipe, becomes a hole in its lid. `made` is a new record that will name the lids, to be freed with
+# katachi_choice_drop, or 0.
+#
+# All numbers stay, and the new faces come last. A lid is one face, or triangles when it has holes. It has the material
+# of a face at its edge, its own rectangle fills the texture, and its edges are sharp where the surface bends by more
+# than 30 degrees.
+#
+# KATACHI_ERR_OUTLINE when an edge isn't open, or there is no way around, or a lid would cross itself; KATACHI_ERR_FLAT
+# when it would have no area; and KATACHI_ERR_FOLD when it would be twisted too much, or lie on the back of what is
+# there, as for a plane. An error code.
+fn katachi_close_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice): i64 {
+    if (made == c) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (made != 0) {
+        memset(made, 0, sizeof(KatachiChoice));
+        made.part = c.part;
+    }
+    if (_katachi_choice_ok(m, c, KATACHI_EDGE) == 0) { return m.error; }
+    if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
+    var l: KatachiLinks;
+    if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
+    var o: _KatachiOpenings;
+    var e: _KatachiCutter;
+    memset(&o, 0, sizeof(_KatachiOpenings));
+    memset(&e, 0, sizeof(_KatachiCutter));
+    e.part = c.part;
+    var seen: *i64 = _katachi_i64s(_katachi_words(l.corners));
+    var bad = KATACHI_ERR_NONE;
+    if (seen == 0) { bad = KATACHI_ERR_MEMORY; }
+    if (bad == KATACHI_ERR_NONE) { if (_katachi_openings_find(m, &l, &o) == 0) { bad = KATACHI_ERR_MEMORY; } }
+    for (var i = 0; i < katachi_chosen(c) && bad == KATACHI_ERR_NONE; i = i + 1) {
+        bad = _katachi_ring_follow(m, &l, katachi_chosen_face(c, i), katachi_chosen_corner(c, i), seen, &o);
+    }
+    for (var r = 0; r < _katachi_openings_count(&o) && bad == KATACHI_ERR_NONE; r = r + 1) {
+        bad = _katachi_ring_looks(m, c.part, &o, r);
+    }
+    var d: *_KatachiDraft = _katachi_cut_kept(&e);
+    if (bad == KATACHI_ERR_NONE) {
+        _katachi_draft_old_vertices(m, c.part, d);
+        for (var k = 0; k < l.faces; k = k + 1) { _katachi_draft_old_face(m, c.part, k, d); }
+        bad = d.bad;
+    }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_rings_close(m, &e, &o); }
+    for (var k = l.faces; k < _katachi_draft_count(d) && bad == KATACHI_ERR_NONE && made != 0; k = k + 1) {
+        if (_katachi_choose(m, made, k, 0) == 0) { bad = KATACHI_ERR_MEMORY; }
+    }
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, -1); } else { _katachi_draft_put(m, c.part, d); }
+    if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
+    if (seen != 0) { fl_free(seen); }
+    _katachi_openings_drop(&o);
+    _katachi_draft_drop(d);
+    katachi_links_drop(&l);
     return m.error;
 }
 

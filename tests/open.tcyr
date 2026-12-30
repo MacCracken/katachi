@@ -1,0 +1,355 @@
+# open.tcyr — deleting chosen faces and closing openings. How many faces, edges and vertices are left follows from the
+# box, and the volumes are those of the bodies that must be there again.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+var held: Measure = Measure { 0.0, 0.0, 0, 0, 0 };
+
+# Measures the first part.
+fn first(m: *KatachiMesh) { return measure(m, 1, 1, &held); }
+
+# A new box of 2 by 1 by 3, and what looks up in `c`.
+fn box(m: *KatachiMesh, c: *KatachiChoice) {
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    return look(m, c, 0.0, 1.0, 0.0);
+}
+
+# A new cup in `m`: that box without its top. `rim` names the edges around the opening.
+fn cup(m: *KatachiMesh, rim: *KatachiChoice) {
+    var c: KatachiChoice;
+    memset(&c, 0, sizeof(KatachiChoice));
+    box(m, &c);
+    katachi_choice_drop(rim);
+    katachi_delete_chosen(m, &c, rim);
+    return katachi_choice_drop(&c);
+}
+
+# Chooses all open edges of the first part.
+fn open_edges(m: *KatachiMesh, c: *KatachiChoice) {
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    return katachi_keep_open(m, c);
+}
+
+# Asks for something that is refused with `code`, which has to change nothing and give an empty choice.
+fn refused(m: *KatachiMesh, c: *KatachiChoice, close, code, what: cstring) {
+    var k: KatachiBuf;
+    var made: KatachiChoice;
+    keep(m, &k);
+    var got = 0;
+    if (close == 1) { got = katachi_close_chosen(m, c, &made); } else { got = katachi_delete_chosen(m, c, &made); }
+    assert_eq(got, code, what);
+    assert(unchanged(m, &k) == 1 && katachi_chosen(&made) == 0 && katachi_error(m) == code, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&made);
+    return katachi_buf_drop(&k);
+}
+
+# Deleting by faces, edges and vertices.
+fn deletes(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice) {
+    test_group("a face");
+    box(m, c);
+    assert_eq(katachi_delete_chosen(m, c, made), KATACHI_ERR_NONE, "the top of a box");
+    first(m);
+    assert_eq(katachi_part_faces(m, 1) * 100 + katachi_part_vertices(m, 1) * 10 + held.open, 584,
+      "five faces, eight vertices, four open edges");
+    assert_close(held.area, 16.0, 1, "22 square metres without 6");
+    assert_eq(katachi_chosen(made) * 10 + made.what, 40 + KATACHI_EDGE, "which are given back");
+    open_edges(m, c);
+    katachi_choice_without(m, c, made);
+    assert_eq(katachi_chosen(c), 0, "...by the names they have");
+
+    test_group("an edge, and a vertex");
+    box(m, c);
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_running(m, c, 1.0, 0.0, 0.0, 1.0);
+    katachi_keep_farthest(m, c, 0.0, 1.0, 1.0);
+    katachi_choice_drop(made);
+    katachi_delete_chosen(m, c, made);
+    assert_eq(katachi_part_faces(m, 1) * 100 + katachi_part_vertices(m, 1) * 10 + katachi_chosen(made), 486,
+      "both faces of an edge go, and every vertex has another one");
+    box(m, c);
+    katachi_choice_drop(c);
+    katachi_choose_vertices(m, 1, c);
+    katachi_keep_farthest(m, c, 1.0, 1.0, 1.0);
+    katachi_choice_drop(made);
+    katachi_delete_chosen(m, c, made);
+    assert_eq(katachi_part_faces(m, 1) * 100 + katachi_part_vertices(m, 1) * 10 + katachi_chosen(made), 376,
+      "three faces go with a corner, and the corner");
+
+    test_group("what stays is what it was");
+    katachi_choice_drop(made);
+    box(m, c);
+    for (var i = 0; i < 6; i = i + 1) {
+        katachi_material(m, "color", 0x101010 * i, 0.0, 0.5);
+        katachi_choose_none(m, 1, KATACHI_FACE, made);
+        katachi_choice_add(m, made, i, 0);
+        katachi_paint_chosen(m, made, i + 1);
+        katachi_choice_drop(made);
+    }
+    katachi_cylinder(m, "log", 1.0, 2.0, 7);
+    var log: f64[42];
+    for (var i = 0; i < 14; i = i + 1) { katachi_vertex_place(m, 2, i, &log + 24 * i); }
+    var top = katachi_chosen_face(c, 0);
+    katachi_delete_chosen(m, c, 0);
+    var right = 0;
+    for (var i = 0; i < 5; i = i + 1) { right = right + (katachi_face_material(m, 1, i) == i + 1 + (i >= top)); }
+    assert_eq(right, 5, "the other faces, in their order");
+    right = 0;
+    for (var i = 0; i < 14; i = i + 1) {
+        var at: f64[3];
+        katachi_vertex_place(m, 2, i, &at);
+        right = right + (memeq(&at, &log + 24 * i, 24) == 1);
+    }
+    measure(m, 2, 2, &held);
+    assert(right == 14 && held.open == 0 && katachi_part_faces(m, 2) == 9, "and the part behind it");
+
+    test_group("marks");
+    box(m, c);
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 8, 5);
+    katachi_choice_drop(c);
+    katachi_choose_none(m, 1, KATACHI_FACE, c);
+    katachi_choice_add(m, c, 12, 0);
+    for (var i = 0; i < 4; i = i + 1) {
+        var k: *_KatachiCorner = _katachi_corner_of(m, 1, 12, i);
+        k.sharp = i % 2;
+    }
+    katachi_choice_drop(made);
+    katachi_delete_chosen(m, c, made);
+    right = 0;
+    for (var i = 0; i < katachi_chosen(made); i = i + 1) {
+        right = right + marked_here(m, 1, katachi_chosen_face(made, i), katachi_chosen_corner(made, i));
+    }
+    assert_eq(katachi_chosen(made) * 10 + right, 42, "two edges that only the lost face had marked stay sharp");
+
+    test_group("an edge of three faces");
+    for (var n = 1; n < 3; n = n + 1) {
+        katachi_drop(m);
+        katachi_part(m, "fan");
+        katachi_vertex(m, 0.0, 0.0, 0.0);
+        katachi_vertex(m, 0.0, 1.0, 0.0);
+        for (var i = 0; i < 3; i = i + 1) {
+            var a = katachi_vertex(m, f64_from(i - 1), 0.0, f64_from(i % 2));
+            katachi_vertex(m, f64_from(i - 1), 1.0, f64_from(i % 2));
+            _katachi_small(m, 0, a, a + 1, 1);
+        }
+        katachi_choice_drop(c);
+        katachi_choose_none(m, 1, KATACHI_FACE, c);
+        for (var i = 0; i < n; i = i + 1) { katachi_choice_add(m, c, i, 0); }
+        katachi_choice_drop(made);
+        katachi_delete_chosen(m, c, made);
+        assert_eq(katachi_part_faces(m, 1) * 100 + katachi_part_vertices(m, 1) * 10 + katachi_chosen(made),
+          (3 - n) * 100 + (8 - 2 * n) * 10 + n - 1, "is open when one is left, and not before");
+    }
+    return 0;
+}
+
+# How far the corners of face `face` reach in the texture: 1 when that is all of it.
+fn fills(m: *KatachiMesh, face): i64 {
+    var at: f64[2];
+    var low: f64[2];
+    var high: f64[2];
+    for (var i = 0; i < katachi_face_corners(m, 1, face); i = i + 1) {
+        katachi_face_uv(m, 1, face, i, &at);
+        for (var k = 0; k < 2; k = k + 1) {
+            if (i == 0 || at[k] < low[k]) { low[k] = at[k]; }
+            if (i == 0 || at[k] > high[k]) { high[k] = at[k]; }
+        }
+    }
+    return low[0] == 0.0 && low[1] == 0.0 && high[0] == 1.0 && high[1] == 1.0;
+}
+
+# Closing.
+fn closes(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice) {
+    var l: KatachiLinks;
+    test_group("a cup gets a lid");
+    cup(m, c);
+    assert_eq(katachi_close_chosen(m, c, made), KATACHI_ERR_NONE, "around all of its edges");
+    first(m);
+    assert(held.open == 0 && held.euler == 2 && close(held.volume, 6.0, 1) == 1 && close(held.area, 22.0, 1) == 1,
+      "a box again, of 6 cubic metres");
+    assert_eq(katachi_chosen(made) * 10 + katachi_chosen_face(made, 0), 15, "its lid is the last face");
+    assert_eq(fills(m, 5), 1, "which has all of the texture");
+    katachi_links(m, 1, &l);
+    var sharp = 0;
+    for (var i = 0; i < 4; i = i + 1) { sharp = sharp + marked_here(m, 1, 5, i); }
+    assert_eq(sharp, 4, "with sharp edges");
+    katachi_links_drop(&l);
+    katachi_choice_drop(made);
+    cup(m, c);
+    var face = katachi_chosen_face(c, 2);
+    var corner = katachi_chosen_corner(c, 2);
+    katachi_choice_drop(c);
+    katachi_choose_none(m, 1, KATACHI_EDGE, c);
+    katachi_choice_add(m, c, face, corner);
+    katachi_close_chosen(m, c, 0);
+    first(m);
+    assert(held.open == 0 && close(held.volume, 6.0, 1) == 1, "one edge is enough");
+
+    test_group("a hole in a floor");
+    katachi_drop(m);
+    katachi_plane(m, "floor", 4.0, 4.0);
+    look(m, c, 0.0, 1.0, 0.0);
+    katachi_inset_chosen(m, c, KATACHI_COAT, 1.0, 0);
+    var oak = katachi_material(m, "oak", 0x805020, 0.0, 0.5);
+    katachi_paint(m, 1, oak);
+    katachi_delete_chosen(m, c, made);
+    first(m);
+    assert_close(held.area, 12.0, 1, "4 by 4 without 2 by 2");
+    katachi_choice_drop(c);
+    katachi_close_chosen(m, made, c);
+    first(m);
+    var last = katachi_part_faces(m, 1) - 1;
+    sharp = 0;
+    for (var i = 0; i < 4; i = i + 1) { sharp = sharp + marked_here(m, 1, last, i); }
+    assert(close(held.area, 16.0, 1) == 1 && held.open == 4, "is filled, and the floor stays open around");
+    assert_eq(katachi_face_material(m, 1, last) * 10 + sharp, 10 * oak, "of the same oak, without an edge");
+    katachi_choice_drop(made);
+
+    test_group("the end of a pipe");
+    var o: KatachiPath;
+    katachi_drop(m);
+    katachi_path_init(&o);
+    katachi_path_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    katachi_path_hole(&o);
+    katachi_path_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
+    katachi_extrude(m, "pipe", &o, 5.0);
+    katachi_path_drop(&o);
+    first(m);
+    assert_close(held.volume, 15.0, 2, "4 square metres without 1, 5 metres long");
+    look(m, c, 0.0, 0.0, 1.0);
+    katachi_delete_chosen(m, c, made);
+    look(m, c, 0.0, 0.0, -1.0);
+    katachi_delete_chosen(m, c, 0);
+    open_edges(m, c);
+    assert_eq(katachi_part_faces(m, 1) * 100 + katachi_chosen(c), 816, "without its ends, open at four rings of four");
+    katachi_choice_drop(made);
+    assert_eq(katachi_close_chosen(m, c, made), KATACHI_ERR_NONE, "all of them at once");
+    first(m);
+    assert(held.open == 0 && held.euler == 0 && close(held.volume, 15.0, 2) == 1,
+      "a pipe again: the hole goes through");
+    assert_eq(katachi_chosen(made), 16, "each end in eight triangles");
+    katachi_choice_drop(made);
+
+    test_group("openings that touch");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 8, 6);
+    first(m);
+    var volume: f64 = held.volume;
+    katachi_choice_drop(c);
+    katachi_choose_none(m, 1, KATACHI_FACE, c);
+    # Two faces that share only a corner.
+    var corner_of = katachi_face_vertex(m, 1, 20, 0);
+    katachi_choice_add(m, c, 20, 0);
+    katachi_links(m, 1, &l);
+    for (var k = 0; k < l.faces && katachi_chosen(c) < 2; k = k + 1) {
+        var shares = 0;
+        var beside = k == 20;
+        for (var i = 0; i < katachi_face_corners(m, 1, k); i = i + 1) {
+            shares = shares + (katachi_face_vertex(m, 1, k, i) == corner_of);
+            var other, at = katachi_across(&l, k, i);
+            beside = beside + (other == 20);
+        }
+        if (shares == 1 && beside == 0) { katachi_choice_add(m, c, k, 0); }
+    }
+    katachi_links_drop(&l);
+    katachi_delete_chosen(m, c, 0);
+    open_edges(m, c);
+    assert_eq(katachi_close_chosen(m, c, made), KATACHI_ERR_NONE, "two that share a corner");
+    first(m);
+    assert_eq(katachi_chosen(c) * 10 + katachi_chosen(made), 82, "stay apart: two lids of four edges");
+    assert(held.open == 0 && held.euler == 2 && close(held.volume, volume, 4) == 1,
+      "and the ball is as large as before");
+    katachi_choice_drop(made);
+
+    test_group("a lid that isn't flat");
+    cup(m, c);
+    var v = katachi_face_vertex(m, 1, katachi_chosen_face(c, 0), katachi_chosen_corner(c, 0));
+    katachi_vertex_to(m, 1, v, 1.1, 0.7, 1.4);
+    katachi_close_chosen(m, c, 0);
+    first(m);
+    assert_eq(held.open * 10 + held.euler, 2, "closes a cup with a crooked rim");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    var made: KatachiChoice;
+    katachi_init(&m);
+    memset(&c, 0, sizeof(KatachiChoice));
+    memset(&made, 0, sizeof(KatachiChoice));
+    deletes(&m, &c, &made);
+    katachi_choice_drop(&made);
+    closes(&m, &c, &made);
+
+    test_group("what is refused");
+    box(&m, &c);
+    assert_eq(katachi_delete_chosen(&m, &c, &c), KATACHI_ERR_CHOICE, "one record twice");
+    m.error = KATACHI_ERR_NONE;
+    look(&m, &c, 0.0, 1.0, 0.0);
+    katachi_choice_drop(&c);
+    katachi_choose_faces(&m, 1, &c);
+    refused(&m, &c, 0, KATACHI_ERR_EMPTY, "deleting all of it");
+    refused(&m, &c, 1, KATACHI_ERR_CHOICE, "closing faces");
+    c.part = 2;
+    refused(&m, &c, 0, KATACHI_ERR_CHOICE, "a part that isn't there");
+    katachi_choice_drop(&c);
+    katachi_choose_edges(&m, 1, &c);
+    refused(&m, &c, 1, KATACHI_ERR_OUTLINE, "edges that are closed");
+    katachi_drop(&m);
+    katachi_plane(&m, "sheet", 1.0, 1.0);
+    open_edges(&m, &c);
+    refused(&m, &c, 1, KATACHI_ERR_FOLD, "a lid on the back of a sheet");
+    katachi_choice_drop(&c);
+    katachi_choose_none(&m, 1, KATACHI_EDGE, &c);
+    assert(katachi_close_chosen(&m, &c, 0) == KATACHI_ERR_NONE && katachi_part_faces(&m, 1) == 1,
+      "nothing chosen is no error");
+    katachi_choice_drop(&c);
+    katachi_choose_none(&m, 1, KATACHI_FACE, &c);
+    assert(katachi_delete_chosen(&m, &c, 0) == KATACHI_ERR_NONE && katachi_part_faces(&m, 1) == 1, "...for either");
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 200) {
+        box(&m, &c);
+        katachi_choice_drop(&made);
+        var now = fl_live_count();
+        fl_fail_after(steps);
+        katachi_delete_chosen(&m, &c, &made);
+        katachi_choice_drop(&c);
+        katachi_close_chosen(&m, &made, &c);
+        fl_fail_after(-1);
+        var code = katachi_error(&m);
+        first(&m);
+        var whole = held.open == 0 && katachi_part_faces(&m, 1) == 6;
+        var less = held.open == 4 && katachi_part_faces(&m, 1) == 5;
+        if (code == KATACHI_ERR_NONE) {
+            if (whole == 0 || katachi_chosen(&c) != 1) { clean = 0; }
+            break;
+        }
+        if (code != KATACHI_ERR_MEMORY || whole + less != 1) { clean = 0; }
+        m.error = KATACHI_ERR_NONE;
+        steps = steps + 1;
+    }
+    assert(steps > 20 && steps < 200, "refused at some steps, and then it went through");
+    assert_eq(clean, 1, "each time with the error, and the box is whole or open");
+
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&made);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

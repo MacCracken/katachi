@@ -167,6 +167,23 @@ katachi_scale_chosen(m, &top, KATACHI_MIDDLE, 0.5, 1.0, 0.5);        # and gets 
 Nothing is added and no number changes; that is the difference to pushing, which makes walls. These calls don't look at what comes of it: a corner that goes too far turns a face over or makes it flat, and `check` tells
 ([ADR 0033](../adr/0033-a-hand-is-believed.md)). A side with more than three corners is only flat as long as they lie in one plane, so move all four or three of them.
 
+## Deleting faces, and closing openings
+
+```cyrius
+var rim: KatachiChoice;
+var lid: KatachiChoice;
+katachi_delete_chosen(m, &top, &rim);                        # an open box, and the edges around the opening
+katachi_close_chosen(m, &rim, &lid);                         # closed again, with a new face
+```
+
+| Call | Does |
+|---|---|
+| `katachi_delete_chosen(m, &c, &rim)` | takes the chosen faces away, or all faces with a chosen edge or vertex |
+| `katachi_close_chosen(m, &c, &lids)` | closes every opening that one of these edges belongs to. One edge of each is enough |
+
+A lid has the material of a face beside it, and the whole texture. An opening inside of another one, as at the end of a pipe, becomes a hole in the lid. Faces behind a deleted one get smaller numbers, so choose again
+afterwards. Deleting everything is `KATACHI_ERR_EMPTY`.
+
 ## Pushing and insetting faces
 
 Chosen faces can be pushed out or in, and made smaller with a rim around them. Both give you the faces they made as a second choice, and the first one still names the faces that were pushed or made

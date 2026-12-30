@@ -54,3 +54,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0031](0031-the-tool-believes-nothing-in-a-file.md) | The tool checks any .glb, believes nothing that is in it, and says what it is | — |
 | [0032](0032-a-call-says-what-it-is-about.md) | A call says what it is about, and one thing has one name | — |
 | [0033](0033-a-hand-is-believed.md) | What a hand moves goes where it says, and mistakes are found afterwards | — |
+| [0034](0034-the-way-around-an-opening-is-found.md) | One edge names an opening, and the way around it is found | — |

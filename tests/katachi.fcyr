@@ -470,6 +470,76 @@ fn reshape(m: *KatachiMesh, part) {
     return katachi_choice_drop(&c);
 }
 
+var deleted = 0;
+var closed = 0;
+
+# Deletes some faces, or what has some edges or vertices, and closes what is open then. What is refused changes nothing.
+# What is deleted leaves the edges around it open and no others, and a lid takes its edges away from them. Whatever
+# could be written before can be written still.
+fn opened(m: *KatachiMesh, part) {
+    if (katachi_parts(m) == 0) { katachi_sphere(m, "ball", size(), count(), count()); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (below(8) > 0 && katachi_parts(m) > 0) { part = 1 + below(katachi_parts(m)); }
+    var had = katachi_part_faces(m, part);
+    if (had > 200) { return 0; }
+    var c: KatachiChoice;
+    var made: KatachiChoice;
+    var lids: KatachiChoice;
+    var all: KatachiChoice;
+    memset(&made, 0, sizeof(KatachiChoice));
+    memset(&lids, 0, sizeof(KatachiChoice));
+    var kind = below(3);
+    katachi_choose_none(m, part, kind, &c);
+    for (var i = below(4); i >= 0 && had > 0; i = i - 1) { katachi_choice_add(m, &c, below(had), below(3)); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    var good = writable(m);
+    var before = mesh_sum(m);
+    var open, crowded = loose(m, part);
+    # The open edges that the chosen faces have.
+    var lost = 0;
+    if (kind == KATACHI_FACE && katachi_choose_edges(m, part, &all) == KATACHI_ERR_NONE) {
+        katachi_keep_open(m, &all);
+        for (var i = 0; i < katachi_chosen(&all); i = i + 1) {
+            lost = lost + _katachi_is_chosen(&c, katachi_chosen_face(&all, i), 0);
+        }
+        katachi_choice_drop(&all);
+    }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (katachi_delete_chosen(m, &c, &made) != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before || katachi_chosen(&made) != 0) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return katachi_choice_drop(&c);
+    }
+    var gone = had - katachi_part_faces(m, part);
+    deleted = deleted + gone;
+    var open_now, crowded_now = loose(m, part);
+    if (kind == KATACHI_FACE && gone != katachi_chosen(&c)) { broken = broken + 1; }
+    if (kind == KATACHI_FACE && open_now != open - lost + katachi_chosen(&made)) { broken = broken + 1; }
+    if (crowded == 0 && crowded_now != 0) { broken = broken + 1; }
+    if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    katachi_choice_drop(&c);
+    if (katachi_choose_edges(m, part, &all) == KATACHI_ERR_NONE) {
+        katachi_keep_open(m, &all);
+        if (katachi_chosen(&all) != open_now || inside(m, &made, &all) == 0) { broken = broken + 1; }
+        katachi_choice_drop(&all);
+    }
+    before = mesh_sum(m);
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (katachi_close_chosen(m, &made, &lids) != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before || katachi_chosen(&lids) != 0) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return katachi_choice_drop(&made);
+    }
+    closed = closed + (katachi_chosen(&lids) > 0);
+    var open_then, crowded_then = loose(m, part);
+    if (open_then > open_now - katachi_chosen(&made) || crowded_then != crowded_now) { broken = broken + 1; }
+    if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    katachi_choice_drop(&made);
+    return katachi_choice_drop(&lids);
+}
+
 var laid = 0;
 
 # 1 when a face of `part` has more corners than tests/pieces.cyr can count.
@@ -748,7 +818,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(61);
+    var k = below(65);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -765,7 +835,8 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 57) { reshape(m, part); }
+    if (k >= 61) { opened(m, part); }
+    if (k >= 57 && k < 61) { reshape(m, part); }
     if (k >= 55 && k < 57) { light(m, part); }
     if (k >= 52 && k < 55) { reduce(m, part); }
     if (k >= 50 && k < 52) { pack(m); }
@@ -1086,6 +1157,10 @@ fn main() {
     print(" bevels, ", 9);
     fmt_int(reshaped);
     print(" moved, ", 8);
+    fmt_int(deleted);
+    print(" faces deleted, ", 16);
+    fmt_int(closed);
+    print(" times closed, ", 15);
     fmt_int(levels);
     print(" made finer, ", 13);
     fmt_int(laid);

@@ -113,3 +113,50 @@ choice = "rim"
 about = "origin"
 axis = "y"
 degrees = 5
+
+[[entries]]
+do = "sphere"
+name = "ball"
+radius = 0.5
+segments = 8
+rings = 6
+
+[[entries]]
+do = "move"
+part = "ball"
+x = 3
+
+[[entries]]
+do = "choose_vertices"
+part = "ball"
+name = "pole"
+
+[[entries]]
+do = "keep_farthest"
+choice = "pole"
+y = 1
+
+[[entries]]
+do = "delete_chosen"
+choice = "pole"
+made = "opening"
+---
+All faces around the pole go, and the pole.
+
+[[entries]]
+do = "scale_chosen"
+choice = "opening"
+about = "middle"
+x = 1.5
+z = 1.5
+
+[[entries]]
+do = "close_chosen"
+choice = "opening"
+made = "lid"
+
+[[entries]]
+do = "inset_chosen"
+choice = "lid"
+how = "coat"
+width = 0.05

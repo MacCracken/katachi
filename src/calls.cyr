@@ -140,6 +140,8 @@ fn _katachi_calls_edits(): i64 {
       &katachi_extrude_chosen);
     _katachi_call("inset_chosen", "m choice:choice how:0coat/block/each width:n rim:choice+?", &katachi_inset_chosen);
     _katachi_call("bevel_chosen", "m choice:choice width:n steps:w made:choice+?", &katachi_bevel_chosen);
+    _katachi_call("delete_chosen", "m choice:choice made:choice+?", &katachi_delete_chosen);
+    _katachi_call("close_chosen", "m choice:choice made:choice+?", &katachi_close_chosen);
     _katachi_call("bridge", "m from:choice to:choice made:choice+?", &katachi_bridge);
     _katachi_call("cut", "m part:part how:0divide/open/close x:n0 y:n0 z:n0 distance:n0 made:choice+?", &katachi_cut);
     _katachi_call("subdivide", "m part:part levels:w", &katachi_subdivide);

@@ -645,31 +645,38 @@ fn _katachi_cut_cover(e: *_KatachiCutter, one: *KatachiPath): i64 {
     return bad;
 }
 
-# Closes the openings whose edges are chosen in `rim`: a lid on each that has something around it, and holes where there
-# is something inside. An error code.
+# Closes the openings whose edges are chosen in `rim`: an error code.
 fn _katachi_cut_close(e: *_KatachiCutter, rim: *KatachiChoice): i64 {
     var all: KatachiPath;
     katachi_path_init(&all);
     var bad = _katachi_cut_loops(e, rim, &all);
-    var loops = _katachi_loop_count(&all);
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut_lids(e, &all); }
+    katachi_path_drop(&all);
+    return bad;
+}
+
+# Writes a lid into the new part for each loop of `all` that has something around it, with holes where there is
+# something inside. An error code.
+fn _katachi_cut_lids(e: *_KatachiCutter, all: *KatachiPath): i64 {
+    var bad = KATACHI_ERR_NONE;
+    var loops = _katachi_loop_count(all);
     for (var l = 0; l < loops && bad == KATACHI_ERR_NONE; l = l + 1) {
-        if (_katachi_loop_size(&all, l) < 3) { bad = KATACHI_ERR_OUTLINE; continue; }
-        if (_katachi_leftward(&all, l) == 0) {
-            if (_katachi_hole_of(&all, l) < 0) { bad = KATACHI_ERR_OUTLINE; }
+        if (_katachi_loop_size(all, l) < 3) { bad = KATACHI_ERR_OUTLINE; continue; }
+        if (_katachi_leftward(all, l) == 0) {
+            if (_katachi_hole_of(all, l) < 0) { bad = KATACHI_ERR_OUTLINE; }
             continue;
         }
         var one: KatachiPath;
         katachi_path_init(&one);
-        if (_katachi_loop_copy(&all, l, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
+        if (_katachi_loop_copy(all, l, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
         for (var k = 0; k < loops && bad == KATACHI_ERR_NONE; k = k + 1) {
-            if (_katachi_loop_size(&all, k) < 3 || _katachi_leftward(&all, k) == 1) { continue; }
-            if (_katachi_hole_of(&all, k) != l) { continue; }
-            if (_katachi_loop_copy(&all, k, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
+            if (_katachi_loop_size(all, k) < 3 || _katachi_leftward(all, k) == 1) { continue; }
+            if (_katachi_hole_of(all, k) != l) { continue; }
+            if (_katachi_loop_copy(all, k, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
         }
         if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut_cover(e, &one); }
         katachi_path_drop(&one);
     }
-    katachi_path_drop(&all);
     return bad;
 }
 
