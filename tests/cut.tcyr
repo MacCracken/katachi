@@ -399,6 +399,12 @@ fn sections(m: *KatachiMesh, c: *KatachiChoice) {
     for (var i = 0; i < 5; i = i + 1) { ids[i] = i; }
     katachi_face(m, &ids, 5);
     refused(m, 1, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, 0.0, KATACHI_ERR_OUTLINE, "...unless its pieces make no sense");
+    katachi_drop(m);
+    katachi_box(m, "foil", 2.0, 0.0000000000005, 3.0);
+    refused(m, 1, KATACHI_CUT_CLOSE, 1.0, 0.0, 0.0, 0.25, KATACHI_ERR_FLAT, "a foil too thin for a section");
+    katachi_drop(m);
+    katachi_cone(m, "wafer", 2.0, 1.0, 0.000000000001, 16);
+    refused(m, 1, KATACHI_CUT_CLOSE, 0.5, 0.0, 1.0, 0.1, KATACHI_ERR_FLAT, "...and a wafer, whose sides have an area");
     # A face so twisted that the whole can still be cut into triangles for a file, but not what is left when its tip is
     # cut off. The fuzzer found it between two faces of a ring.
     katachi_drop(m);

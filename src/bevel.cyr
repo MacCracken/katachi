@@ -19,7 +19,7 @@ const KATACHI_MAX_STEPS = 64;
 # A bevel at work, beside the KatachiEdit of the faces around it. split: for each corner of the part 1 when the edge
 # that starts there is chosen. many: for each vertex, how many chosen edges end there. ends: a KatachiBevelEnd for each
 # end of each chosen edge. profiles: for each end the numbers of the steps + 1 vertices there. at: for each vertex the
-# first three of its ends + 1. mine: how many faces the part had.
+# first three of its ends + 1. faces: how many the part had.
 struct KatachiBevel {
     draft: KatachiDraft; near: KatachiChoice; steps; width: f64; split; many; ends; profiles; at; faces;
 }

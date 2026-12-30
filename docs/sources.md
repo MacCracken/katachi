@@ -15,6 +15,8 @@ The methods that katachi's code will follow. A function names its source in its 
 | Where a point of an inset face lies in the texture | Hormann, Floater (2006), *Mean value coordinates for arbitrary planar polygons*, ACM TOG 25(4) | M4 |
 | How wide an inset can be, in the tests | Aichholzer, Aurenhammer (1996), *Straight skeletons for general polygonal figures in the plane*, COCOON 96 | M4 |
 | Subdivision | Catmull, Clark (1978), *Recursively generated B-spline surfaces on arbitrary topological meshes*, Computer-Aided Design 10(6) | M4 |
+| Sharp edges in a subdivision | Hoppe et al. (1994), *Piecewise smooth surface reconstruction*, SIGGRAPH 94 | M4 |
+| Where a subdivided vertex comes to rest, in the tests | Halstead, Kass, DeRose (1993), *Efficient, fair interpolation using Catmull-Clark surfaces*, SIGGRAPH 93 | M4 |
 | Reducing triangles | Garland, Heckbert (1997), *Surface simplification using quadric error metrics*, SIGGRAPH 97 | M5 |
 | Meshing solids with sharp edges | Ju, Losasso, Schaefer, Warren (2002), *Dual contouring of Hermite data*, ACM TOG 21(3) | M6 |
 

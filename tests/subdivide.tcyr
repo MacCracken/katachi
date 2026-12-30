@@ -1,0 +1,386 @@
+# subdivide.tcyr — finer and rounder after Catmull and Clark. The first level of a cube is known in fractions. For the
+# rest there is a sharper test: every vertex has a place where it would come to rest after endless levels, and no level
+# may move that place.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# A new mesh in `m` with a box of 2 by 2 by 2 that has no sharp edge.
+fn cube(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    katachi_drop(m);
+    katachi_box(m, "cube", 2.0, 2.0, 2.0);
+    katachi_choose_edges(m, 1, &c);
+    katachi_soften_chosen(m, &c);
+    return katachi_choice_drop(&c);
+}
+
+# How many vertices of the first part from `from` to `to` don't have these three distances from the axes, in any order
+# and on either side.
+fn astray(m: *KatachiMesh, from, to, x: f64, y: f64, z: f64): i64 {
+    var n = 0;
+    var p: f64[3];
+    var want: f64[3];
+    want[0] = x;
+    want[1] = y;
+    want[2] = z;
+    for (var v = from; v < to; v = v + 1) {
+        katachi_vertex_place(m, 1, v, &p);
+        var used = 0;
+        for (var i = 0; i < 3; i = i + 1) {
+            for (var j = 0; j < 3; j = j + 1) {
+                if ((used & (1 << j)) != 0) { continue; }
+                if (f64_abs(f64_abs(p[i]) - want[j]) > 0.000000000000001) { continue; }
+                used = used | (1 << j);
+                break;
+            }
+        }
+        if (used != 7) { n = n + 1; }
+    }
+    return n;
+}
+
+# Where vertex `v` of the first part comes to rest after endless levels, at `out`. For a smooth one with n edges it is
+# (n²·v + 4·E + F) / (n·(n + 5)), E being the sum of its neighbours along edges and F that of the corners across its
+# four-sided faces (Halstead, Kass, DeRose 1993, "Efficient, fair interpolation using Catmull-Clark surfaces",
+# SIGGRAPH 93). On a sharp line it is (4·v + a + b) / 6, as on any cubic B-spline. 1, or 0 when its faces don't all have
+# four corners, or it stays where it is.
+fn rest(m: *KatachiMesh, l: *KatachiLinks, v, out: *f64): i64 {
+    var n = 0;
+    var creases = 0;
+    var e: f64[3];
+    var f: f64[3];
+    var s: f64[3];
+    var p: f64[3];
+    hvec3d_set(&e, 0.0, 0.0, 0.0);
+    hvec3d_set(&f, 0.0, 0.0, 0.0);
+    hvec3d_set(&s, 0.0, 0.0, 0.0);
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, 1, k); i = i + 1) {
+            if (katachi_face_vertex(m, 1, k, i) != v) { continue; }
+            if (katachi_face_corners(m, 1, k) != 4) { return 0; }
+            n = n + 1;
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, (i + 1) % 4), &p);
+            hvec3d_add(&e, &e, &p);
+            var last = katachi_edge_faces(l, k, (i + 3) % 4) == 1;   # at a rim one more edge arrives here
+            if (katachi_edge_sharp(m, l, 1, k, i) == 1 || katachi_edge_faces(l, k, i) != 2) {
+                creases = creases + 1;
+                hvec3d_add(&s, &s, &p);
+            }
+            if (last == 1) {
+                katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, (i + 3) % 4), &p);
+                creases = creases + 1;
+                hvec3d_add(&s, &s, &p);
+            }
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, (i + 2) % 4), &p);
+            hvec3d_add(&f, &f, &p);
+        }
+    }
+    katachi_vertex_place(m, 1, v, &p);
+    if (n == 0 || creases == 1 || creases > 2) { return 0; }
+    var many: f64 = f64_from(n);
+    for (var t = 0; t < 3; t = t + 1) {
+        if (creases == 2) { out[t] = (4.0 * p[t] + s[t]) / 6.0; }
+        else { out[t] = (many * many * p[t] + 4.0 * e[t] + f[t]) / (many * (many + 5.0)); }
+    }
+    return 1;
+}
+
+# By how much one more level moves these places, at most. `counted`: for how many vertices.
+fn drift(m: *KatachiMesh, counted: *i64): f64 {
+    var l: KatachiLinks;
+    var n = katachi_part_vertices(m, 1);
+    var before: *f64 = _katachi_f64s(_katachi_words(4 * n));
+    var after: f64[3];
+    var worst: f64 = 0.0;
+    counted[0] = 0;
+    katachi_links(m, 1, &l);
+    for (var v = 0; v < n; v = v + 1) { before[4 * v + 3] = f64_from(rest(m, &l, v, before + 4 * v)); }
+    katachi_links_drop(&l);
+    katachi_subdivide(m, 1, 1);
+    katachi_links(m, 1, &l);
+    for (var v = 0; v < n; v = v + 1) {
+        if (before[4 * v + 3] == 0.0) { continue; }
+        counted[0] = counted[0] + 1;
+        if (rest(m, &l, v, &after) == 0) { worst = 1000.0; }
+        for (var t = 0; t < 3; t = t + 1) {
+            var off: f64 = f64_abs(after[t] - before[4 * v + t]);
+            if (off > worst) { worst = off; }
+        }
+    }
+    katachi_links_drop(&l);
+    fl_free(before);
+    return worst;
+}
+
+# Vertices - edges + faces of the first part, which is closed.
+fn euler(m: *KatachiMesh): i64 {
+    var now: Measure;
+    measure(m, 1, 1, &now);
+    if (now.open + now.twice != 0) { return 1000; }
+    return now.euler;
+}
+
+# The surface of the first part.
+fn surface(m: *KatachiMesh): f64 {
+    var now: Measure;
+    measure(m, 1, 1, &now);
+    return now.area;
+}
+
+# Asks for something that is refused with `code`, which has to change nothing.
+fn refused(m: *KatachiMesh, part, levels, code, what: cstring) {
+    var k: KatachiBuf;
+    keep(m, &k);
+    assert_eq(katachi_subdivide(m, part, levels), code, what);
+    assert_eq(unchanged(m, &k), 1, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    return katachi_buf_drop(&k);
+}
+
+# What comes out.
+fn made(m: *KatachiMesh, c: *KatachiChoice) {
+    var many: i64[1];
+    var p: f64[3];
+    test_group("the first level of a cube");
+    cube(m);
+    assert_eq(katachi_subdivide(m, 1, 1), KATACHI_ERR_NONE, "a cube from -1 to 1");
+    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 2624, "8 + 12 + 6 vertices, 24 faces");
+    assert_eq(astray(m, 0, 8, 5.0 / 9.0, 5.0 / 9.0, 5.0 / 9.0), 0, "its corners go to 5/9");
+    assert_eq(astray(m, 8, 20, 0.75, 0.75, 0.0), 0, "the middles of its edges to 3/4");
+    assert_eq(astray(m, 20, 26, 1.0, 0.0, 0.0), 0, "...and those of its sides stay");
+    assert_eq(euler(m), 2, "closed, and one body");
+    assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+    katachi_vertex_place(m, 1, 0, &p);
+    assert(p[0] < 0.0 && p[1] < 0.0 && p[2] > 0.0, "the first corner is the first still: left, below, in front");
+    assert(katachi_face_vertex(m, 1, 0, 0) == 0 && katachi_face_vertex(m, 1, 3, 0) == 3, "face 0 is faces 0 to 3 now");
+
+    test_group("no level moves the place where a vertex comes to rest");
+    assert(drift(m, &many) < 0.000000000000001 && many[0] == 26, "a cube");
+    assert(drift(m, &many) < 0.000000000000001 && many[0] == 98, "...and again");
+    katachi_drop(m);
+    katachi_torus(m, "ring", 2.0, 0.5, 7, 5);
+    assert(drift(m, &many) < 0.000000000000001 && many[0] == 35, "a ring");
+    assert_eq(euler(m), 0, "...which is one still");
+    katachi_drop(m);
+    katachi_cylinder(m, "log", 1.0, 2.0, 5);
+    katachi_subdivide(m, 1, 1);
+    assert(drift(m, &many) < 0.000000000000001 && many[0] == 32, "a cylinder with sharp rims");
+    katachi_drop(m);
+    katachi_plane(m, "plane", 2.0, 2.0);
+    katachi_subdivide(m, 1, 2);
+    assert(drift(m, &many) < 0.000000000000001 && many[0] == 25, "a sheet, whose rim is a curve");
+    # Its corners come to rest at 2/3 of the way out, 0.943 from the middle, and the middles of its sides at 11/12.
+    var pi: f64 = 3.141592653589793;
+    assert(surface(m) < pi * 0.943 * 0.943 && surface(m) > pi * 0.91 * 0.91, "...so it is nearly a disc");
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_open(m, c);
+    assert_eq(katachi_chosen(c), 32, "...and stays open");
+
+    test_group("sharp edges");
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    katachi_uv_box(m, 1, 0.5);
+    assert_eq(katachi_subdivide(m, 1, 2), KATACHI_ERR_NONE, "a box with all its edges sharp");
+    var now: Measure;
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 6.0, 1, "...stays a box");
+    assert_close(now.area, 22.0, 1, "...with its surface");
+    assert_eq(katachi_part_faces(m, 1), 96, "in 96 pieces");
+    var right = 1;
+    var uv: f64[2];
+    var sharp = 0;
+    for (var k = 0; k < 96; k = k + 1) {
+        for (var i = 0; i < 4; i = i + 1) { sharp = sharp + katachi_edge_sharp(m, 0, 1, k, i); }
+        if (k >= 16) { continue; }                   # the front
+        for (var i = 0; i < 4; i = i + 1) {
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
+            katachi_face_uv(m, 1, k, i, &uv);
+            if (f64_abs(uv[0] - 2.0 * p[0]) + f64_abs(uv[1] + 2.0 * p[1]) > 0.00000000000001) { right = 0; }
+        }
+    }
+    assert_eq(right, 1, "the picture is where it was");
+    assert_eq(sharp, 12 * 2 * 4, "each edge is four sharp ones, marked from both sides");
+    # Only the upper and lower rim of a cube stay sharp: a round thing between two flat lids.
+    cube(m);
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_running(m, c, 0.0, 1.0, 0.0, 1.0);
+    var rims: KatachiChoice;
+    katachi_choose_edges(m, 1, &rims);
+    katachi_choice_without(m, &rims, c);
+    katachi_sharpen_chosen(m, &rims);
+    katachi_choice_drop(&rims);
+    katachi_subdivide(m, 1, 3);
+    var flat = 1;
+    var high = 0;
+    for (var v = 0; v < katachi_part_vertices(m, 1); v = v + 1) {
+        katachi_vertex_place(m, 1, v, &p);
+        if (f64_abs(p[1]) > 1.0) { flat = 0; }
+        if (p[1] == 1.0) { high = high + 1; }
+    }
+    assert(flat == 1 && high == 81, "a cube with two sharp rims keeps its lids, 8 by 8 pieces each");
+    # The rim of a lid is a cubic B-spline, whose corners come to rest at 2/3 of the way out.
+    katachi_vertex_place(m, 1, 3, &p);
+    assert(f64_abs(p[0]) > 0.6666 && f64_abs(p[0]) < 0.69, "...which get round corners");
+    assert_eq(euler(m) * 10 + found(m, KATACHI_ALL), 20, "closed, nothing wrong");
+    # One sharp edge alone ends in smooth vertices.
+    cube(m);
+    katachi_keep_farthest(m, c, 1.0, 0.0, 1.0);
+    assert_eq(katachi_chosen(c), 1, "one upright edge of a cube");
+    katachi_sharpen_chosen(m, c);
+    katachi_subdivide(m, 1, 1);
+    var there = 0;
+    for (var v = 8; v < 20; v = v + 1) {
+        katachi_vertex_place(m, 1, v, &p);
+        there = there + (f64_abs(p[0]) == 1.0 && p[1] == 0.0 && f64_abs(p[2]) == 1.0);
+    }
+    assert_eq(there, 1, "its middle stays on it");
+    assert_eq(astray(m, 0, 8, 5.0 / 9.0, 5.0 / 9.0, 5.0 / 9.0), 0, "...and its ends move as if it were smooth");
+
+    test_group("tips, materials, and a part between others");
+    katachi_drop(m);
+    var oak = katachi_material(m, "oak", 0x8B5A2B, 0.0, 0.7);
+    var steel = katachi_material(m, "steel", 0x808080, 1.0, 0.4);
+    katachi_box(m, "first", 1.0, 1.0, 1.0);
+    katachi_cone(m, "hat", 1.0, 0.0, 1.0, 9);
+    katachi_box(m, "last", 1.0, 1.0, 1.0);
+    katachi_paint(m, 2, oak);
+    katachi_choice_drop(c);
+    katachi_choose_faces(m, 2, c);
+    katachi_keep_looking(m, c, 0.0, -1.0, 0.0, 1.0);
+    katachi_paint_chosen(m, c, steel);
+    assert_eq(katachi_subdivide(m, 2, 2), KATACHI_ERR_NONE, "a hat between two boxes");
+    katachi_vertex_place(m, 2, 9, &p);
+    assert(p[0] == 0.0 && p[1] == 0.5 && p[2] == 0.0, "its tip stays where it is");
+    assert_eq(katachi_part_faces(m, 2), (9 * 3 + 9) * 4, "nine triangles and a lid of nine corners");
+    var steels = 0;
+    for (var k = 0; k < 144; k = k + 1) { steels = steels + (katachi_face_material(m, 2, k) == steel); }
+    assert_eq(steels, 36, "the lid is of steel still");
+    measure(m, 1, 1, &now);
+    assert(close(now.volume, 1.0, 1) == 1 && now.open == 0, "the box before it is what it was");
+    measure(m, 3, 3, &now);
+    assert(close(now.volume, 1.0, 1) == 1 && now.open == 0 && now.euler == 2, "...and the one behind it");
+    assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+
+    test_group("an outline that turns inward");
+    katachi_drop(m);
+    var at: f64[12];
+    memset(&at, 0, 96);
+    at[2] = 2.0;
+    at[4] = 2.0; at[5] = 1.5;
+    at[6] = 1.5; at[7] = 1.5;
+    at[8] = 1.5; at[9] = 2.0;
+    at[11] = 2.0;
+    plate(m, &at, 6);
+    assert_eq(katachi_subdivide(m, 1, 2), KATACHI_ERR_NONE, "a square with a notch");
+    assert_eq(euler(m) * 10 + found(m, KATACHI_ALL), 20, "closed, nothing wrong");
+    katachi_drop(m);
+    angle(m);
+    refused(m, 1, 2, KATACHI_ERR_FOLD, "an L, the middle of whose corners is its inner corner");
+    katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 1.0, 0);
+    assert_eq(katachi_subdivide(m, 1, 2), KATACHI_ERR_NONE, "...is fine when it is divided there first");
+    assert_eq(euler(m) * 10 + found(m, KATACHI_ALL), 20, "closed, nothing wrong");
+    return 0;
+}
+
+# What is refused.
+fn refuse(m: *KatachiMesh, c: *KatachiChoice) {
+    test_group("what is refused");
+    cube(m);
+    refused(m, 1, 0, KATACHI_ERR_COUNT, "no level");
+    refused(m, 1, 9, KATACHI_ERR_COUNT, "too many");
+    refused(m, 2, 1, KATACHI_ERR_PART, "no such part");
+    refused(m, KATACHI_ALL, 1, KATACHI_ERR_PART, "all parts at once");
+    katachi_drop(m);
+    katachi_part(m, "empty");
+    refused(m, 1, 1, KATACHI_ERR_EMPTY, "a part without faces");
+    var at: f64[16];
+    memset(&at, 0, 128);
+    at[2] = 3.0;                                     # a U: the middle of its corners lies in the gap
+    at[4] = 3.0; at[5] = 3.0;
+    at[6] = 2.0; at[7] = 3.0;
+    at[8] = 2.0; at[9] = 0.5;
+    at[10] = 1.0; at[11] = 0.5;
+    at[12] = 1.0; at[13] = 3.0;
+    at[15] = 3.0;
+    katachi_drop(m);
+    plate(m, &at, 8);
+    refused(m, 1, 1, KATACHI_ERR_FOLD, "a U, whose middle isn't in it");
+    at[6] = 1.75;
+    at[8] = 1.75; at[9] = 0.75;
+    at[10] = 0.25; at[11] = 0.75;
+    at[12] = 0.25; at[13] = 2.5;
+    at[15] = 2.5;
+    katachi_drop(m);
+    plate(m, &at, 8);
+    refused(m, 1, 1, KATACHI_ERR_FOLD, "...nor in one with uneven arms");
+    katachi_drop(m);
+    katachi_part(m, "flat");
+    for (var i = 0; i < 3; i = i + 1) { katachi_vertex(m, f64_from(i), 0.0, 0.0); }
+    _katachi_small(m, 0, 1, 2, -1);
+    refused(m, 1, 1, KATACHI_ERR_FLAT, "a face without area");
+
+    test_group("softening edges");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_farthest(m, c, 0.0, 1.0, 0.0);
+    assert_eq(katachi_soften_chosen(m, c), KATACHI_ERR_NONE, "the upper rim of a box");
+    var sharp = 0;
+    for (var k = 0; k < 6; k = k + 1) {
+        for (var i = 0; i < 4; i = i + 1) { sharp = sharp + katachi_edge_sharp(m, 0, 1, k, i); }
+    }
+    assert_eq(sharp, 16, "...is soft from both sides, and nothing else is");
+    look(m, c, 0.0, 1.0, 0.0);
+    assert_eq(katachi_soften_chosen(m, c), KATACHI_ERR_CHOICE, "faces can't be soft");
+    m.error = KATACHI_ERR_NONE;
+    return 0;
+}
+
+# Every allocation refused in turn: the error, the mesh as it was, and nothing left behind.
+fn starve(m: *KatachiMesh) {
+    var steps = 0;
+    var clean = 1;
+    while (steps < 200) {
+        cube(m);
+        katachi_box(m, "behind", 1.0, 1.0, 1.0);
+        var k: KatachiBuf;
+        keep(m, &k);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var code = katachi_subdivide(m, 1, 2);
+        fl_fail_after(-1);
+        if (code != KATACHI_ERR_NONE) { if (code != KATACHI_ERR_MEMORY || unchanged(m, &k) == 0) { clean = 0; } }
+        if (fl_live_count() != held) { clean = 0; }
+        katachi_buf_drop(&k);
+        if (code == KATACHI_ERR_NONE) { break; }
+        steps = steps + 1;
+    }
+    assert(steps > 20 && steps < 200, "refused at some steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    memset(&c, 0, sizeof(KatachiChoice));
+    made(&m, &c);
+    refuse(&m, &c);
+    test_group("memory refused at every step");
+    starve(&m);
+    katachi_choice_drop(&c);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

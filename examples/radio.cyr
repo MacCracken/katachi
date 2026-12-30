@@ -1,0 +1,202 @@
+# radio.cyr — a portable radio with hard surfaces and round edges. Every part begins as a box or a cylinder, and all the
+# rest is done by the edits: it is cut, inset, pushed, bridged, its edges are taken off, and its feet are made round.
+#
+# Build it:   cyrius build examples/radio.cyr build/radio
+# Use it:     build/radio build radio.glb --set round=0.006 --set steps=2
+
+include "src/lib.cyr"
+
+# Its parameters.
+fn declare(p: *KatachiParams) {
+    katachi_number(p, "width", 0.32, 0.24, 0.5, "how wide the radio is, in metres");
+    katachi_number(p, "round", 0.01, 0.002, 0.014, "how far its edges are rounded, in metres");
+    katachi_whole(p, "steps", 4, 1, 8, "in how many steps; 1 is a flat chamfer");
+    katachi_whole(p, "slats", 7, 3, 12, "how many slats the speaker has");
+    return 0;
+}
+
+const HEIGHT = 0.18;                                 # of the body, and how deep it is at its foot
+const DEPTH = 0.09;
+const LEAN = 0.2;                                    # how much the front leans back: this much for each metre up
+
+# Takes all edges of `part` off that bend by 40 degrees or more.
+fn soften(m: *KatachiMesh, part, width: f64, steps) {
+    var c: KatachiChoice;
+    var inner: KatachiChoice;
+    katachi_choose_edges(m, part, &c);
+    katachi_choose_edges(m, part, &inner);
+    katachi_keep_bent(m, &c, 40.0, 180.0);
+    katachi_keep_bent(m, &inner, -180.0, -40.0);
+    katachi_choice_with(m, &c, &inner);
+    katachi_bevel_chosen(m, &c, width, steps, 0);
+    katachi_choice_drop(&inner);
+    return katachi_choice_drop(&c);
+}
+
+# The body: a box whose front is cut off leaning, with round edges and two panels that lie a little deeper.
+fn body(m: *KatachiMesh, wide: f64, round: f64, steps, shell, dark) {
+    var part = katachi_box(m, "body", wide, HEIGHT, DEPTH);
+    katachi_paint(m, part, shell);
+    katachi_move(m, part, 0.0, HEIGHT / 2.0, 0.0);
+    # The plane of the new front goes through the lower edge of the old one.
+    var long: f64 = f64_sqrt(1.0 + LEAN * LEAN);
+    katachi_cut(m, part, KATACHI_CUT_CLOSE, 0.0, LEAN, 1.0, DEPTH / 2.0 / long, 0);
+    soften(m, part, round, steps);
+    katachi_cut(m, part, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 0.17 * wide, 0);
+    var front: KatachiChoice;
+    var walls: KatachiChoice;
+    katachi_choose_faces(m, part, &front);
+    katachi_keep_looking(m, &front, 0.0, LEAN, 1.0, 1.0);
+    katachi_inset_chosen(m, &front, KATACHI_EACH, 0.006, 0);
+    katachi_extrude_chosen(m, &front, KATACHI_EACH, -0.004, &walls);
+    katachi_paint_chosen(m, &front, dark);
+    katachi_paint_chosen(m, &walls, dark);
+    katachi_choice_drop(&walls);
+    return katachi_choice_drop(&front);
+}
+
+# Puts `part`, which was made looking ahead around the origin, onto the front of the body at (x, y).
+fn onto_front(m: *KatachiMesh, part, x: f64, y: f64) {
+    katachi_turn(m, part, KATACHI_X, -(ganita_f64_atan_cr(LEAN) * 57.29577951308232));
+    return katachi_move(m, part, x, y, DEPTH / 2.0 - LEAN * y);
+}
+
+# The speaker: a plate that is divided by lines, and between them every piece gets a slot.
+fn speaker(m: *KatachiMesh, wide: f64, high: f64, slats, metal, dark) {
+    var part = katachi_box(m, "speaker", wide, high, 0.006);
+    katachi_paint(m, part, metal);
+    for (var i = 1; i < slats; i = i + 1) {
+        var y: f64 = high * (f64_from(i) / f64_from(slats) - 0.5);
+        katachi_cut(m, part, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, y, 0);
+    }
+    var c: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    katachi_keep_looking(m, &c, 0.0, 0.0, 1.0, 1.0);
+    katachi_inset_chosen(m, &c, KATACHI_EACH, 0.22 * high / f64_from(slats), 0);
+    katachi_extrude_chosen(m, &c, KATACHI_EACH, -0.004, 0);
+    katachi_paint_chosen(m, &c, dark);
+    katachi_choice_drop(&c);
+    return part;
+}
+
+# A knob: a disc whose sides are pushed out into ridges, every one by itself, with a round rim and a hollow in its cap.
+fn knob(m: *KatachiMesh, radius: f64, long: f64, metal) {
+    var part = katachi_cylinder(m, "knob", radius, long, 40);
+    katachi_paint(m, part, metal);
+    var c: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
+    katachi_inset_chosen(m, &c, KATACHI_COAT, 0.1 * radius, 0);
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.3 * long, 0);
+    katachi_choice_drop(&c);
+    katachi_choose_edges(m, part, &c);
+    katachi_keep_farthest(m, &c, 0.0, 1.0, 0.0);
+    katachi_bevel_chosen(m, &c, 0.12 * radius, 3, 0);
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, part, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
+    katachi_keep_farthest(m, &c, 0.0, 1.0, 0.0);
+    katachi_inset_chosen(m, &c, KATACHI_COAT, 0.2 * radius, 0);
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, -0.1 * long, 0);
+    katachi_choice_drop(&c);
+    # Its lower band is the side of the first disc: the faces that look sideways and lie lowest.
+    katachi_choose_faces(m, part, &c);
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&low, -radius, -0.01 * long, -radius);
+    hvec3d_set(&high, radius, 0.01 * long, radius);
+    katachi_keep_within(m, &c, &low, &high);
+    katachi_extrude_chosen(m, &c, KATACHI_EACH, 0.06 * radius, 0);
+    katachi_choice_drop(&c);
+    katachi_turn(m, part, KATACHI_X, 90.0);
+    return part;
+}
+
+# The handle: a bar with a hole for the hand, which is a bridge from its front to its back, and all edges round.
+fn handle(m: *KatachiMesh, wide: f64, round: f64, steps, shell) {
+    var part = katachi_box(m, "handle", wide, 0.05, 0.022);
+    katachi_paint(m, part, shell);
+    var front: KatachiChoice;
+    var back: KatachiChoice;
+    katachi_choose_faces(m, part, &front);
+    katachi_choose_faces(m, part, &back);
+    katachi_keep_looking(m, &front, 0.0, 0.0, 1.0, 1.0);
+    katachi_keep_looking(m, &back, 0.0, 0.0, -1.0, 1.0);
+    katachi_inset_chosen(m, &front, KATACHI_COAT, 0.013, 0);
+    katachi_inset_chosen(m, &back, KATACHI_COAT, 0.013, 0);
+    katachi_bridge(m, &front, &back, 0);
+    katachi_choice_drop(&front);
+    katachi_choice_drop(&back);
+    soften(m, part, 0.4 * round, steps);             # its bars are 13 mm thick, with an edge on both sides
+    return part;
+}
+
+# The antenna: a rod that gets thinner in steps, by insetting its end and pushing it on.
+fn antenna(m: *KatachiMesh, metal) {
+    var part = katachi_cylinder(m, "antenna", 0.004, 0.02, 12);
+    katachi_paint(m, part, metal);
+    var c: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
+    for (var i = 0; i < 3; i = i + 1) {
+        katachi_inset_chosen(m, &c, KATACHI_COAT, 0.0008, 0);
+        katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.07, 0);
+    }
+    # A button at its end: one more short piece, whose walls and lid get a coat.
+    var walls: KatachiChoice;
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.004, &walls);
+    katachi_choice_with(m, &c, &walls);
+    katachi_choice_drop(&walls);
+    katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.002, 0);
+    katachi_choice_drop(&c);
+    return part;
+}
+
+# A foot of rubber: a flat box without a sharp edge, made round.
+fn foot(m: *KatachiMesh, rubber) {
+    var part = katachi_box(m, "foot", 0.04, 0.016, 0.03);
+    katachi_paint(m, part, rubber);
+    var c: KatachiChoice;
+    katachi_choose_edges(m, part, &c);
+    katachi_soften_chosen(m, &c);
+    katachi_choice_drop(&c);
+    katachi_subdivide(m, part, 2);
+    return part;
+}
+
+# All of it.
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var wide: f64 = katachi_param(p, "width");
+    var round: f64 = katachi_param(p, "round");
+    var steps = katachi_param_whole(p, "steps");
+    var shell = katachi_material(m, "shell", 0xC8452C, 0.0, 0.35);
+    var dark = katachi_material(m, "dark", 0x22262B, 0.0, 0.6);
+    var metal = katachi_material(m, "metal", 0xC9CDD2, 1.0, 0.35);
+    var rubber = katachi_material(m, "rubber", 0x1A1A1A, 0.0, 0.95);
+    body(m, wide, round, steps, shell, dark);
+
+    var split: f64 = 0.17 * wide;                    # the line between the panels
+    var left: f64 = (split - wide / 2.0) / 2.0 + round / 2.0;
+    var right: f64 = (split + wide / 2.0) / 2.0 - round / 2.0;
+    var part = speaker(m, 0.55 * wide, 0.7 * HEIGHT, katachi_param_whole(p, "slats"), metal, dark);
+    onto_front(m, part, left, HEIGHT / 2.0);
+    for (var i = 0; i < 2; i = i + 1) {
+        var size: f64 = 0.03 - 0.012 * f64_from(i);
+        part = knob(m, size, 0.018, metal);
+        onto_front(m, part, right, 0.115 - 0.063 * f64_from(i));
+    }
+    part = handle(m, 0.6 * wide, round, steps, shell);
+    katachi_move(m, part, 0.0, HEIGHT + 0.022, -0.015);
+    part = antenna(m, metal);
+    katachi_turn(m, part, KATACHI_Z, -25.0);
+    katachi_move(m, part, 0.42 * wide, HEIGHT, -0.02);
+    part = foot(m, rubber);
+    katachi_move(m, part, 0.36 * wide, 0.0, 0.022);
+    part = katachi_mirror(m, part, KATACHI_X);
+    katachi_mirror(m, part, KATACHI_Z);
+    katachi_mirror(m, part - 1, KATACHI_Z);
+    return katachi_move(m, KATACHI_ALL, 0.0, 0.006, 0.0);
+}
+
+var r = katachi_main("radio", &declare, &build);
+sys_exit_group(r);

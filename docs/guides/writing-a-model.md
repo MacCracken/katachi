@@ -3,6 +3,7 @@
 A model is a Cyrius program with two functions. `declare` names its parameters, and `build` makes its parts. `katachi_main` does the rest.
 [examples/stool.cyr](../../examples/stool.cyr) is a complete one, and
 [examples/solids.cyr](../../examples/solids.cyr) shows what outlines become, and [examples/edits.cyr](../../examples/edits.cyr) what edits make.
+[examples/radio.cyr](../../examples/radio.cyr) uses all of them for one thing.
 
 ```sh
 cyrius build examples/stool.cyr build/stool
@@ -142,7 +143,8 @@ picture is where it was. Edges are sharp where they bend by more than 30 degrees
 `KATACHI_ERR_FOLD` means that it can't be done, and nothing has changed:
 
 - The inset is too wide for the face, or the push turns a face over.
-- A wall would lie on its neighbour. The top of a box can't be pushed in along the sides, nor a step up along the wall beside it. Inset it first, or push both sides of the corner out as a coat.
+- A wall would lie on its neighbour. The top of a box can't be pushed in along the sides, nor a step up along the wall beside it. Inset it first, push both sides of the corner out as a coat, or make the
+  box lower with `katachi_cut`.
 - Two flat neighbours were pushed `KATACHI_EACH`, which would leave a gap of no width between them.
 - The faces bend so that a coat can't have one thickness, or a rim one width. That happens on irregular surfaces. `KATACHI_BLOCK` still pushes them, and `KATACHI_EACH` insets them.
 
@@ -197,6 +199,25 @@ katachi_bridge(m, &front, &back, 0);
 Two faces that look at each other get a bar between them. The openings need the same number of edges, and a straight way from one into the other: two that look the same way can't be joined.
 
 After a cut that takes something away, and after a bridge between faces, the faces behind those that are gone have other numbers. Choose again.
+
+## Making a coarse shape round
+
+`katachi_subdivide(m, part, levels)` makes a part finer and rounder, after Catmull and Clark: a stone, a cushion, a handle that nobody has to draw. Build it coarsely from a few faces, with pushes and
+insets, and let it be rounded. One or two levels are enough for something small, three for what is seen up close; each has four times as many faces.
+
+Sharp edges stay edges, and the shapes have them: all edges of a box, the rims of a cylinder. Soften those that are to go.
+
+```cyrius
+var edges: KatachiChoice;
+var pebble = katachi_box(m, "pebble", 0.12, 0.05, 0.08);
+katachi_choose_edges(m, pebble, &edges);
+katachi_soften_chosen(m, &edges);
+katachi_choice_drop(&edges);
+katachi_subdivide(m, pebble, 3);
+```
+
+The part gets smaller by this, as everything moves towards the middle of what is around it. All faces have new numbers afterwards. `KATACHI_ERR_FOLD` means that the middle of a face can't be seen from
+all of its corners, as in a U: divide it first with `katachi_cut` and `KATACHI_CUT_DIVIDE`.
 
 ## The same part again
 
@@ -384,5 +405,5 @@ is right, and the command says so. [examples/cart.cyr](../../examples/cart.cyr) 
 
 ## From another project
 
-A project lists hisab 3.6.0 and katachi 0.1.2 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
+A project lists hisab 3.6.0 and katachi 0.2.0 in its `cyrius.cyml` and gets `dist/katachi.cyr`. A game that only uses a table needs neither: it holds
 the written file, as cyrius-mine-cart does.

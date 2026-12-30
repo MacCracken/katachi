@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.1.2**, of 2026-12-29. Phases 4.2 to 4.4 are finished and in no release yet. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.2.0**, of 2026-12-29, and 0.1.2 of the same day. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -17,11 +17,11 @@
   [hada](https://github.com/MacCracken/hada)'s oak, with a cushion of its cloth, and `katachi-view` shows it.
 - **Vertices can carry numbers of another program into the file** ([ADR 0013](../adr/0013-vertices-carry-numbers.md)), for [ayatsuri](https://github.com/MacCracken/ayatsuri)'s
   bones. What they mean is not known here, and animation stays out of this library.
-- **0.2.0, editing, has begun**. With 4.1, which is in 0.1.2, a mesh can be read, faces and edges are chosen by what they are like, and one vertex can be moved
-  ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). With 4.2 chosen faces are pushed out or in and inset, and every edit says which faces it made
-  ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)). With 4.3 a part is cut along a plane, and two openings are joined ([ADR 0016](../adr/0016-cuts-and-bridges.md)). With 4.4 edges
-  are taken off, flat or round ([ADR 0017](../adr/0017-round-edges-leave-flat-faces-flat.md)). **Next: 4.5**, subdivision ([roadmap](roadmap.md)).
-- Not possible yet: moving a face along its neighbours, such as making a box lower by its top. Pushing it in is refused, since the walls would lie on the sides.
+- **M4, editing, is done**, and that is 0.2.0. A mesh can be read, and faces and edges are chosen by what they are like ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). Chosen faces are
+  pushed and inset ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)), parts are cut and openings joined ([ADR 0016](../adr/0016-cuts-and-bridges.md)), edges are taken off flat or round
+  ([ADR 0017](../adr/0017-round-edges-leave-flat-faces-flat.md)), and coarse shapes are made round ([ADR 0018](../adr/0018-sharp-marks-hold-a-subdivision.md)). [The radio](../../examples/radio.cyr) is made
+  only with these calls. **Next: M5**, for games, with 5.1, unwrapping ([roadmap](roadmap.md)).
+- Not possible yet: moving a face along its neighbours, to where they have grown or shrunk with it. Pushing the top of a box in along its sides is refused; a cut with a lid makes it lower.
 - Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
 ## Toolchain
@@ -30,16 +30,16 @@
 
 ## Source
 
-28 modules, 9,300 lines in `dist/katachi.cyr`. Five examples. `katachi-view` has 6 modules, about 1,600 lines.
+29 modules, 9,600 lines in `dist/katachi.cyr`. Six examples. `katachi-view` has 6 modules, about 1,600 lines.
 
 ## Tests
 
-- 20 suites with 1,598 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
-- 8 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- 21 suites with 1,668 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 10 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 300 cuts, 35 bridges and 120 bevels done and 1,200 refused on the way, and 6,000 damaged
+- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels and 100 subdivisions done and 1,250 refused on the way, and 6,000 damaged
   files for `katachi-view`'s reader
-- 3 broken models that `check` must name and pictures must show, and 9 approved pictures, on a GPU or on Mesa's software driver
+- 3 broken models that `check` must name and pictures must show, and 10 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in about a minute and a half. On GitHub, where it
   passed for 0.1.1, it fails when something it needs is missing
 
@@ -60,7 +60,7 @@ normals: a face's normal is worked out again for each of its edges.
 Edits, with a load of 30, on the same balls: all faces pushed out each by itself 34 ms and 2.5 s, all of them inset 46 ms and 2.7 s, the upper third as a coat 13 ms and 0.75 s, one face inset 2 to 5 ms
 and 0.1 s. What an edit of one face takes goes into finding out which faces of the part meet.
 
-A cut through the middle, with a lid and a load of 17: 7.082ms and 480.191ms on the two balls, 13.531ms across a plate with nine round holes. Edges taken off in four steps, with a load of 8: 2.126ms for a whole box, 343 ms for both rims of a disc with 1,024 sides.
+A cut through the middle, with a lid and a load of 17: 7.082ms and 480.191ms on the two balls, 13.531ms across a plate with nine round holes. Edges taken off in four steps, with a load of 8: 2.126ms for a whole box, 343 ms for both rims of a disc with 1,024 sides. A box made finer, with a load of 10: 1,536 faces in 8.874ms, 98,304 in 737.165ms.
 
 ## Dependencies
 

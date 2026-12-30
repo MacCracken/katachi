@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+Models are edited: nothing here changes what 0.1.2 made, but for one repair of the writer.
+
 ### Added
 - **edit** — chosen faces are pushed out or in, and inset: `katachi_extrude_chosen` and `katachi_inset_chosen`. Faces that meet go as a coat, as a block, or each by itself, and an inset has one rim
   around all of them or one in each. The choice still names the pushed faces, and the new ones come back as a second choice. No other face or vertex gets another number
@@ -13,12 +17,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **bridge** — `katachi_bridge` joins two openings of a part with walls: a tunnel, or a bar between two bodies. An opening is given by its edges, or by the faces that close it.
 - **bevel** — chosen edges are taken off with `katachi_bevel_chosen`: a flat chamfer, or a round edge of up to 64 steps. Three of them meet in a rounded corner and two in a mitre. A round edge begins
   with the light of the face beside it, which stays flat ([ADR 0017](docs/adr/0017-round-edges-leave-flat-faces-flat.md)).
+- **subdivide** — `katachi_subdivide` makes a coarse part finer and rounder, after Catmull and Clark. Edges that are marked as sharp stay edges
+  ([ADR 0018](docs/adr/0018-sharp-marks-hold-a-subdivision.md)).
+- **choose** — `katachi_soften_chosen` takes the marks for sharp edges away.
 - `examples/edits.cyr`: a crate, a gear, an acorn and a post, each made from one simple shape by these calls.
+- `examples/radio.cyr`: a portable radio with round edges, made only with these calls.
 
 ### Changed
-- There is a new error, `KATACHI_ERR_FOLD`, for a push or an inset that goes too far or can't be done evenly.
-- The fuzzer edits its models, cuts and bridges them, too: an edit may open nothing, leave nothing that can't be written, and change nothing when it is refused.
-
+- There is a new error, `KATACHI_ERR_FOLD`, for an edit that goes too far or can't be done evenly.
+- The fuzzer edits its models with every one of these calls: an edit may open nothing, leave nothing that can't be written, and change nothing when it is refused.
 - A corner of the mesh has a new field, `quiet`. Programs that read a mesh with the public functions don't see it.
 
 ### Fixed

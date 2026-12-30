@@ -1,0 +1,275 @@
+# subdivide.cyr — making a coarse part finer and rounder, after Catmull and Clark.
+#
+# Each face becomes one face of four corners for each of its corners, around a new vertex in its middle and between new
+# ones on its edges. All vertices move towards the middle of what is around them, and after a few levels the part is as
+# round as a pebble. (Catmull, Clark 1978, "Recursively generated B-spline surfaces on arbitrary topological meshes",
+# Computer-Aided Design 10(6).)
+#
+# An edge that is marked as sharp stays an edge: it is only rounded along itself, as a curve (Hoppe et al. 1994,
+# "Piecewise smooth surface reconstruction", SIGGRAPH 94). So does one that is open. Where three of them meet, or at a
+# tip, the vertex stays where it is. The rules, for a vertex v with n edges, Q being the mean of the middles of its
+# faces and R that of the middles of its edges:
+#
+#   smooth, or one sharp edge   (Q + 2·R + (n - 3)·v) / n
+#   two sharp edges             (6·v + a + b) / 8, with a and b at their other ends
+#   on a smooth edge            the mean of its ends and of the middles of its two faces
+#   on a sharp one              its middle
+
+# The most levels: each has four times as many faces as the one before.
+const KATACHI_MAX_LEVELS = 8;
+
+# What is around each vertex of a part, or on each edge, while a level is made. edges: for each corner the number of
+# the edge that starts there. The rest are 4 f64 for each vertex: middles, the sum of the middles of its faces, and how
+# many; along, that of its edges; creases, the sum of the other ends of its sharp ones. On each edge: ends, the sum of
+# its ends and of the middles of its faces, and how many faces; sharp, a word, 1 when it is.
+struct KatachiLevel { memory; edges; middles; along; creases; ends; sharp; many; }
+
+fn _katachi_level_at(rows, i): *f64 { return rows + 32 * i; }
+
+# Adds the 3 f64 at `x` to row `i`, and 1 to its count.
+fn _katachi_level_add(rows, i, x: *f64): i64 {
+    var to: *f64 = _katachi_level_at(rows, i);
+    for (var k = 0; k < 3; k = k + 1) { to[k] = to[k] + x[k]; }
+    to[3] = to[3] + 1.0;
+    return 0;
+}
+
+# Numbers the edges of `part` from 0, in the order in which its corners first come to them, into a word for each corner
+# at `ids`. How many there are, or -1 when memory is refused.
+fn _katachi_edge_numbers(m: *KatachiMesh, part, n, ids: *i64): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var begin: *KatachiFace = _katachi_face_at(m, p.first_face);
+    var keys: *i64 = _katachi_i64s(_katachi_words(n));
+    var order: *i64 = _katachi_i64s(_katachi_words(n));
+    var spare = _katachi_words(n);
+    var many = -1;
+    if (keys != 0 && order != 0 && spare != 0) {
+        for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
+            var f: *KatachiFace = _katachi_face_at(m, k);
+            for (var i = f.first; i < f.first + f.count; i = i + 1) {
+                var a = _katachi_corner_vertex(m, i);
+                var b = _katachi_corner_vertex(m, _katachi_next(f, i));
+                if (a > b) { keys[i - begin.first] = b * 0x80000000 + a; }
+                else { keys[i - begin.first] = a * 0x80000000 + b; }
+                order[i - begin.first] = i - begin.first;
+            }
+        }
+        sort_stable_words(order, n, spare, &_katachi_edge_order, keys);
+        # The first corner of each edge leads it, and comes before the others in the part, too.
+        var lead = 0;
+        for (var i = 0; i < n; i = i + 1) {
+            if (keys[order[i]] != keys[order[lead]]) { lead = i; }
+            ids[order[i]] = order[lead];
+        }
+        many = 0;
+        for (var i = 0; i < n; i = i + 1) {
+            if (ids[i] == i) {
+                ids[i] = many;
+                many = many + 1;
+            } else { ids[i] = ids[ids[i]]; }
+        }
+    }
+    if (keys != 0) { fl_free(keys); }
+    if (order != 0) { fl_free(order); }
+    if (spare != 0) { fl_free(spare); }
+    return many;
+}
+
+# Gathers what is around the vertices and edges of part 1 of `m`, whose faces have `n` corners. An error code, and the
+# face at `which`.
+fn _katachi_level_gather(m: *KatachiMesh, l: *KatachiLevel, n, which: *i64): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, 1);
+    # Not more edges than corners.
+    l.memory = _katachi_words(2 * n + 4 * n + 12 * p.vertices);
+    if (l.memory == 0) { return KATACHI_ERR_MEMORY; }
+    l.edges = l.memory;
+    l.sharp = l.edges + 8 * n;
+    l.ends = l.sharp + 8 * n;
+    l.middles = l.ends + 32 * n;
+    l.along = l.middles + 32 * p.vertices;
+    l.creases = l.along + 32 * p.vertices;
+    var ids: *i64 = _katachi_i64s(l.edges);
+    var sharp: *i64 = _katachi_i64s(l.sharp);
+    l.many = _katachi_edge_numbers(m, 1, n, ids);
+    if (l.many < 0) { return KATACHI_ERR_MEMORY; }
+    var middle: f64[3];
+    var normal: f64[3];
+    var here: f64[3];
+    var half: f64[3];
+    var before: f64[3];
+    for (var k = 0; k < p.faces; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        which[0] = k;
+        katachi_face_middle(m, 1, k, &middle);
+        if (_katachi_face_normal(m, f, &normal) == 0) { return KATACHI_ERR_FLAT; }
+        for (var i = f.first; i < f.first + f.count; i = i + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var v: *f64 = _katachi_vertex_at(m, c.vertex);
+            var w: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, _katachi_next(f, i)));
+            var u: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, _katachi_before(f, i)));
+            _katachi_level_add(l.middles, c.vertex, &middle);
+            _katachi_level_add(l.ends, ids[i], &middle);
+            if (c.sharp == 1) { sharp[ids[i]] = 1; }
+            # The middle has to be seen from every corner, or the new faces would lie on each other.
+            hvec3d_sub(&here, &middle, v);
+            hvec3d_sub(&half, w, v);
+            hvec3d_sub(&before, u, v);
+            var x: f64[3];
+            hvec3d_cross(&x, &half, &here);
+            var first: f64 = _katachi_dot(&x, &normal);
+            hvec3d_cross(&x, &here, &before);
+            var second: f64 = _katachi_dot(&x, &normal);
+            if (!(first > 0.0) || !(second > 0.0)) { return KATACHI_ERR_FOLD; }
+        }
+    }
+    which[0] = -1;
+    # Once for each edge, by the corner that has it first.
+    var next = 0;
+    for (var k = 0; k < p.faces; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        for (var i = f.first; i < f.first + f.count; i = i + 1) {
+            if (ids[i] != next) { continue; }
+            var a = _katachi_corner_vertex(m, i);
+            var b = _katachi_corner_vertex(m, _katachi_next(f, i));
+            var pa: *f64 = _katachi_vertex_at(m, a);
+            var pb: *f64 = _katachi_vertex_at(m, b);
+            var ends: *f64 = _katachi_level_at(l.ends, next);
+            if (ends[3] != 2.0) { sharp[next] = 1; }                 # open, or an edge of three faces and more
+            for (var t = 0; t < 3; t = t + 1) { half[t] = (pa[t] + pb[t]) / 2.0; }
+            _katachi_level_add(l.along, a, &half);
+            _katachi_level_add(l.along, b, &half);
+            if (sharp[next] == 1) {
+                _katachi_level_add(l.creases, a, pb);
+                _katachi_level_add(l.creases, b, pa);
+                memcpy(ends, &half, 24);
+            } else { for (var t = 0; t < 3; t = t + 1) { ends[t] = (ends[t] + 2.0 * half[t]) / 4.0; } }
+            next = next + 1;
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Where vertex `v` goes, at `out`.
+fn _katachi_level_vertex(m: *KatachiMesh, l: *KatachiLevel, v, out: *f64): i64 {
+    var at: *KatachiVertex = _katachi_vertex_at(m, v);
+    var p: *f64 = _katachi_vertex_at(m, v);
+    var q: *f64 = _katachi_level_at(l.middles, v);
+    var r: *f64 = _katachi_level_at(l.along, v);
+    var s: *f64 = _katachi_level_at(l.creases, v);
+    memcpy(out, p, 24);
+    if (at.peak == 1 || s[3] > 2.0 || q[3] == 0.0) { return 0; }
+    for (var t = 0; t < 3; t = t + 1) {
+        if (s[3] == 2.0) { out[t] = (6.0 * p[t] + s[t]) / 8.0; }
+        else { out[t] = (q[t] / q[3] + 2.0 * (r[t] / r[3]) + (r[3] - 3.0) * p[t]) / r[3]; }
+    }
+    return 0;
+}
+
+# Makes the next level of part 1 of `m`, its only one, in place. An error code, and the face at `which`.
+fn _katachi_level(m: *KatachiMesh, which: *i64): i64 {
+    var l: KatachiLevel;
+    var d: KatachiDraft;
+    var x: f64[3];
+    memset(&l, 0, sizeof(KatachiLevel));
+    memset(&d, 0, sizeof(KatachiDraft));
+    var p: *KatachiPart = _katachi_part_at(m, 1);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var old = p.vertices;
+    var bad = _katachi_level_gather(m, &l, corners.len, which);
+    for (var v = 0; v < old && bad == KATACHI_ERR_NONE; v = v + 1) {
+        var at: *KatachiVertex = _katachi_vertex_at(m, v);
+        _katachi_level_vertex(m, &l, v, &x);
+        _katachi_draft_vertex(&d, x[0], x[1], x[2], at.peak);
+        bad = d.bad;
+    }
+    for (var i = 0; i < l.many && bad == KATACHI_ERR_NONE; i = i + 1) {
+        var ends: *f64 = _katachi_level_at(l.ends, i);
+        _katachi_draft_vertex(&d, ends[0], ends[1], ends[2], 0);
+        bad = d.bad;
+    }
+    for (var k = 0; k < p.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
+        katachi_face_middle(m, 1, k, &x);
+        _katachi_draft_vertex(&d, x[0], x[1], x[2], 0);
+        bad = d.bad;
+    }
+    var ids: *i64 = _katachi_i64s(l.edges);
+    for (var k = 0; k < p.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        var u: f64 = 0.0;
+        var v: f64 = 0.0;
+        for (var i = f.first; i < f.first + f.count; i = i + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            u = u + c.u;
+            v = v + c.v;
+        }
+        u = u / f64_from(f.count);
+        v = v / f64_from(f.count);
+        for (var i = f.first; i < f.first + f.count && bad == KATACHI_ERR_NONE; i = i + 1) {
+            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var next: *KatachiCorner = _katachi_corner_at(m, _katachi_next(f, i));
+            var before = _katachi_before(f, i);
+            var last: *KatachiCorner = _katachi_corner_at(m, before);
+            _katachi_draft_face(&d, f.material);
+            _katachi_draft_corner(&d, c.vertex, c.sharp, c.u, c.v);
+            _katachi_draft_corner(&d, old + ids[i], 0, (c.u + next.u) / 2.0, (c.v + next.v) / 2.0);
+            _katachi_draft_corner(&d, old + l.many + k, 0, u, v);
+            _katachi_draft_corner(&d, old + ids[before], last.sharp, (last.u + c.u) / 2.0, (last.v + c.v) / 2.0);
+            bad = d.bad;
+            if (bad != KATACHI_ERR_NONE) { continue; }
+            var here: *f64 = _katachi_draft_vertex_at(&d, c.vertex);
+            var on: *f64 = _katachi_draft_vertex_at(&d, old + ids[i]);
+            var middle: *f64 = _katachi_draft_vertex_at(&d, old + l.many + k);
+            if (_katachi_four_normal(here, on, middle, _katachi_draft_vertex_at(&d, old + ids[before]), &x) == 0) {
+                which[0] = k;
+                bad = KATACHI_ERR_FOLD;
+            }
+        }
+    }
+    if (bad == KATACHI_ERR_NONE) { if (_katachi_draft_put(m, 1, &d) == 0) { bad = m.error; } }
+    if (l.memory != 0) { fl_free(l.memory); }
+    _katachi_draft_drop(&d);
+    return bad;
+}
+
+# Makes `part` finer and rounder in `levels` steps. In each, a face with n corners becomes n faces with four, and what
+# isn't marked as sharp gets rounder: 1 or 2 levels for something small, 3 for what is seen up close. Sharp and open
+# edges stay edges and are rounded only along themselves, so soften those that are to go: katachi_soften_chosen.
+#
+# The old vertices keep their numbers, and all faces get new ones: those of one face follow each other, in the order of
+# its corners. Material, texture and marks are those of the face.
+#
+# KATACHI_ERR_COUNT for less than 1 or more than KATACHI_MAX_LEVELS levels, and KATACHI_ERR_FOLD when the middle of a
+# face can't be seen from all of its corners, as in a U. An error code.
+fn katachi_subdivide(m: *KatachiMesh, part, levels): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (part < 1 || part > katachi_parts(m)) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (levels < 1 || levels > KATACHI_MAX_LEVELS) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
+    if (katachi_part_faces(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, part, -1); }
+    # The levels are made in a mesh of their own, so that the last one can fail and nothing has happened.
+    var own: KatachiMesh;
+    var d: KatachiDraft;
+    var which: i64[1];
+    which[0] = -1;
+    katachi_init(&own);
+    memset(&d, 0, sizeof(KatachiDraft));
+    if (katachi_part(&own, "levels") == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    var bad = KATACHI_ERR_MEMORY;
+    if (_katachi_draft_old_vertices(m, part, &d) == 1) {
+        for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) { _katachi_draft_old_face(m, part, k, &d); }
+        if (_katachi_draft_put(&own, 1, &d) == 1) { bad = KATACHI_ERR_NONE; }
+    }
+    for (var i = 0; i < levels && bad == KATACHI_ERR_NONE; i = i + 1) {
+        bad = _katachi_level(&own, &which);
+        if (i > 0) { which[0] = -1; }                # a face of the level before
+    }
+    _katachi_draft_drop(&d);
+    if (bad == KATACHI_ERR_NONE) {
+        # The finished level is a draft for the part itself.
+        memcpy(_katachi_draft_vertices(&d), _katachi_vertices(&own), sizeof(KatachiBuf));
+        memcpy(_katachi_draft_corners(&d), _katachi_corners(&own), sizeof(KatachiBuf));
+        memcpy(_katachi_draft_faces(&d), _katachi_faces(&own), sizeof(KatachiBuf));
+        _katachi_draft_put(m, part, &d);
+    } else { _katachi_fail(m, bad, part, which[0]); }
+    katachi_drop(&own);
+    return m.error;
+}

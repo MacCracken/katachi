@@ -11,8 +11,8 @@
 | **0.1.0** | First models | M0 to M3 | released 2026-12-27 |
 | **0.1.1** | What others needed first | 5.3, and numbers at the vertices | released 2026-12-28 |
 | **0.1.2** | Reading and choosing | 4.1, and moving one vertex | 2026-12-29 |
-| **0.2.0** | Editing | M4 | 4.1 to 4.4 done, next is 4.5 |
-| **0.3.0** | For games | M5 | |
+| **0.2.0** | Editing | M4 | 2026-12-29 |
+| **0.3.0** | For games | M5 | next |
 | **0.4.0** | Solids | M6 | |
 | **0.5.0** | Ready for the frontend | M7, katachi's half | |
 | **0.9.0** | Hardening | | |
@@ -35,9 +35,9 @@
 
 - [x] **4.1** (2026-12-29), the first phase of M4, ahead of the rest: ayatsuri needs it to bend a model.
 
-## 0.2.0 — Editing (M4)
+## 0.2.0 — Editing (M4) ✅
 
-*Done when* a prop with hard surfaces and rounded edges is made only with these calls, and `check` finds nothing.
+*Done when* a prop with hard surfaces and rounded edges is made only with these calls, and `check` finds nothing. It is [the radio](../../examples/radio.cyr).
 
 - [x] **4.1 Reading and choosing** (2026-12-29). A public way to read a mesh: vertices, faces, corners, neighbours. Choosing faces and edges by direction, angle or
       place, so that a model doesn't depend on face numbers ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). One vertex can be moved, which ayatsuri asked for.
@@ -48,8 +48,9 @@
       one call ([ADR 0016](../adr/0016-cuts-and-bridges.md)).
 - [x] **4.4 Bevel** (2026-12-29). Edges are taken off flat or round, and meet in corners of three, in mitres, or end at a third face. Others are refused with an error. Round edges leave the light on the
       faces beside them as it was ([ADR 0017](../adr/0017-round-edges-leave-flat-faces-flat.md)).
-- [ ] **4.5 Subdivision** after Catmull and Clark, with sharp edges.
-- [ ] **Release 0.2.0**
+- [x] **4.5 Subdivision** (2026-12-29) after Catmull and Clark, with sharp edges: the marks where the light breaks hold them, and can be taken away
+      ([ADR 0018](../adr/0018-sharp-marks-hold-a-subdivision.md)).
+- [x] **Release 0.2.0** (2026-12-29)
 
 Every edit is one call with numbers and changes nothing when it fails, so that the frontend can record it, repeat it and take it back.
 

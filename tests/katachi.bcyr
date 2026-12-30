@@ -176,6 +176,23 @@ fn bevel(name: cstring, what, steps, rounds) {
     return 0;
 }
 
+# Times `rounds` times making a box finer by `levels` levels.
+fn subdivide(name: cstring, levels, rounds) {
+    var m: KatachiMesh;
+    katachi_init(&m);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        katachi_drop(&m);
+        katachi_box(&m, "box", 1.0, 1.0, 1.0);
+        bench_start(b);
+        katachi_subdivide(&m, 1, levels);
+        bench_stop(b);
+    }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -207,6 +224,8 @@ fn main(): i64 {
     cut("plate_9_holes_cut", 1, 0, 0, 20);
     bevel("box_round_4", 0, 4, 100);
     bevel("disc_1k_round_4", 1, 4, 5);
+    subdivide("box_4_levels", 4, 20);
+    subdivide("box_7_levels", 7, 3);
     return 0;
 }
 

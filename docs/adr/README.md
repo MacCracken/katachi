@@ -38,3 +38,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0015](0015-edits-keep-the-numbers.md) | An edit keeps the numbers there are, and is refused where it can't be done evenly | — |
 | [0016](0016-cuts-and-bridges.md) | A cut says what becomes of the other side, and a bridge joins two openings | — |
 | [0017](0017-round-edges-leave-flat-faces-flat.md) | A round edge takes the light of the faces beside it and leaves them flat | — |
+| [0018](0018-sharp-marks-hold-a-subdivision.md) | The marks for sharp edges also hold them when a part is made finer | — |

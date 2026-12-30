@@ -338,6 +338,40 @@ fn bevel(m: *KatachiMesh, part) {
     return katachi_choice_drop(&made);
 }
 
+var levels = 0;
+
+# Makes a part finer, with some of its edges soft. The same promises as for a bevel.
+fn subdivide(m: *KatachiMesh, part) {
+    if (katachi_parts(m) == 0) { katachi_cone(m, "cone", size(), size(), size(), count()); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (below(8) > 0 && katachi_parts(m) > 0) { part = 1 + below(katachi_parts(m)); }
+    if (katachi_part_faces(m, part) > 40) { return 0; }
+    var c: KatachiChoice;
+    var good = 0;
+    if (below(2) == 0) { good = writable(m); }
+    katachi_choose_edges(m, part, &c);
+    if (below(2) == 0) { katachi_keep_bent(m, &c, 20.0 * size(), 180.0); }
+    katachi_soften_chosen(m, &c);
+    katachi_choice_drop(&c);
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    var before = mesh_sum(m);
+    var open, crowded = loose(m, part);
+    m.error = KATACHI_ERR_NONE;
+    var steps = below(3);
+    if (katachi_subdivide(m, part, steps) != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return 0;
+    }
+    levels = levels + 1;
+    # An open edge becomes two with each level, and one of three faces, too.
+    var open_now, crowded_now = loose(m, part);
+    if (open_now != open << steps || crowded_now != crowded << steps) { broken = broken + 1; }
+    if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    return 0;
+}
+
 # Reads every part of the model, edge by edge: 1 when going across an edge twice leads back to it, and there are as many
 # edges to choose as the faces have between them.
 fn readable(m: *KatachiMesh): i64 {
@@ -374,7 +408,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(45);
+    var k = below(47);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -391,7 +425,8 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 42) { bevel(m, part); }
+    if (k >= 45) { subdivide(m, part); }
+    if (k >= 42 && k < 45) { bevel(m, part); }
     if (k >= 38 && k < 42) { for (var i = below(2); i >= 0; i = i - 1) { cut(m, part); } }
     if (k == 11) {
         katachi_part(m, "by hand");
@@ -579,6 +614,8 @@ fn main() {
     print(" bridges, ", 10);
     fmt_int(bevels);
     print(" bevels, ", 9);
+    fmt_int(levels);
+    print(" made finer, ", 13);
     fmt_int(unedited);
     print(" edits refused, ", 16);
     fmt_int(refused);

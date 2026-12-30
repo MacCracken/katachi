@@ -411,3 +411,23 @@ fn katachi_sharpen_chosen(m: *KatachiMesh, c: *KatachiChoice): i64 {
     }
     return KATACHI_ERR_NONE;
 }
+
+# Takes the marks from the chosen edges, on both of their sides: the light flows over them, and katachi_subdivide rounds
+# them. An error code.
+fn katachi_soften_chosen(m: *KatachiMesh, c: *KatachiChoice): i64 {
+    var l: KatachiLinks;
+    if (_katachi_choice_ok(m, c, 1) == 0) { return m.error; }
+    if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        var face = katachi_chosen_face(c, i);
+        var corner = katachi_chosen_corner(c, i);
+        var k: *KatachiCorner = _katachi_corner_of(m, c.part, face, corner);
+        k.sharp = 0;
+        var other, at = katachi_across(&l, face, corner);
+        if (other < 0) { continue; }
+        k = _katachi_corner_of(m, c.part, other, at);
+        k.sharp = 0;
+    }
+    katachi_links_drop(&l);
+    return KATACHI_ERR_NONE;
+}

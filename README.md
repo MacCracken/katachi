@@ -3,8 +3,8 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.1.2.** Shapes, solids from outlines, materials, parameters, checks, pictures, glTF export and integer
-> tables work, and since then textures. [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
+> **Status: 0.2.0.** Shapes, solids from outlines, materials and textures, parameters, checks, pictures, glTF export and
+> integer tables work, and with 0.2.0 models are edited: faces are pushed and inset, parts cut, edges rounded. [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
 
@@ -43,9 +43,16 @@ build/lamp build lamp.glb --set height=2       # write the model
 ```
 
 [Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, every basic shape, what outlines become, what
-pushing and insetting faces makes, and the mine cart.
+pushing and insetting faces makes, a radio, and the mine cart.
 
 ![A plate with holes, a vase, a pipe, a hull, steps and a disc with bolts](docs/images/solids.png)
+
+## Hard surfaces
+
+This radio begins as boxes and cylinders. The rest is a few calls: its front is cut off leaning, panels are inset and pushed in, the hole in the handle is a bridge from one side to the other, and all
+edges are taken off round ([examples/radio.cyr](examples/radio.cyr)).
+
+![A red portable radio with a handle, a speaker with slats, two knobs and an antenna](docs/images/radio.png)
 
 ## A picture of it
 

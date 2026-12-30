@@ -37,7 +37,7 @@ ones and the parts behind it begin later.
 - **Positive** — An edit is one call with numbers, and the next one can go on from either choice. The post in [examples/edits.cyr](../../examples/edits.cyr) is one face, inset and pushed in a loop.
 - **Positive** — A choice that was made before an edit is right after it, also one of other faces of the same part.
 - **Positive** — A closed part stays closed. The fuzzer tries it on several hundred random edits a run.
-- **Negative** — A box can't be made lower by pushing its top in. That needs an edit that moves a face along its neighbours, which isn't there yet.
+- **Negative** — A box can't be made lower by pushing its top in. A cut with a lid does that ([ADR 0016](0016-cuts-and-bridges.md)); an edit that moves any face along its neighbours isn't there yet.
 - **Negative** — A dented or irregular surface has no even coat. `KATACHI_BLOCK` always works there, unless it looks to all sides at once.
 - **Negative** — A wall of a coat can be slightly twisted, when the pushed face isn't square to its neighbours at both ends. The sides of a loft can be, too.
 - **Negative** — Walls that run into something further away are not noticed: that is `self_overlap`, phase 5.6.

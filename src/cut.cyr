@@ -365,9 +365,7 @@ fn _katachi_cut_face(m: *KatachiMesh, e: *KatachiCutter, k): i64 {
         if (bad != KATACHI_ERR_NONE || to == _katachi_cut_gone(e)) { continue; }
         # A piece of a twisted face can turn over on the way, though the whole face doesn't.
         var vertices: *KatachiBuf = _katachi_draft_vertices(_katachi_cut_kept(e));
-        var sound = _katachi_draft_sound(to, vertices, _katachi_draft_count(to) - 1);
-        if (sound == 0) { bad = KATACHI_ERR_FOLD; }
-        if (sound < 0) { bad = KATACHI_ERR_MEMORY; }
+        bad = _katachi_draft_sound(to, vertices, _katachi_draft_count(to) - 1);
     }
     return bad;
 }
@@ -639,6 +637,9 @@ fn _katachi_cut_cover(e: *KatachiCutter, one: *KatachiPath): i64 {
         _katachi_cut_seen(e, a, &at);
         _katachi_draft_corner(d, a.curved, sharp, (at[0] - left) / (right - left), (at[1] - top) / (bottom - top));
         bad = d.bad;
+        if (bad != KATACHI_ERR_NONE || i % size != size - 1) { continue; }
+        # What is cut can be so thin that its section has no area.
+        bad = _katachi_draft_sound(d, _katachi_draft_vertices(d), _katachi_draft_count(d) - 1);
     }
     katachi_buf_drop(&tri);
     return bad;
@@ -712,8 +713,8 @@ fn _katachi_cut_vertices(e: *KatachiCutter): i64 {
 # rectangle fills the texture, and its material is that of a face at its edge.
 #
 # KATACHI_ERR_EMPTY when nothing would be left; KATACHI_ERR_OUTLINE when a face crosses itself, or an opening can't be
-# closed: a lid needs an edge all around; and KATACHI_ERR_FOLD when a face is so twisted that a piece of it would turn
-# over. An error code.
+# closed: a lid needs an edge all around; KATACHI_ERR_FLAT when a lid would have no area; and KATACHI_ERR_FOLD when a
+# face is so twisted that a piece of it would turn over. An error code.
 fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, far: f64, made: *KatachiChoice): i64 {
     var e: KatachiCutter;
     var way: f64[3];
