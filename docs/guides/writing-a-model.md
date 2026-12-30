@@ -37,21 +37,21 @@ An outline is drawn in X and Y, as seen from the front, either way around. It cl
 ```cyrius
 var o: KatachiPath;
 katachi_path_init(&o);
-katachi_rectangle(&o, 0.0, 0.0, 1.0, 0.6);
-katachi_hole(&o);                                # what follows is a hole
-katachi_circle(&o, 0.2, 0.0, 0.15, 24);
+katachi_path_rectangle(&o, 0.0, 0.0, 1.0, 0.6);
+katachi_path_hole(&o);                                # what follows is a hole
+katachi_path_circle(&o, 0.2, 0.0, 0.15, 24);
 var plate = katachi_extrude(m, "plate", &o, 0.05);
 katachi_path_drop(&o);
 ```
 
 | Drawing | Does |
 |---|---|
-| `katachi_to(&o, x, y)` | a straight line to there, or the first point. The point is a corner |
-| `katachi_curve(&o, ax, ay, bx, by, x, y, steps)` | a cubic Bézier curve to (x, y), which leaves towards a and arrives from b |
-| `katachi_smooth(&o)` | the light flows over the last point, where a curve meets a line without a corner |
-| `katachi_rectangle(&o, x, y, width, height)`, `katachi_circle(&o, x, y, radius, segments)` | around (x, y) |
-| `katachi_hole(&o)` | ends the loop; the points that follow are a hole in it |
-| `katachi_to3(&w, x, y, z)`, `katachi_curve3(…)` | the same in space, for the way of a sweep |
+| `katachi_path_to(&o, x, y)` | a straight line to there, or the first point. The point is a corner |
+| `katachi_path_curve(&o, ax, ay, bx, by, x, y, steps)` | a cubic Bézier curve to (x, y), which leaves towards a and arrives from b |
+| `katachi_path_smooth(&o)` | the light flows over the last point, where a curve meets a line without a corner |
+| `katachi_path_rectangle(&o, x, y, width, height)`, `katachi_path_circle(&o, x, y, radius, segments)` | around (x, y) |
+| `katachi_path_hole(&o)` | ends the loop; the points that follow are a hole in it |
+| `katachi_path_to3(&w, x, y, z)`, `katachi_path_curve3(…)` | the same in space, for the way of a sweep |
 
 | Solid | From |
 |---|---|
@@ -69,7 +69,7 @@ Some things are easier as solids: a plate, a boss that flows into it, and holes 
 ```cyrius
 include "src/lib_solid.cyr"                                   # after src/lib.cyr
 
-var s: KatachiSolid;
+var s: KatachiSolids;
 katachi_solid_init(&s);
 var plate = katachi_solid_box(&s, 0.12, 0.02, 0.08);
 var knob = katachi_solid_sphere(&s, 0.02);
@@ -126,7 +126,7 @@ katachi_choice_drop(&lid);
 | `katachi_choose_faces(m, part, &c)`, `katachi_choose_edges(m, part, &c)` | all of them |
 | `katachi_choose_bent(m, part, degrees, &c)` | the edges where the surface bends by so many degrees or more, outward or inward |
 | `katachi_choose_border(m, &faces, &c)` | the edges that have one of these faces on one side only |
-| `katachi_choose_none(m, part, edges, &c)` | nothing: `katachi_choice_add(m, &c, face, corner)` and `katachi_choice_take` put in and out what somebody clicked on |
+| `katachi_choose_none(m, part, what, &c)` | nothing. `what` is `KATACHI_FACE` or `KATACHI_EDGE`. `katachi_choice_add(m, &c, face, corner)` and `katachi_choice_take` put in and out what somebody clicked on |
 
 | Keeps | |
 |---|---|
@@ -326,7 +326,7 @@ part, or `KATACHI_ALL`.
 | `katachi_uv_flat(m, part, face, axis)` | projects it along an axis, so that the part fills it |
 | `katachi_uv_fit(m, part, face, left, top, right, bottom)` | stretches what a face has to a rectangle: one tile of many in an image |
 | `katachi_unwrap(m, &seams, stretch, size, &made)` | cuts the part along seams and lays it flat, `size` metres to one width. See below |
-| `katachi_pack(m, material, texels, gap, how)` | puts all pieces of a material side by side into one picture. See below |
+| `katachi_pack(m, material, how, texels, gap)` | puts all pieces of a material side by side into one picture. See below |
 | `katachi_uv_scale(m, part, face, &scale)` | reads how many metres one width covers there: 2 f64, where it is least and where most |
 
 ### Laying a part flat
@@ -358,7 +358,7 @@ as with paper, and round shapes fall into strips. With 2 there are few seams. Gi
 A painted picture, or baked light, needs a place of its own for every face:
 
 ```cyrius
-katachi_pack(m, painted, 1024, 4, KATACHI_TURNED);
+katachi_pack(m, painted, KATACHI_TURNED, 1024, 4);
 ```
 
 ![The same skins on one board](../images/packed.png)

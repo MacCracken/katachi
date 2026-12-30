@@ -16,7 +16,7 @@ fn _katachi_key_order(keys: *i64, a, b): i64 {
 }
 
 # 1 when the triangle a, b, c is so thin that rounding can take its area: three points on a line, or nearly so.
-fn _katachi_thin(a: *KatachiPoint, b: *KatachiPoint, c: *KatachiPoint): i64 {
+fn _katachi_thin(a: *_KatachiPoint, b: *_KatachiPoint, c: *_KatachiPoint): i64 {
     var ux: f64 = b.x - a.x;
     var uy: f64 = b.y - a.y;
     var vx: f64 = c.x - a.x;
@@ -66,10 +66,10 @@ fn _katachi_shorten(p: *KatachiPath, tri: *i64, n): i64 {
                 var hb = _katachi_step(ha);
                 var ga = _katachi_step(g);
                 var gb = _katachi_step(ga);
-                var a: *KatachiPoint = _katachi_point_at(p, tri[h]);
-                var b: *KatachiPoint = _katachi_point_at(p, tri[g]);
-                var c: *KatachiPoint = _katachi_point_at(p, tri[hb]);
-                var d: *KatachiPoint = _katachi_point_at(p, tri[gb]);
+                var a: *_KatachiPoint = _katachi_point_at(p, tri[h]);
+                var b: *_KatachiPoint = _katachi_point_at(p, tri[g]);
+                var c: *_KatachiPoint = _katachi_point_at(p, tri[hb]);
+                var d: *_KatachiPoint = _katachi_point_at(p, tri[gb]);
                 var now: f64 = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
                 var then: f64 = (d.x - c.x) * (d.x - c.x) + (d.y - c.y) * (d.y - c.y);
                 if (_katachi_thin(a, d, c) == 1 || _katachi_thin(d, b, c) == 1) { continue; }
@@ -115,8 +115,8 @@ fn _katachi_pair(twin: *i64, a, b): i64 {
 
 # 1 when the line from point i of `p` to point j touches none of its lines, apart from those that end in i or j.
 fn _katachi_free(p: *KatachiPath, i, j): i64 {
-    var a: *KatachiPoint = _katachi_point_at(p, i);
-    var b: *KatachiPoint = _katachi_point_at(p, j);
+    var a: *_KatachiPoint = _katachi_point_at(p, i);
+    var b: *_KatachiPoint = _katachi_point_at(p, j);
     for (var l = 0; l < _katachi_loop_count(p); l = l + 1) {
         for (var q = _katachi_loop_first(p, l); q < _katachi_loop_first(p, l + 1); q = q + 1) {
             var r = _katachi_after(p, l, q);
@@ -128,7 +128,7 @@ fn _katachi_free(p: *KatachiPath, i, j): i64 {
 }
 
 # 1 when q lies between the lines that lead from b to a and from b to c, on the left side of the way a, b, c.
-fn _katachi_between_lines(a: *KatachiPoint, b: *KatachiPoint, c: *KatachiPoint, q: *KatachiPoint): i64 {
+fn _katachi_between_lines(a: *_KatachiPoint, b: *_KatachiPoint, c: *_KatachiPoint, q: *_KatachiPoint): i64 {
     var first = _katachi_bend(a, b, q) > 0;
     var second = _katachi_bend(b, c, q) > 0;
     if (_katachi_bend(a, b, c) > 0) { return first && second; }
@@ -139,8 +139,8 @@ fn _katachi_between_lines(a: *KatachiPoint, b: *KatachiPoint, c: *KatachiPoint, 
 fn _katachi_rightmost(p: *KatachiPath, l): i64 {
     var best = _katachi_loop_first(p, l);
     for (var i = best + 1; i < _katachi_loop_first(p, l + 1); i = i + 1) {
-        var a: *KatachiPoint = _katachi_point_at(p, i);
-        var b: *KatachiPoint = _katachi_point_at(p, best);
+        var a: *_KatachiPoint = _katachi_point_at(p, i);
+        var b: *_KatachiPoint = _katachi_point_at(p, best);
         if (a.x > b.x) { best = i; }
     }
     return best;
@@ -150,15 +150,15 @@ fn _katachi_rightmost(p: *KatachiPath, l): i64 {
 # when there is none. `lines` holds the joining lines made so far, two point numbers each.
 fn _katachi_join_hole(p: *KatachiPath, l, ring: *i64, len, lines: *i64, made): i64 {
     var m = _katachi_rightmost(p, l);
-    var from: *KatachiPoint = _katachi_point_at(p, m);
+    var from: *_KatachiPoint = _katachi_point_at(p, m);
     var best = -1;
     var least: f64 = 0.0;
     for (var k = 0; k < len; k = k + 1) {
-        var to: *KatachiPoint = _katachi_point_at(p, ring[k]);
+        var to: *_KatachiPoint = _katachi_point_at(p, ring[k]);
         var far: f64 = (to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y);
         if (best >= 0 && far >= least) { continue; }
-        var a: *KatachiPoint = _katachi_point_at(p, ring[(k + len - 1) % len]);
-        var c: *KatachiPoint = _katachi_point_at(p, ring[(k + 1) % len]);
+        var a: *_KatachiPoint = _katachi_point_at(p, ring[(k + len - 1) % len]);
+        var c: *_KatachiPoint = _katachi_point_at(p, ring[(k + 1) % len]);
         if (_katachi_between_lines(a, to, c, from) == 0 || _katachi_free(p, m, ring[k]) == 0) { continue; }
         var clear = 1;
         for (var i = 0; i < made && clear == 1; i = i + 1) {
@@ -193,15 +193,15 @@ fn _katachi_ear(p: *KatachiPath, ring: *i64, before: *i64, after: *i64, i): i64 
     var na = ring[before[i]];
     var nb = ring[i];
     var nc = ring[after[i]];
-    var a: *KatachiPoint = _katachi_point_at(p, na);
-    var b: *KatachiPoint = _katachi_point_at(p, nb);
-    var c: *KatachiPoint = _katachi_point_at(p, nc);
+    var a: *_KatachiPoint = _katachi_point_at(p, na);
+    var b: *_KatachiPoint = _katachi_point_at(p, nb);
+    var c: *_KatachiPoint = _katachi_point_at(p, nc);
     if (_katachi_bend(a, b, c) <= 0) { return 0; }
     var k = after[after[i]];
     while (k != before[i]) {
         var q = ring[k];
         if (q != na && q != nb && q != nc) {
-            var x: *KatachiPoint = _katachi_point_at(p, q);
+            var x: *_KatachiPoint = _katachi_point_at(p, q);
             if (_katachi_bend(a, b, x) >= 0 && _katachi_bend(b, c, x) >= 0 && _katachi_bend(c, a, x) >= 0) { return 0; }
         }
         k = after[k];
@@ -254,8 +254,8 @@ fn _katachi_fill(p: *KatachiPath, out: *KatachiBuf): i64 {
             for (var l = 1; l <= holes; l = l + 1) {
                 if (done[l] == 1) { continue; }
                 if (next == 0) { next = l; }
-                var a: *KatachiPoint = _katachi_point_at(p, _katachi_rightmost(p, l));
-                var b: *KatachiPoint = _katachi_point_at(p, _katachi_rightmost(p, next));
+                var a: *_KatachiPoint = _katachi_point_at(p, _katachi_rightmost(p, l));
+                var b: *_KatachiPoint = _katachi_point_at(p, _katachi_rightmost(p, next));
                 if (a.x > b.x) { next = l; }
             }
             done[next] = 1;

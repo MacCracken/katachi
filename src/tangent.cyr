@@ -8,9 +8,9 @@
 # Twice the area of the triangle of corners c[0], c[1] and c[2] in the texture: below 0 when it lies there the right way
 # around, since v runs down, and above 0 when it is mirrored.
 fn _katachi_uv_turn(m: *KatachiMesh, c: *i64): f64 {
-    var o: *KatachiCorner = _katachi_corner_at(m, c[0]);
-    var a: *KatachiCorner = _katachi_corner_at(m, c[1]);
-    var b: *KatachiCorner = _katachi_corner_at(m, c[2]);
+    var o: *_KatachiCorner = _katachi_corner_at(m, c[0]);
+    var a: *_KatachiCorner = _katachi_corner_at(m, c[1]);
+    var b: *_KatachiCorner = _katachi_corner_at(m, c[2]);
     return (a.u - o.u) * (b.v - o.v) - (b.u - o.u) * (a.v - o.v);
 }
 
@@ -26,9 +26,9 @@ fn _katachi_uv_side(m: *KatachiMesh, c: *i64): f64 {
 fn _katachi_tangent_add(m: *KatachiMesh, c: *i64, points: *i64, normals, sums): i64 {
     var turn: f64 = _katachi_uv_turn(m, c);
     if (turn == 0.0) { return 0; }
-    var o: *KatachiCorner = _katachi_corner_at(m, c[0]);
-    var a: *KatachiCorner = _katachi_corner_at(m, c[1]);
-    var b: *KatachiCorner = _katachi_corner_at(m, c[2]);
+    var o: *_KatachiCorner = _katachi_corner_at(m, c[0]);
+    var a: *_KatachiCorner = _katachi_corner_at(m, c[1]);
+    var b: *_KatachiCorner = _katachi_corner_at(m, c[2]);
     var p: f64[3];
     var q: f64[3];
     var along: f64[3];

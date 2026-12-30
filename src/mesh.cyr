@@ -7,27 +7,27 @@
 # Parts and materials are numbered from 1, so that 0 can mean "none" and "it failed". Vertices and faces are numbered
 # from 0 within their part. Everything lies in arrays in the order it was made, which is the order it is written in.
 
-struct KatachiVertex { x: f64; y: f64; z: f64; peak; }          # peak: a point, where faces keep their own normals
-struct KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; lit: f64; }     # vertex: its number in the whole mesh
+struct _KatachiVertex { x: f64; y: f64; z: f64; peak; }          # peak: a point, where faces keep their own normals
+struct _KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; lit: f64; }     # vertex: its number in the whole mesh
 # quiet: 1 for a corner that takes the light of the faces around it and adds nothing (src/bevel.cyr). lit: 1 more than
 # how bright it is (src/bake.cyr), or 0 when that was never worked out.
-struct KatachiFace { first; count; material; part; }            # first: its first corner
+struct _KatachiFace { first; count; material; part; }            # first: its first corner
 # textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0. apart and
 # thinnest: see src/walls.cyr.
-struct KatachiPart {
+struct _KatachiPart {
     name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64;
 }
 
 # Where a table is seen from, and its units (src/table.cyr). from: a KatachiSide, or 0 when no viewer is set. The viewer
 # stands `distance` from the origin on that side, up to `side` to the left or right and from `low` to `high` above it.
 # step: how many metres one unit of the table is. texels: how many the texture is wide and high.
-struct KatachiView { from; distance: f64; side: f64; low: f64; high: f64; step: f64; texels; }
+struct _KatachiView { from; distance: f64; side: f64; low: f64; high: f64; step: f64; texels; }
 
 struct KatachiMesh {
     vertices: KatachiBuf; corners: KatachiBuf; faces: KatachiBuf; parts: KatachiBuf; materials: KatachiBuf;
     error; error_part; error_face;
     budget;                                          # the most triangles it may have, or 0
-    view: KatachiView;
+    view: _KatachiView;
     images: KatachiBuf; folder; lost;                # see src/image.cyr; lost is what the error is about, or 0
 }
 
@@ -40,6 +40,13 @@ enum KatachiAxis {
     KATACHI_Z = 2;
 }
 
+# What a mesh is made of, for picking and choosing.
+enum KatachiElement {
+    KATACHI_FACE = 0;
+    KATACHI_EDGE = 1;
+    KATACHI_VERTEX = 2;
+}
+
 # The largest position, in metres. Far beyond any model, and far inside what an f32 holds.
 const _KATACHI_FAR = 1000000000;
 
@@ -50,22 +57,22 @@ fn _katachi_parts(m: *KatachiMesh): *KatachiBuf { var p = m; return p + offsetof
 fn _katachi_materials(m: *KatachiMesh): *KatachiBuf { var p = m; return p + offsetof(KatachiMesh, materials); }
 
 # Element i of each array, i being in range.
-fn _katachi_vertex_at(m: *KatachiMesh, i): *KatachiVertex {
+fn _katachi_vertex_at(m: *KatachiMesh, i): *_KatachiVertex {
     var b: *KatachiBuf = _katachi_vertices(m);
-    return b.ptr + i * sizeof(KatachiVertex);
+    return b.ptr + i * sizeof(_KatachiVertex);
 }
-fn _katachi_corner_at(m: *KatachiMesh, i): *KatachiCorner {
+fn _katachi_corner_at(m: *KatachiMesh, i): *_KatachiCorner {
     var b: *KatachiBuf = _katachi_corners(m);
-    return b.ptr + i * sizeof(KatachiCorner);
+    return b.ptr + i * sizeof(_KatachiCorner);
 }
-fn _katachi_face_at(m: *KatachiMesh, i): *KatachiFace {
+fn _katachi_face_at(m: *KatachiMesh, i): *_KatachiFace {
     var b: *KatachiBuf = _katachi_faces(m);
-    return b.ptr + i * sizeof(KatachiFace);
+    return b.ptr + i * sizeof(_KatachiFace);
 }
 # Part `id`, from 1.
-fn _katachi_part_at(m: *KatachiMesh, id): *KatachiPart {
+fn _katachi_part_at(m: *KatachiMesh, id): *_KatachiPart {
     var b: *KatachiBuf = _katachi_parts(m);
-    return b.ptr + (id - 1) * sizeof(KatachiPart);
+    return b.ptr + (id - 1) * sizeof(_KatachiPart);
 }
 
 # Makes `m` an empty mesh. Call it on a new record before anything else.
@@ -77,7 +84,7 @@ fn katachi_init(m: *KatachiMesh): i64 {
 # Frees everything `m` holds and makes it empty, its error gone.
 fn katachi_drop(m: *KatachiMesh): i64 {
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
-        var p: *KatachiPart = _katachi_part_at(m, i);
+        var p: *_KatachiPart = _katachi_part_at(m, i);
         fl_free(p.name);
     }
     _katachi_materials_drop(m);
@@ -137,7 +144,7 @@ fn katachi_faces(m: *KatachiMesh): i64 {
 #must_use
 fn katachi_part_name(m: *KatachiMesh, id): cstring {
     if (id < 1 || id > katachi_parts(m)) { return 0; }
-    var p: *KatachiPart = _katachi_part_at(m, id);
+    var p: *_KatachiPart = _katachi_part_at(m, id);
     return p.name;
 }
 
@@ -158,13 +165,13 @@ fn katachi_part(m: *KatachiMesh, name: cstring): i64 {
     }
     var copy = _katachi_copy_text(name);
     var made = 0;
-    if (copy != 0) { made = _katachi_buf_add(_katachi_parts(m), 1, sizeof(KatachiPart)); }
+    if (copy != 0) { made = _katachi_buf_add(_katachi_parts(m), 1, sizeof(_KatachiPart)); }
     if (made == 0) {
         if (copy != 0) { fl_free(copy); }
         _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
         return 0;
     }
-    var p: *KatachiPart = _katachi_part_at(m, katachi_parts(m));
+    var p: *_KatachiPart = _katachi_part_at(m, katachi_parts(m));
     p.name = copy;
     p.first_vertex = katachi_vertices(m);
     p.first_face = katachi_faces(m);
@@ -173,9 +180,9 @@ fn katachi_part(m: *KatachiMesh, name: cstring): i64 {
 
 # Takes the last part away again, with all that is in it.
 fn _katachi_unpart(m: *KatachiMesh): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, katachi_parts(m));
+    var p: *_KatachiPart = _katachi_part_at(m, katachi_parts(m));
     if (p.faces > 0) {
-        var f: *KatachiFace = _katachi_face_at(m, p.first_face);
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face);
         var c: *KatachiBuf = _katachi_corners(m);
         c.len = f.first;
     }
@@ -201,15 +208,15 @@ fn katachi_vertex(m: *KatachiMesh, x: f64, y: f64, z: f64): i64 {
         _katachi_fail(m, KATACHI_ERR_SIZE, part, -1);
         return -1;
     }
-    if (_katachi_buf_add(_katachi_vertices(m), 1, sizeof(KatachiVertex)) == 0) {
+    if (_katachi_buf_add(_katachi_vertices(m), 1, sizeof(_KatachiVertex)) == 0) {
         _katachi_fail(m, KATACHI_ERR_MEMORY, part, -1);
         return -1;
     }
-    var v: *KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
+    var v: *_KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
     v.x = x + 0.0;                                   # -0 becomes 0: equal positions have equal bits
     v.y = y + 0.0;
     v.z = z + 0.0;
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     p.vertices = p.vertices + 1;
     return p.vertices - 1;
 }
@@ -251,7 +258,7 @@ fn katachi_face(m: *KatachiMesh, ids, n): i64 {
         _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
         return -1;
     }
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     if (n < 3 || ids == 0) {
         _katachi_fail(m, KATACHI_ERR_FACE, part, p.faces);
         return -1;
@@ -268,18 +275,18 @@ fn katachi_face(m: *KatachiMesh, ids, n): i64 {
     var cb: *KatachiBuf = _katachi_corners(m);
     var first = cb.len;
     var made = 0;
-    if (ok == 1) { made = _katachi_buf_add(cb, n, sizeof(KatachiCorner)); }
-    if (made != 0) { made = _katachi_buf_add(_katachi_faces(m), 1, sizeof(KatachiFace)); }
+    if (ok == 1) { made = _katachi_buf_add(cb, n, sizeof(_KatachiCorner)); }
+    if (made != 0) { made = _katachi_buf_add(_katachi_faces(m), 1, sizeof(_KatachiFace)); }
     if (made == 0) {
         cb.len = first;
         _katachi_fail(m, KATACHI_ERR_MEMORY, part, p.faces);
         return -1;
     }
     for (var i = 0; i < n; i = i + 1) {
-        var c: *KatachiCorner = _katachi_corner_at(m, first + i);
+        var c: *_KatachiCorner = _katachi_corner_at(m, first + i);
         c.vertex = p.first_vertex + load64(ids + i * 8);
     }
-    var f: *KatachiFace = _katachi_face_at(m, katachi_faces(m) - 1);
+    var f: *_KatachiFace = _katachi_face_at(m, katachi_faces(m) - 1);
     f.first = first;
     f.count = n;
     f.part = part;
@@ -288,16 +295,16 @@ fn katachi_face(m: *KatachiMesh, ids, n): i64 {
 }
 
 # Corner `k` of the face made last, or 0 with an error noted.
-fn _katachi_last_corner(m: *KatachiMesh, k): *KatachiCorner {
+fn _katachi_last_corner(m: *KatachiMesh, k): *_KatachiCorner {
     if (m.error != KATACHI_ERR_NONE) { return 0; }
     var n = katachi_faces(m);
     if (n == 0) {
         _katachi_fail(m, KATACHI_ERR_FACE, katachi_parts(m), -1);
         return 0;
     }
-    var f: *KatachiFace = _katachi_face_at(m, n - 1);
+    var f: *_KatachiFace = _katachi_face_at(m, n - 1);
     if (k < 0 || k >= f.count) {
-        var p: *KatachiPart = _katachi_part_at(m, f.part);
+        var p: *_KatachiPart = _katachi_part_at(m, f.part);
         _katachi_fail(m, KATACHI_ERR_FACE, f.part, n - 1 - p.first_face);
         return 0;
     }
@@ -306,7 +313,7 @@ fn _katachi_last_corner(m: *KatachiMesh, k): *KatachiCorner {
 
 # Puts corner `k` of the face made last at (u, v) in the texture: u to the right, v down, 0 to 1 across it.
 fn katachi_uv(m: *KatachiMesh, k, u: f64, v: f64): i64 {
-    var c: *KatachiCorner = _katachi_last_corner(m, k);
+    var c: *_KatachiCorner = _katachi_last_corner(m, k);
     if (c == 0) { return m.error; }
     if (_katachi_near(u) == 0 || _katachi_near(v) == 0) {
         return _katachi_fail(m, KATACHI_ERR_SIZE, katachi_parts(m), -1);
@@ -318,7 +325,7 @@ fn katachi_uv(m: *KatachiMesh, k, u: f64, v: f64): i64 {
 
 # Marks the edge from corner `k` of the face made last to its next corner as sharp: the light breaks there.
 fn katachi_sharp(m: *KatachiMesh, k): i64 {
-    var c: *KatachiCorner = _katachi_last_corner(m, k);
+    var c: *_KatachiCorner = _katachi_last_corner(m, k);
     if (c == 0) { return m.error; }
     c.sharp = 1;
     return KATACHI_ERR_NONE;
@@ -333,34 +340,34 @@ fn _katachi_grow(m: *KatachiMesh, part, vertices, corners, faces): i64 {
     var vb: *KatachiBuf = _katachi_vertices(m);
     var cb: *KatachiBuf = _katachi_corners(m);
     var fb: *KatachiBuf = _katachi_faces(m);
-    var ok = _katachi_buf_room(vb, vb.len + vertices, sizeof(KatachiVertex));
-    if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + corners, sizeof(KatachiCorner)); }
-    if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + faces, sizeof(KatachiFace)); }
+    var ok = _katachi_buf_room(vb, vb.len + vertices, sizeof(_KatachiVertex));
+    if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + corners, sizeof(_KatachiCorner)); }
+    if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + faces, sizeof(_KatachiFace)); }
     if (ok == 0) {
         _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
         return -1;
     }
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     var v = p.first_vertex + p.vertices;             # the first of each that lies behind the part
     var f = p.first_face + p.faces;
     var c = cb.len;
     if (f < fb.len) {
-        var next: *KatachiFace = _katachi_face_at(m, f);
+        var next: *_KatachiFace = _katachi_face_at(m, f);
         c = next.first;
     }
-    _katachi_gap_at(vb, v, vertices, sizeof(KatachiVertex));
-    _katachi_gap_at(cb, c, corners, sizeof(KatachiCorner));
-    _katachi_gap_at(fb, f, faces, sizeof(KatachiFace));
+    _katachi_gap_at(vb, v, vertices, sizeof(_KatachiVertex));
+    _katachi_gap_at(cb, c, corners, sizeof(_KatachiCorner));
+    _katachi_gap_at(fb, f, faces, sizeof(_KatachiFace));
     for (var i = c + corners; i < cb.len; i = i + 1) {
-        var corner: *KatachiCorner = _katachi_corner_at(m, i);
+        var corner: *_KatachiCorner = _katachi_corner_at(m, i);
         corner.vertex = corner.vertex + vertices;
     }
     for (var i = f + faces; i < fb.len; i = i + 1) {
-        var face: *KatachiFace = _katachi_face_at(m, i);
+        var face: *_KatachiFace = _katachi_face_at(m, i);
         face.first = face.first + corners;
     }
     for (var i = part + 1; i <= katachi_parts(m); i = i + 1) {
-        var other: *KatachiPart = _katachi_part_at(m, i);
+        var other: *_KatachiPart = _katachi_part_at(m, i);
         other.first_vertex = other.first_vertex + vertices;
         other.first_face = other.first_face + faces;
     }

@@ -29,17 +29,17 @@ fn differences(m: *KatachiMesh, gm): i64 {
     var at = 0;
     for (var i = 0; i < katachi_parts(m); i = i + 1) {
         var md = load64(gm) + i * sizeof(SrMeshData);
-        var p: *KatachiPart = _katachi_part_at(m, i + 1);
+        var p: *_KatachiPart = _katachi_part_at(m, i + 1);
         var want = 0;
         for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
-            var f: *KatachiFace = _katachi_face_at(m, k);
+            var f: *_KatachiFace = _katachi_face_at(m, k);
             want = want + 3 * (f.count - 2);
         }
         if (load64(md + 24) != want) { bad = bad + 1000000; }
         for (var j = 0; j < load64(md + 24); j = j + 1) {
             var v = load64(md) + load32(load64(md + 16) + j * 4) * 48;
-            var c: *KatachiCorner = _katachi_corner_at(m, cut[at]);
-            var x: *KatachiVertex = _katachi_vertex_at(m, c.vertex);
+            var c: *_KatachiCorner = _katachi_corner_at(m, cut[at]);
+            var x: *_KatachiVertex = _katachi_vertex_at(m, c.vertex);
             var nn: *f64 = _katachi_f64s(n.corners + cut[at] * 24);
             if (f32_near(v, x.x) == 0 || f32_near(v + 4, x.y) == 0 || f32_near(v + 8, x.z) == 0
               || f32_near(v + 12, nn[0]) == 0 || f32_near(v + 16, nn[1]) == 0 || f32_near(v + 20, nn[2]) == 0
@@ -119,7 +119,7 @@ fn main() {
     test_group("two materials in one part are two primitives");
     var red = katachi_material(&m, "red", 0xFF0000, 0.0, 0.5);
     katachi_box(&m, "box", 1.0, 1.0, 1.0);
-    var f: *KatachiFace = _katachi_face_at(&m, 4);
+    var f: *_KatachiFace = _katachi_face_at(&m, 4);
     f.material = red;
     katachi_glb(&m, &out, &told);
     reset_via(a);

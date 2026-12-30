@@ -4,15 +4,15 @@ name = "by hand"
 [[sliders]]
 name = "n"
 value = 5
-least = 1
-most = 9
+low = 1
+high = 9
 whole = true
 
 [[sliders]]
 name = "size"
 value = 0.31
-least = 0.1
-most = 1
+low = 0.1
+high = 1
 
 [[steps]]
 do = "part"
@@ -90,20 +90,20 @@ do = "path"
 name = "Straße"
 
 [[steps]]
-do = "to"
+do = "path_to"
 path = "Straße"
 
 [[steps]]
-do = "to"
+do = "path_to"
 path = "Straße"
 x = "size"
 
 [[steps]]
-do = "smooth"
+do = "path_smooth"
 path = "Straße"
 
 [[steps]]
-do = "curve"
+do = "path_curve"
 path = "Straße"
 ax = "size"
 ay = "size / 2"
@@ -113,11 +113,11 @@ y = "size"
 steps = 5
 
 [[steps]]
-do = "hole"
+do = "path_hole"
 path = "Straße"
 
 [[steps]]
-do = "rectangle"
+do = "path_rectangle"
 path = "Straße"
 x = "size / 3"
 y = "size / 3"
@@ -135,7 +135,7 @@ do = "path"
 name = "low"
 
 [[steps]]
-do = "circle"
+do = "path_circle"
 path = "low"
 radius = 0.4
 segments = 8
@@ -145,7 +145,7 @@ do = "path"
 name = "high"
 
 [[steps]]
-do = "circle"
+do = "path_circle"
 path = "high"
 x = 0.1
 radius = 0.2
@@ -162,7 +162,7 @@ do = "path"
 name = "rod"
 
 [[steps]]
-do = "circle"
+do = "path_circle"
 path = "rod"
 radius = 0.03
 segments = 6
@@ -172,23 +172,23 @@ do = "path"
 name = "ring"
 
 [[steps]]
-do = "to3"
+do = "path_to3"
 path = "ring"
 x = 0.5
 
 [[steps]]
-do = "to3"
+do = "path_to3"
 path = "ring"
 x = 0.5
 y = 0.5
 
 [[steps]]
-do = "to3"
+do = "path_to3"
 path = "ring"
 y = 0.5
 
 [[steps]]
-do = "to3"
+do = "path_to3"
 path = "ring"
 
 [[steps]]
@@ -203,16 +203,16 @@ do = "path"
 name = "profile"
 
 [[steps]]
-do = "to"
+do = "path_to"
 path = "profile"
 
 [[steps]]
-do = "to"
+do = "path_to"
 path = "profile"
 x = 0.3
 
 [[steps]]
-do = "to"
+do = "path_to"
 path = "profile"
 y = 0.4
 

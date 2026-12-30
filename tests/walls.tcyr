@@ -70,9 +70,9 @@ fn pair(m: *KatachiMesh, x: f64, y: f64, z: f64) {
 
 # Turns face `k` of the first part around, one of four corners.
 fn back_to_front(m: *KatachiMesh, k) {
-    var f: *KatachiFace = _katachi_face_at(m, k - 1);
-    var a: *KatachiCorner = _katachi_corner_at(m, f.first + 1);
-    var b: *KatachiCorner = _katachi_corner_at(m, f.first + 3);
+    var f: *_KatachiFace = _katachi_face_at(m, k - 1);
+    var a: *_KatachiCorner = _katachi_corner_at(m, f.first + 1);
+    var b: *_KatachiCorner = _katachi_corner_at(m, f.first + 3);
     var v = a.vertex;
     a.vertex = b.vertex;
     b.vertex = v;
@@ -192,7 +192,7 @@ fn sheets(m: *KatachiMesh) {
 
 # Gives face `k`, counted from 1, the material `id`.
 fn both_sides(m: *KatachiMesh, k, id) {
-    var f: *KatachiFace = _katachi_face_at(m, k - 1);
+    var f: *_KatachiFace = _katachi_face_at(m, k - 1);
     f.material = id;
     return 0;
 }
@@ -278,7 +278,7 @@ fn crossings(m: *KatachiMesh) {
     block(m, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
     block(m, 0.4, 0.0, 0.0, 1.0, 1.0, 1.0);
     for (var i = 0; i < 16; i = i + 1) {
-        var at: *KatachiVertex = _katachi_vertex_at(m, i);
+        var at: *_KatachiVertex = _katachi_vertex_at(m, i);
         at.z = at.z + 0.5 * at.x + 0.25 * at.y;
     }
     var r: KatachiReport;
@@ -316,12 +316,12 @@ fn crossings(m: *KatachiMesh) {
         katachi_drop(m);
         katachi_path_init(&o);
         katachi_path_init(&way);
-        katachi_circle(&o, 0.0, 0.0, 0.1, 8);
-        katachi_to3(&way, 0.0, 0.0, 0.0);
-        katachi_to3(&way, 2.0, 0.0, 0.0);
-        katachi_to3(&way, 2.0, 1.0, 0.0);
-        katachi_to3(&way, 1.0, 1.0, 0.0);
-        katachi_to3(&way, 1.0, -1.0, 0.5 * f64_from(i));
+        katachi_path_circle(&o, 0.0, 0.0, 0.1, 8);
+        katachi_path_to3(&way, 0.0, 0.0, 0.0);
+        katachi_path_to3(&way, 2.0, 0.0, 0.0);
+        katachi_path_to3(&way, 2.0, 1.0, 0.0);
+        katachi_path_to3(&way, 1.0, 1.0, 0.0);
+        katachi_path_to3(&way, 1.0, -1.0, 0.5 * f64_from(i));
         katachi_sweep(m, "pipe", &o, &way, 0);
         katachi_path_drop(&o);
         katachi_path_drop(&way);
@@ -405,12 +405,12 @@ fn walls(m: *KatachiMesh) {
     var o: KatachiPath;
     katachi_drop(m);
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 0.7, 0.0);
-    katachi_to(&o, 0.7, 0.95);
-    katachi_to(&o, 1.0, 0.95);
-    katachi_to(&o, 1.0, 1.0);
-    katachi_to(&o, 0.0, 1.0);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 0.7, 0.0);
+    katachi_path_to(&o, 0.7, 0.95);
+    katachi_path_to(&o, 1.0, 0.95);
+    katachi_path_to(&o, 1.0, 1.0);
+    katachi_path_to(&o, 0.0, 1.0);
     katachi_extrude(m, "step", &o, 1.0);
     katachi_path_drop(&o);
     katachi_thinnest(m, 1, 0.06);

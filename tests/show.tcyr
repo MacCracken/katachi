@@ -55,7 +55,7 @@ fn covers(m: *KatachiMesh, w: *KatachiShow, part, k): i64 {
     var first, count = katachi_show_face(w, part, k);
     var looks: f64[3];
     var c: KatachiChoice;
-    katachi_choose_none(m, part, 0, &c);
+    katachi_choose_none(m, part, KATACHI_FACE, &c);
     katachi_choice_add(m, &c, k, 0);
     var want: f64 = area(m, &c);
     katachi_choice_drop(&c);
@@ -91,9 +91,9 @@ fn things(m: *KatachiMesh, wide: f64) {
     var o: KatachiPath;
     var c: KatachiChoice;
     katachi_path_init(&o);
-    katachi_rectangle(&o, 0.0, 0.0, 4.0 * wide, 4.0);
-    katachi_hole(&o);
-    katachi_circle(&o, 0.5, 0.5, 0.8, 11);
+    katachi_path_rectangle(&o, 0.0, 0.0, 4.0 * wide, 4.0);
+    katachi_path_hole(&o);
+    katachi_path_circle(&o, 0.5, 0.5, 0.8, 11);
     var red = katachi_material(m, "red", 0xC02010, 0.0, 0.5);
     var blue = katachi_material(m, "blue", 0x1020C0, 0.0, 0.5);
     katachi_paint(m, katachi_extrude(m, "plate", &o, 0.3), red);

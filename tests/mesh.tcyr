@@ -51,7 +51,7 @@ fn main() {
     assert_eq(katachi_part(&m, "second"), 2, "the second part is 2");
     assert_eq(katachi_vertex(&m, 5.0, 5.0, 5.0), 0, "vertices are counted from 0 in each part");
     assert_eq(katachi_part_name(&m, 3), 0, "no third part");
-    var v: *KatachiVertex = _katachi_vertex_at(&m, 4);
+    var v: *_KatachiVertex = _katachi_vertex_at(&m, 4);
     assert(v.x == 5.0, "its position");
     katachi_drop(&m);
     assert_eq(size(&m), 0, "nothing is left after a drop");

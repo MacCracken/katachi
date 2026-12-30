@@ -26,9 +26,9 @@ fn is(p, x: f64, y: f64, z: f64): i64 {
 fn not_radial(m: *KatachiMesh, n: *KatachiNormals, sides): i64 {
     var off = 0;
     for (var k = 0; k < sides; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
-            var v: *KatachiVertex = ms_point(m, i);
+            var v: *_KatachiVertex = ms_point(m, i);
             var r: f64 = f64_sqrt(v.x * v.x + v.z * v.z);
             if (is(n.corners + i * 24, v.x / r, 0.0, v.z / r) == 0) { off = off + 1; }
         }
@@ -103,7 +103,7 @@ fn main() {
     katachi_cylinder(&m, "cylinder", 0.3, 1.0, 12);
     katachi_normals(&m, &n);
     assert_eq(not_radial(&m, &n, 12), 0, "the side's corners face straight away from the axis");
-    var f: *KatachiFace = _katachi_face_at(&m, 12);
+    var f: *_KatachiFace = _katachi_face_at(&m, 12);
     var lid = 0;
     for (var i = 0; i < 12; i = i + 1) { lid = lid + is(n.corners + (f.first + i) * 24, 0.0, 1.0, 0.0); }
     assert_eq(lid, 12, "the lid's corners face up");
@@ -130,7 +130,7 @@ fn main() {
     var worst: f64 = 1.0;
     var corners: *KatachiBuf = _katachi_corners(&m);
     for (var i = 0; i < corners.len; i = i + 1) {
-        var v: *KatachiVertex = ms_point(&m, i);
+        var v: *_KatachiVertex = ms_point(&m, i);
         var a: *f64 = _katachi_f64s(n.corners + i * 24);
         var along: f64 = (a[0] * v.x + a[1] * v.y + a[2] * v.z) / 2.0;
         if (along < worst) { worst = along; }

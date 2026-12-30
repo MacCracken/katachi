@@ -4,6 +4,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+What a hand does in a window, and the names that stay.
+
+### Breaking
+- **Many calls have new names.** `bash scripts/rename.sh FOLDER --write` renames them in a project, and [a guide](docs/guides/moving-to-0.6.md) lists them all with what no script can do. Models have the same bytes
+  ([ADR 0032](docs/adr/0032-a-call-says-what-it-is-about.md)).
+  - What draws an outline begins with `path_`: `katachi_path_to`, `_curve`, `_smooth`, `_hole`, `_rectangle`, `_circle`.
+  - `katachi_error_about`, `katachi_formula`, `KatachiSolids` and `KATACHI_ERR_UNKNOWN` were `katachi_error_image`, `katachi_worked`, `KatachiSolid` and `KATACHI_ERR_KNOWN`.
+  - In lists of steps a slider goes from `low` to `high`, a `cut` has a `distance`, a `reduce` an `error` and a `solid_torus` a `tube`, and `choose_these` says `what`.
+  - `katachi_pack` takes `how` before the numbers, as the other calls do.
+  - `katachi_edge_sharp` and `katachi_edge_bend` don't take the part any more: the links know it.
+  - `katachi_sight` and `katachi_steps_explain` return an error code.
+  - Records that only the library uses begin with `_`.
+
+### Added
+- **material, image** — `katachi_material_at` and `katachi_image_at` read a material and a picture: what a window needs to draw them.
+- **params** — `katachi_param_at` reads a parameter or a slider by its number, with its range and its help, for a panel that shows them all.
+- **steps** — what `katachi_steps_explain` writes can be used as a text as it is: a 0 follows it.
+
 ### Fixed
 - **the tool `katachi`** — a project from `katachi new` leaves out the code that it doesn't use: its program is 0.4 MB large instead of 2.6.
 

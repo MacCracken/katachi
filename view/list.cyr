@@ -35,8 +35,7 @@ fn kv_model_drop(d: *KvModel): i64 {
 fn _kv_explain(d: *KvModel): cstring {
     var why: *KatachiBuf = _kv_why(d);
     why.len = 0;
-    if (katachi_steps_explain(_kv_steps(d), why) == 0 || _katachi_buf_bytes(why, "\0",
-        1) == 0) { return "out of memory"; }
+    if (katachi_steps_explain(_kv_steps(d), why) != KATACHI_ERR_NONE) { return "out of memory"; }
     return why.ptr;
 }
 
@@ -98,7 +97,7 @@ fn kv_model_scene(d: *KvModel, s: *KvScene): cstring {
     var ok = _katachi_buf_add(_kv_buf(s, offsetof(KvScene, materials)), n + 2, sizeof(KvMaterial)) != 0;
     ok = ok * (_katachi_buf_add(_kv_buf(s, offsetof(KvScene, groups)), n + 2, sizeof(KvGroup)) != 0);
     if (ok == 0) { return "out of memory"; }
-    for (var i = 1; i <= n; i = i + 1) { _kv_paint(kv_material(s, i - 1), _katachi_material_at(m, i)); }
+    for (var i = 1; i <= n; i = i + 1) { _kv_paint(kv_material(s, i - 1), katachi_material_at(m, i)); }
     _kv_paint(kv_material(s, n), 0);
     var mark: *KvMaterial = kv_material(s, n + 1);
     _kv_paint(mark, 0);

@@ -8,16 +8,16 @@
 # which step it was.
 
 # A thing with a name. kind: a KatachiArgKind, from KATACHI_ARG_PART on. value: its number, or where its record is.
-struct KatachiNamed { name; kind; value; }
+struct _KatachiNamed { name; kind; value; }
 
 # What steps have made so far, besides the mesh.
-struct KatachiStage { names: KatachiBuf; solids: KatachiSolid; }
+struct _KatachiStage { names: KatachiBuf; solids: KatachiSolids; }
 
-fn _katachi_stage_names(g: *KatachiStage): *KatachiBuf { var p = g; return p + offsetof(KatachiStage, names); }
-fn _katachi_stage_solids(g: *KatachiStage): *KatachiSolid { var p = g; return p + offsetof(KatachiStage, solids); }
-fn _katachi_named(g: *KatachiStage, i): *KatachiNamed {
+fn _katachi_stage_names(g: *_KatachiStage): *KatachiBuf { var p = g; return p + offsetof(_KatachiStage, names); }
+fn _katachi_stage_solids(g: *_KatachiStage): *KatachiSolids { var p = g; return p + offsetof(_KatachiStage, solids); }
+fn _katachi_named(g: *_KatachiStage, i): *_KatachiNamed {
     var b: *KatachiBuf = _katachi_stage_names(g);
-    return b.ptr + i * sizeof(KatachiNamed);
+    return b.ptr + i * sizeof(_KatachiNamed);
 }
 
 # Frees a record that a name stands for.
@@ -30,33 +30,33 @@ fn _katachi_record_drop(kind, value): i64 {
 }
 
 # Frees what the stage holds and leaves it empty.
-fn _katachi_stage_drop(g: *KatachiStage): i64 {
+fn _katachi_stage_drop(g: *_KatachiStage): i64 {
     var b: *KatachiBuf = _katachi_stage_names(g);
     for (var i = 0; i < b.len; i = i + 1) {
-        var n: *KatachiNamed = _katachi_named(g, i);
+        var n: *_KatachiNamed = _katachi_named(g, i);
         fl_free(n.name);
         _katachi_record_drop(n.kind, n.value);
     }
     katachi_buf_drop(b);
     katachi_solid_drop(_katachi_stage_solids(g));
-    return memset(g, 0, sizeof(KatachiStage));
+    return memset(g, 0, sizeof(_KatachiStage));
 }
 
 # The thing of this kind and name, or 0. Names are looked for from the last one back: those are used most.
-fn _katachi_stage_find(g: *KatachiStage, kind, name: cstring): *KatachiNamed {
+fn _katachi_stage_find(g: *_KatachiStage, kind, name: cstring): *_KatachiNamed {
     var b: *KatachiBuf = _katachi_stage_names(g);
     for (var i = b.len - 1; i >= 0; i = i - 1) {
-        var n: *KatachiNamed = _katachi_named(g, i);
+        var n: *_KatachiNamed = _katachi_named(g, i);
         if (n.kind == kind) { if (streq(n.name, name) == 1) { return n; } }
     }
     return 0;
 }
 
 # Gives `value` a name: 1, or 0 when memory is refused.
-fn _katachi_stage_name(g: *KatachiStage, kind, name: cstring, value): i64 {
+fn _katachi_stage_name(g: *_KatachiStage, kind, name: cstring, value): i64 {
     var own = _katachi_copy_text(name);
     if (own == 0) { return 0; }
-    var n: *KatachiNamed = _katachi_named_new(g);
+    var n: *_KatachiNamed = _katachi_named_new(g);
     if (n == 0) {
         fl_free(own);
         return 0;
@@ -66,16 +66,16 @@ fn _katachi_stage_name(g: *KatachiStage, kind, name: cstring, value): i64 {
     n.value = value;
     return 1;
 }
-fn _katachi_named_new(g: *KatachiStage): *KatachiNamed {
-    return _katachi_buf_add(_katachi_stage_names(g), 1, sizeof(KatachiNamed));
+fn _katachi_named_new(g: *_KatachiStage): *_KatachiNamed {
+    return _katachi_buf_add(_katachi_stage_names(g), 1, sizeof(_KatachiNamed));
 }
 
 # ── names ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # What `text` stands for among the things of this kind: its number or record, or 0. What the steps have made counts
 # before what the mesh had already.
-fn _katachi_meant(m: *KatachiMesh, g: *KatachiStage, kind, text: cstring): i64 {
-    var n: *KatachiNamed = _katachi_stage_find(g, kind, text);
+fn _katachi_meant(m: *KatachiMesh, g: *_KatachiStage, kind, text: cstring): i64 {
+    var n: *_KatachiNamed = _katachi_stage_find(g, kind, text);
     if (n != 0) { return n.value; }
     if (kind == KATACHI_ARG_PART) { return katachi_part_called(m, text); }
     if (kind == KATACHI_ARG_MATERIAL) {
@@ -91,15 +91,15 @@ const _KATACHI_TAKES_MOST = 12;                      # the most arguments that a
 
 # What a call is made with. words: its arguments. list: numbers for it, and named: how many there were in the last list.
 # made: a new record, its kind and name: 0, or it isn't the stage's yet.
-struct KatachiCallWith { n; words: i64[12]; pool: KatachiPool; many; made; made_kind; made_name; result_kind; }
+struct _KatachiCallWith { n; words: i64[12]; pool: _KatachiPool; many; made; made_kind; made_name; result_kind; }
 
-fn _katachi_with_word(w: *KatachiCallWith, x): i64 {
+fn _katachi_with_word(w: *_KatachiCallWith, x): i64 {
     var p = w;
-    store64(p + offsetof(KatachiCallWith, words) + 8 * w.n, x);
+    store64(p + offsetof(_KatachiCallWith, words) + 8 * w.n, x);
     w.n = w.n + 1;
     return 0;
 }
-fn _katachi_with_pool(w: *KatachiCallWith): *KatachiPool { var p = w; return p + offsetof(KatachiCallWith, pool); }
+fn _katachi_with_pool(w: *_KatachiCallWith): *_KatachiPool { var p = w; return p + offsetof(_KatachiCallWith, pool); }
 
 # Works out one number of step `i`: 1, or 0 with an error noted.
 fn _katachi_step_number(s: *KatachiSteps, i, k, text: cstring, whole, out: *f64): i64 {
@@ -126,8 +126,8 @@ fn _katachi_step_yes(s: *KatachiSteps, i, k, text: cstring): i64 {
 }
 
 # Puts a list of numbers, or names of outlines, into the call: 1, or 0 with an error noted.
-fn _katachi_with_list(s: *KatachiSteps, m: *KatachiMesh, g: *KatachiStage, i, k, a: *KatachiArg, text,
-  w: *KatachiCallWith): i64 {
+fn _katachi_with_list(s: *KatachiSteps, m: *KatachiMesh, g: *_KatachiStage, i, k, a: *KatachiArg, text,
+  w: *_KatachiCallWith): i64 {
     var n = _katachi_elements(text);
     if (w.many >= 0 && a.kind == KATACHI_ARG_NUMBERS && a.many == 0 && n != w.many) {        # a place for each outline
         _katachi_steps_fail(s, KATACHI_ERR_STEP, i, k, text);
@@ -146,7 +146,7 @@ fn _katachi_with_list(s: *KatachiSteps, m: *KatachiMesh, g: *KatachiStage, i, k,
         if (a.kind == KATACHI_ARG_PATHS) {
             to[j] = _katachi_meant(m, g, KATACHI_ARG_PATH, one);
             ok = to[j] != 0;
-            if (ok == 0) { _katachi_steps_fail(s, KATACHI_ERR_KNOWN, i, k, one); }
+            if (ok == 0) { _katachi_steps_fail(s, KATACHI_ERR_UNKNOWN, i, k, one); }
         } else {
             ok = _katachi_step_number(s, i, k, one, a.kind == KATACHI_ARG_WHOLES, &x);
             if (ok == 1 && a.kind == KATACHI_ARG_WHOLES) { to[j] = f64_to(x[0]); }
@@ -160,8 +160,8 @@ fn _katachi_with_list(s: *KatachiSteps, m: *KatachiMesh, g: *KatachiStage, i, k,
 }
 
 # Puts argument `a`, number `k` of step `i`, into the call: 1, or 0 with an error noted.
-fn _katachi_with_arg(s: *KatachiSteps, m: *KatachiMesh, g: *KatachiStage, i, k, a: *KatachiArg, text,
-  w: *KatachiCallWith): i64 {
+fn _katachi_with_arg(s: *KatachiSteps, m: *KatachiMesh, g: *_KatachiStage, i, k, a: *KatachiArg, text,
+  w: *_KatachiCallWith): i64 {
     var x: f64[1];
     if (text == 0 && a.needed == 1) {
         _katachi_steps_fail(s, KATACHI_ERR_STEP, i, k, "it is needed");
@@ -193,7 +193,7 @@ fn _katachi_with_arg(s: *KatachiSteps, m: *KatachiMesh, g: *KatachiStage, i, k, 
     if (a.makes == 0) {
         var is = _katachi_meant(m, g, a.kind, text);
         if (is == 0) {
-            _katachi_steps_fail(s, KATACHI_ERR_KNOWN, i, k, text);
+            _katachi_steps_fail(s, KATACHI_ERR_UNKNOWN, i, k, text);
             return 0;
         }
         _katachi_with_word(w, is);
@@ -205,7 +205,7 @@ fn _katachi_with_arg(s: *KatachiSteps, m: *KatachiMesh, g: *KatachiStage, i, k, 
         return 1;
     }
     if (_katachi_stage_find(g, a.kind, text) != 0) {
-        _katachi_steps_fail(s, KATACHI_ERR_KNOWN, i, k, text);
+        _katachi_steps_fail(s, KATACHI_ERR_UNKNOWN, i, k, text);
         return 0;
     }
     w.made_name = text;
@@ -228,9 +228,9 @@ fn _katachi_with_arg(s: *KatachiSteps, m: *KatachiMesh, g: *KatachiStage, i, k, 
 }
 
 # Calls the function at `f` with the arguments of `w`: what it returns.
-fn _katachi_call_it(f, w: *KatachiCallWith): i64 {
+fn _katachi_call_it(f, w: *_KatachiCallWith): i64 {
     var p = w;
-    var a: *i64 = _katachi_i64s(p + offsetof(KatachiCallWith, words));
+    var a: *i64 = _katachi_i64s(p + offsetof(_KatachiCallWith, words));
     if (w.n == 1) { return fncall1(f, a[0]); }
     if (w.n == 2) { return fncall2(f, a[0], a[1]); }
     if (w.n == 3) { return fncall3(f, a[0], a[1], a[2]); }
@@ -240,21 +240,21 @@ fn _katachi_call_it(f, w: *KatachiCallWith): i64 {
     if (w.n == 7) { return fncall7(f, a[0], a[1], a[2], a[3], a[4], a[5], a[6]); }
     if (w.n == 8) { return fncall8(f, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); }
     # Only a curve in space has more.
-    return katachi_curve3(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
+    return katachi_path_curve3(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
 }
 
 # Runs step `i` of the list on the mesh, with what the steps before have made in `g`: an error code, noted in the list.
 # Formulas have to be ready.
-fn _katachi_play_step(s: *KatachiSteps, i, m: *KatachiMesh, g: *KatachiStage): i64 {
+fn _katachi_play_step(s: *KatachiSteps, i, m: *KatachiMesh, g: *_KatachiStage): i64 {
     var a: *KatachiStep = katachi_steps_step(s, i);
     if (a.off != 0) {
         var off = _katachi_step_yes(s, i, -1, a.off);
         if (off != 0) { return s.error; }
     }
-    var w: KatachiCallWith;
-    memset(&w, 0, sizeof(KatachiCallWith));
+    var w: _KatachiCallWith;
+    memset(&w, 0, sizeof(_KatachiCallWith));
     w.many = -1;
-    var solids: *KatachiSolid = _katachi_stage_solids(g);
+    var solids: *KatachiSolids = _katachi_stage_solids(g);
     var arg: KatachiArg;
     var k = 0;
     var ok = 1;
@@ -277,7 +277,7 @@ fn _katachi_play_step(s: *KatachiSteps, i, m: *KatachiMesh, g: *KatachiStage): i
         var bad = m.error;
         if (bad == KATACHI_ERR_NONE) { bad = solids.error; }
         if (bad == KATACHI_ERR_NONE && line != 0) { bad = katachi_path_error(line); }
-        if (bad != KATACHI_ERR_NONE) { _katachi_steps_fail(s, bad, i, -1, katachi_error_image(m)); }
+        if (bad != KATACHI_ERR_NONE) { _katachi_steps_fail(s, bad, i, -1, katachi_error_about(m)); }
         elif (w.made_name != 0) {
             var kind = w.result_kind;
             var value = got;
@@ -300,8 +300,8 @@ fn _katachi_play_step(s: *KatachiSteps, i, m: *KatachiMesh, g: *KatachiStage): i
 fn katachi_steps_run(s: *KatachiSteps, m: *KatachiMesh, p: *KatachiParams): i64 {
     _katachi_steps_begin(s);
     if (m.error != KATACHI_ERR_NONE) { return _katachi_steps_fail(s, m.error, -1, -1, 0); }
-    var g: KatachiStage;
-    memset(&g, 0, sizeof(KatachiStage));
+    var g: _KatachiStage;
+    memset(&g, 0, sizeof(_KatachiStage));
     var bad = _katachi_formula_begin(p, katachi_steps_sliders(s));
     if (bad != KATACHI_ERR_NONE) { _katachi_steps_fail(s, bad, -1, -1, 0); }
     for (var i = 0; i < katachi_steps_count(s) && s.error == KATACHI_ERR_NONE; i = i + 1) {

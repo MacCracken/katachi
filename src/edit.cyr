@@ -28,14 +28,14 @@ const _KATACHI_BREAK = 0.866025402784439;            # cos 30°, and a hair less
 # vertex it gets), mark (1 when the edge between its two walls is sharp), and 3 f64 at place, where it goes. For each
 # face: mine (1 when chosen) and 3 f64 at looks, its normal, for the chosen ones and their neighbours. base: the part's
 # first corner in the mesh. inset: 1 for an inset, 0 for a push. split, many: only for a bevel, see src/bevel.cyr.
-struct KatachiEdit {
+struct _KatachiEdit {
     links: KatachiLinks; how; inset; part; base; corners; faces; old_vertices; walls; vertices; memory;
     owner; up; chain; border; leave; arrive; fresh; mark; place; normal; uv; mine; looks; users; closed; split; many;
 }
 
-fn _katachi_edit_links(e: *KatachiEdit): *KatachiLinks { var p = e; return p + offsetof(KatachiEdit, links); }
+fn _katachi_edit_links(e: *_KatachiEdit): *KatachiLinks { var p = e; return p + offsetof(_KatachiEdit, links); }
 
-fn _katachi_edit_drop(e: *KatachiEdit): i64 {
+fn _katachi_edit_drop(e: *_KatachiEdit): i64 {
     katachi_links_drop(_katachi_edit_links(e));
     if (e.memory != 0) { fl_free(e.memory); }
     e.memory = 0;
@@ -43,52 +43,52 @@ fn _katachi_edit_drop(e: *KatachiEdit): i64 {
 }
 
 # The first corner of face `k`.
-fn _katachi_edit_first(e: *KatachiEdit, k): i64 {
+fn _katachi_edit_first(e: *_KatachiEdit, k): i64 {
     var l: *KatachiLinks = _katachi_edit_links(e);
     return load64(l.first + 8 * k);
 }
 
 # The corner after `at`, and the one before it, around its face.
-fn _katachi_edit_next(e: *KatachiEdit, at): i64 {
+fn _katachi_edit_next(e: *_KatachiEdit, at): i64 {
     var k = load64(e.owner + 8 * at);
     if (at + 1 == _katachi_edit_first(e, k + 1)) { return _katachi_edit_first(e, k); }
     return at + 1;
 }
-fn _katachi_edit_before(e: *KatachiEdit, at): i64 {
+fn _katachi_edit_before(e: *_KatachiEdit, at): i64 {
     var k = load64(e.owner + 8 * at);
     if (at == _katachi_edit_first(e, k)) { return _katachi_edit_first(e, k + 1) - 1; }
     return at - 1;
 }
 
 # The corner where the edge that starts at `at` starts on its other side, or -1.
-fn _katachi_edit_across(e: *KatachiEdit, at): i64 {
+fn _katachi_edit_across(e: *_KatachiEdit, at): i64 {
     var l: *KatachiLinks = _katachi_edit_links(e);
     return load64(l.other + 8 * at);
 }
 
 # The vertex of corner `at`, by its number in the mesh, and the corner's record.
-fn _katachi_edit_vertex(m: *KatachiMesh, e: *KatachiEdit, at): i64 { return _katachi_corner_vertex(m, e.base + at); }
-fn _katachi_edit_corner(m: *KatachiMesh, e: *KatachiEdit, at): *KatachiCorner {
+fn _katachi_edit_vertex(m: *KatachiMesh, e: *_KatachiEdit, at): i64 { return _katachi_corner_vertex(m, e.base + at); }
+fn _katachi_edit_corner(m: *KatachiMesh, e: *_KatachiEdit, at): *_KatachiCorner {
     return _katachi_corner_at(m, e.base + at);
 }
 
 # The first corner of the fan that corner `at` belongs to, and where that fan goes.
-fn _katachi_fan_of(e: *KatachiEdit, at): i64 { return _katachi_root(_katachi_i64s(e.up), at); }
-fn _katachi_fan_place(e: *KatachiEdit, at): *f64 { return e.place + 24 * _katachi_fan_of(e, at); }
+fn _katachi_fan_of(e: *_KatachiEdit, at): i64 { return _katachi_root(_katachi_i64s(e.up), at); }
+fn _katachi_fan_place(e: *_KatachiEdit, at): *f64 { return e.place + 24 * _katachi_fan_of(e, at); }
 
 # The places in the texture that were worked out for corner `at`: for an inset its own, for a push those of its wall.
-fn _katachi_edit_uv(e: *KatachiEdit, at): *f64 { return e.uv + 32 * at; }
+fn _katachi_edit_uv(e: *_KatachiEdit, at): *f64 { return e.uv + 32 * at; }
 
 # The normal of face `k`: three zeros when it has no area or none was needed. And that of the face of corner `at`.
-fn _katachi_edit_looks(e: *KatachiEdit, k): *f64 { return e.looks + 24 * k; }
-fn _katachi_corner_looks(e: *KatachiEdit, at): *f64 { return _katachi_edit_looks(e, load64(e.owner + 8 * at)); }
+fn _katachi_edit_looks(e: *_KatachiEdit, k): *f64 { return e.looks + 24 * k; }
+fn _katachi_corner_looks(e: *_KatachiEdit, at): *f64 { return _katachi_edit_looks(e, load64(e.owner + 8 * at)); }
 
 # The product of a and b, rounded at each step. hisab's hvec3d_dot is exact to the last bit, and takes a hundred times
 # as long where the two are square to each other. Here most are, and what is asked is only whether they are.
 fn _katachi_dot(a: *f64, b: *f64): f64 { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
 # Notes that the edit can't be done at face `k`. 0.
-fn _katachi_edit_no(m: *KatachiMesh, e: *KatachiEdit, code, k): i64 {
+fn _katachi_edit_no(m: *KatachiMesh, e: *_KatachiEdit, code, k): i64 {
     _katachi_fail(m, code, e.part, k);
     return 0;
 }
@@ -97,15 +97,15 @@ fn _katachi_edit_no(m: *KatachiMesh, e: *KatachiEdit, code, k): i64 {
 
 # Begins the edit `e` of the faces in `c`, `made` being the choice that will name the new faces, or 0: 1, or 0 with an
 # error noted. To be freed with _katachi_edit_drop either way.
-fn _katachi_edit_begin(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *KatachiChoice, e: *KatachiEdit): i64 {
+fn _katachi_edit_begin(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *KatachiChoice, e: *_KatachiEdit): i64 {
     if (_katachi_edit_open(m, c, how, inset, made, e) == 0) { return 0; }
     if (katachi_chosen(c) > 0) { _katachi_edit_fans(m, c, e); }
     return 1;
 }
 
 # The same without the fans.
-fn _katachi_edit_open(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *KatachiChoice, e: *KatachiEdit): i64 {
-    memset(e, 0, sizeof(KatachiEdit));
+fn _katachi_edit_open(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *KatachiChoice, e: *_KatachiEdit): i64 {
+    memset(e, 0, sizeof(_KatachiEdit));
     if (made == c) {
         _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
         return 0;
@@ -122,8 +122,8 @@ fn _katachi_edit_open(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *Kat
     var l: *KatachiLinks = _katachi_edit_links(e);
     if (katachi_chosen(c) == 0) { return 1; }
     if (katachi_links(m, c.part, l) != KATACHI_ERR_NONE) { return 0; }
-    var p: *KatachiPart = _katachi_part_at(m, c.part);
-    var begin: *KatachiFace = _katachi_face_at(m, p.first_face);
+    var p: *_KatachiPart = _katachi_part_at(m, c.part);
+    var begin: *_KatachiFace = _katachi_face_at(m, p.first_face);
     e.how = how;
     e.inset = inset;
     e.part = c.part;
@@ -172,23 +172,23 @@ fn _katachi_edit_open(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *Kat
 
 # Works out the normal of face `k`, unless it is there: 1, or 0 when the face has no area. Only the chosen faces and
 # their neighbours need one.
-fn _katachi_edit_look(m: *KatachiMesh, e: *KatachiEdit, k): i64 {
+fn _katachi_edit_look(m: *KatachiMesh, e: *_KatachiEdit, k): i64 {
     var n: *f64 = _katachi_edit_looks(e, k);
     if (n[0] != 0.0 || n[1] != 0.0 || n[2] != 0.0) { return 1; }
     return _katachi_face_normal(m, _katachi_face_of(m, e.part, k), n);
 }
 
 # 1 when corner `at` is at a vertex where a bevel ends: only one chosen edge leads there.
-fn _katachi_edit_alone(m: *KatachiMesh, e: *KatachiEdit, at): i64 {
+fn _katachi_edit_alone(m: *KatachiMesh, e: *_KatachiEdit, at): i64 {
     if (e.many == 0) { return 0; }
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     return load64(e.many + 8 * (_katachi_edit_vertex(m, e, at) - p.first_vertex)) == 1;
 }
 
 # Finds the borders and the fans, and gives each fan its vertex. In a bevel the borders are the chosen edges, on both of
 # their sides, and where only one of them ends no corners stay together.
-fn _katachi_edit_fans(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+fn _katachi_edit_fans(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     var first_vertex = p.first_vertex;
     var up: *i64 = _katachi_i64s(e.up);
     var chain: *i64 = _katachi_i64s(e.chain);
@@ -266,7 +266,7 @@ fn _katachi_edit_fans(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i64 
 # ── the shape of what comes out ─────────────────────────────────────────────────────────────────────────────────────
 
 # Lets the fan `fan` go by `by` from where its vertex is: 1, or 0 with an error noted when that is too far away.
-fn _katachi_fan_go(m: *KatachiMesh, e: *KatachiEdit, fan, by: *f64): i64 {
+fn _katachi_fan_go(m: *KatachiMesh, e: *_KatachiEdit, fan, by: *f64): i64 {
     var to: *f64 = _katachi_fan_place(e, fan);
     hvec3d_add(to, _katachi_vertex_at(m, _katachi_edit_vertex(m, e, fan)), by);
     for (var i = 0; i < 3; i = i + 1) {
@@ -280,7 +280,7 @@ fn _katachi_fan_go(m: *KatachiMesh, e: *KatachiEdit, fan, by: *f64): i64 {
 
 # 1 when going by `by` takes the fan off each of its faces by `far`, or off none for 0: to a thousand-millionth of the
 # way.
-fn _katachi_fan_even(e: *KatachiEdit, fan, by: *f64, far: f64): i64 {
+fn _katachi_fan_even(e: *_KatachiEdit, fan, by: *f64, far: f64): i64 {
     var hair: f64 = hvec3d_length(by) * 0.000000001;
     for (var at = fan + 1; at > 0; at = load64(e.chain + 8 * (at - 1))) {
         var off: f64 = _katachi_dot(by, _katachi_corner_looks(e, at - 1));
@@ -291,7 +291,7 @@ fn _katachi_fan_even(e: *KatachiEdit, fan, by: *f64, far: f64): i64 {
 
 # The normal of the fan's face that lies least along the unit vector `from`, and 1; or 0 when all of them are that very
 # direction. With `most` 1 it is the one that lies most along `from`, to either side, and 0 when none does.
-fn _katachi_fan_other(e: *KatachiEdit, fan, from: *f64, most, out: *f64): i64 {
+fn _katachi_fan_other(e: *_KatachiEdit, fan, from: *f64, most, out: *f64): i64 {
     var best: f64 = 0.0;
     for (var at = fan + 1; at > 0; at = load64(e.chain + 8 * (at - 1))) {
         var n: *f64 = _katachi_corner_looks(e, at - 1);
@@ -304,7 +304,7 @@ fn _katachi_fan_other(e: *KatachiEdit, fan, from: *f64, most, out: *f64): i64 {
 
 # How a fan goes so that each of its faces ends `far` further out, at `out`: 1, or 0 when no point does that. One plane,
 # two or three have one; with more it takes luck, or a regular shape such as a ball.
-fn _katachi_fan_coat(e: *KatachiEdit, fan, far: f64, out: *f64): i64 {
+fn _katachi_fan_coat(e: *_KatachiEdit, fan, far: f64, out: *f64): i64 {
     var a: *f64 = _katachi_corner_looks(e, fan);
     var b: f64[3];
     var c: f64[3];
@@ -332,7 +332,7 @@ fn _katachi_fan_coat(e: *KatachiEdit, fan, far: f64, out: *f64): i64 {
 
 # The direction of length 1 that lies in the face of corner `at`, square to the edge that starts there, and points into
 # the face: 3 f64 at `out`. 1, or 0 when the edge has no length.
-fn _katachi_edge_inward(m: *KatachiMesh, e: *KatachiEdit, at, out: *f64): i64 {
+fn _katachi_edge_inward(m: *KatachiMesh, e: *_KatachiEdit, at, out: *f64): i64 {
     var along: f64[3];
     _katachi_between(m, _katachi_edit_vertex(m, e, at), _katachi_edit_vertex(m, e, _katachi_edit_next(e, at)), &along);
     hvec3d_cross(out, _katachi_corner_looks(e, at), &along);
@@ -341,7 +341,7 @@ fn _katachi_edge_inward(m: *KatachiMesh, e: *KatachiEdit, at, out: *f64): i64 {
 
 # How a fan with a border goes so that it ends in all of its planes and `width` away from both borders, at `out`: 1, or
 # 0 when no point does that.
-fn _katachi_fan_inset(m: *KatachiMesh, e: *KatachiEdit, fan, width: f64, out: *f64): i64 {
+fn _katachi_fan_inset(m: *KatachiMesh, e: *_KatachiEdit, fan, width: f64, out: *f64): i64 {
     var leave = load64(e.leave + 8 * fan) - 1;
     var arrive = load64(e.arrive + 8 * fan) - 1;
     var p: f64[3];
@@ -366,7 +366,7 @@ fn _katachi_fan_inset(m: *KatachiMesh, e: *KatachiEdit, fan, width: f64, out: *f
 }
 
 # 1 when going by `by` stays in all planes of the fan and leads `width` along both p and q.
-fn _katachi_inset_even(e: *KatachiEdit, fan, by: *f64, p: *f64, q: *f64, width: f64): i64 {
+fn _katachi_inset_even(e: *_KatachiEdit, fan, by: *f64, p: *f64, q: *f64, width: f64): i64 {
     var hair: f64 = hvec3d_length(by) * 0.000000001;
     if (!(f64_abs(_katachi_dot(by, p) - width) <= hair)) { return 0; }
     if (!(f64_abs(_katachi_dot(by, q) - width) <= hair)) { return 0; }
@@ -375,7 +375,7 @@ fn _katachi_inset_even(e: *KatachiEdit, fan, by: *f64, p: *f64, q: *f64, width: 
 
 # For each block of faces that hang together its direction, 4 f64 at `ways` for each face of the part: where the block
 # looks on the whole, each face counting by its area. 1, or 0 with an error noted when it looks nowhere.
-fn _katachi_block_ways(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, ways, blocks: *i64): i64 {
+fn _katachi_block_ways(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit, ways, blocks: *i64): i64 {
     var sum: f64[3];
     for (var k = 0; k < e.faces; k = k + 1) { blocks[k] = k; }
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
@@ -404,7 +404,7 @@ fn _katachi_block_ways(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, ways
 }
 
 # Finds where each fan goes: 1, or 0 with an error noted. For an inset, `far` is its width.
-fn _katachi_edit_go(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, far: f64): i64 {
+fn _katachi_edit_go(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit, far: f64): i64 {
     var by: f64[3];
     var ways = 0;
     var blocks: *i64 = 0;
@@ -484,7 +484,7 @@ fn _katachi_lean(n: *f64, inward: *f64, by: *f64): f64 {
 # 1 when the wall on the edge that starts at corner `at`, whose top goes by `by`, lies on nothing. Around that edge
 # there has to be some air left between the wall and what is on its other side, and something solid behind them. `far`:
 # how far the faces are pushed.
-fn _katachi_wall_free(m: *KatachiMesh, e: *KatachiEdit, at, by: *f64, far: f64): i64 {
+fn _katachi_wall_free(m: *KatachiMesh, e: *_KatachiEdit, at, by: *f64, far: f64): i64 {
     var into: f64[3];
     var there: f64[3];
     var n: *f64 = _katachi_corner_looks(e, at);
@@ -513,7 +513,7 @@ fn _katachi_wall_free(m: *KatachiMesh, e: *KatachiEdit, at, by: *f64, far: f64):
 
 # Looks at the face that each border edge gets: whether it has an area, and for a push whether it lies on another. Their
 # normals go to `normal`. 1, or 0 with an error noted.
-fn _katachi_edit_walls(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, far: f64): i64 {
+fn _katachi_edit_walls(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit, far: f64): i64 {
     var by: f64[3];
     var x: f64[3];
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
@@ -543,7 +543,7 @@ fn _katachi_edit_walls(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, far:
 #
 # An inset is right when this holds. The new faces and the smaller ones then lie the right way around, all of them in
 # one plane, and have the old outline as theirs: so they cover it once, without a gap.
-fn _katachi_edit_shapes(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i64 {
+fn _katachi_edit_shapes(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit): i64 {
     var flat: KatachiPath;
     var was: f64[3];
     var is: f64[3];
@@ -556,26 +556,26 @@ fn _katachi_edit_shapes(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i6
         var right, up = _katachi_flat_axes(_katachi_edit_looks(e, k));
         var points: *KatachiBuf = _katachi_points(&flat);
         points.len = 0;
-        if (_katachi_buf_add(points, n, sizeof(KatachiPoint)) == 0) {
+        if (_katachi_buf_add(points, n, sizeof(_KatachiPoint)) == 0) {
             _katachi_edit_no(m, e, KATACHI_ERR_MEMORY, -1);
             continue;
         }
         var ok = 1;
         var twice: f64 = 0.0;
         var reach: f64 = 0.0;
-        var o: *KatachiPoint = _katachi_point_at(&flat, 0);
+        var o: *_KatachiPoint = _katachi_point_at(&flat, 0);
         for (var j = 0; j < n; j = j + 1) {
             var at = first + j;
             var next = _katachi_edit_next(e, at);
             var from: *f64 = _katachi_fan_place(e, at);
-            var p: *KatachiPoint = _katachi_point_at(&flat, j);
+            var p: *_KatachiPoint = _katachi_point_at(&flat, j);
             p.x = from[right];
             p.y = from[up];
             var x: f64 = p.x - o.x;
             var y: f64 = p.y - o.y;
             if (x * x + y * y > reach) { reach = x * x + y * y; }
             if (j > 1) {
-                var q: *KatachiPoint = _katachi_point_at(&flat, j - 1);
+                var q: *_KatachiPoint = _katachi_point_at(&flat, j - 1);
                 twice = twice + (q.x - o.x) * y - x * (q.y - o.y);
             }
             if (e.inset == 1 && load64(e.border + 8 * at) == 0) { continue; }
@@ -598,7 +598,7 @@ fn _katachi_edit_shapes(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i6
 # other side of that edge goes on over it, as paper is folded around a parcel, and keeps the scale it has there. The
 # edge runs from `top` by `along`, from corner `a` to corner `b` of that face, which has its picture mirrored when
 # `mirrored` is above 0. A face without a place in the texture gives none.
-fn _katachi_fold(top: *f64, along: *f64, a: *KatachiCorner, b: *KatachiCorner, mirrored: f64, low: *f64,
+fn _katachi_fold(top: *f64, along: *f64, a: *_KatachiCorner, b: *_KatachiCorner, mirrored: f64, low: *f64,
   out: *f64): i64 {
     var down: f64[3];
     var long: f64 = hvec3d_length_squared(along);
@@ -627,8 +627,8 @@ fn _katachi_unfold(au: f64, av: f64, bu: f64, bv: f64, mirrored: f64, s: f64, h:
 
 # Lays the texture of the pushed faces on over their walls. The places of a wall's two lower corners go to `uv`. 1, or 0
 # with an error noted.
-fn _katachi_wall_places(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+fn _katachi_wall_places(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     var along: f64[3];
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var k = katachi_chosen_face(c, i);
@@ -636,8 +636,8 @@ fn _katachi_wall_places(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i6
         for (var at = _katachi_edit_first(e, k); at < _katachi_edit_first(e, k + 1); at = at + 1) {
             if (load64(e.border + 8 * at) == 0) { continue; }
             var next = _katachi_edit_next(e, at);
-            var a: *KatachiCorner = _katachi_edit_corner(m, e, at);
-            var b: *KatachiCorner = _katachi_edit_corner(m, e, next);
+            var a: *_KatachiCorner = _katachi_edit_corner(m, e, at);
+            var b: *_KatachiCorner = _katachi_edit_corner(m, e, next);
             var top: *f64 = _katachi_fan_place(e, at);
             hvec3d_sub(&along, _katachi_fan_place(e, next), top);
             var to: *f64 = _katachi_edit_uv(e, at);
@@ -654,7 +654,7 @@ fn _katachi_wall_places(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i6
 # Where the point `x` in the plane of face `k` lies in the texture, at `out`: between its corners, each counting by its
 # mean value coordinate (Hormann, Floater 2006, "Mean value coordinates for arbitrary planar polygons", ACM Transactions
 # on Graphics 25(4)). Where the texture lies evenly on the face, that is the very place where it was.
-fn _katachi_face_place(m: *KatachiMesh, e: *KatachiEdit, k, x: *f64, out: *f64): i64 {
+fn _katachi_face_place(m: *KatachiMesh, e: *_KatachiEdit, k, x: *f64, out: *f64): i64 {
     var first = _katachi_edit_first(e, k);
     var end = _katachi_edit_first(e, k + 1);
     var n: *f64 = _katachi_edit_looks(e, k);
@@ -669,8 +669,8 @@ fn _katachi_face_place(m: *KatachiMesh, e: *KatachiEdit, k, x: *f64, out: *f64):
     # of its corners: the tangent of half the angle under which x sees it.
     for (var at = first; at < end; at = at + 1) {
         var next = _katachi_edit_next(e, at);
-        var a: *KatachiCorner = _katachi_edit_corner(m, e, at);
-        var b: *KatachiCorner = _katachi_edit_corner(m, e, next);
+        var a: *_KatachiCorner = _katachi_edit_corner(m, e, at);
+        var b: *_KatachiCorner = _katachi_edit_corner(m, e, next);
         var to: *f64 = _katachi_vertex_at(m, _katachi_edit_vertex(m, e, next));
         for (var t = 0; t < 3; t = t + 1) { q[t] = to[t] - x[t]; }
         var on: f64 = f64_sqrt(_katachi_dot(&q, &q));
@@ -705,7 +705,7 @@ fn _katachi_face_place(m: *KatachiMesh, e: *KatachiEdit, k, x: *f64, out: *f64):
 
 # Leaves the texture of the faces that are inset where it was: the corners get the places that lay there before. They go
 # to `uv`. 1, or 0 with an error noted.
-fn _katachi_inset_places(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i64 {
+fn _katachi_inset_places(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit): i64 {
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var k = katachi_chosen_face(c, i);
         for (var at = _katachi_edit_first(e, k); at < _katachi_edit_first(e, k + 1); at = at + 1) {
@@ -734,18 +734,18 @@ fn _katachi_even(a: *f64, b: *f64): i64 {
 }
 
 # 1 when the edge between the corners `at` and its other side is marked on either.
-fn _katachi_edit_sharp(m: *KatachiMesh, e: *KatachiEdit, at): i64 {
-    var a: *KatachiCorner = _katachi_edit_corner(m, e, at);
+fn _katachi_edit_sharp(m: *KatachiMesh, e: *_KatachiEdit, at): i64 {
+    var a: *_KatachiCorner = _katachi_edit_corner(m, e, at);
     var other = _katachi_edit_across(e, at);
     if (a.sharp == 1 || other < 0) { return a.sharp; }
-    var b: *KatachiCorner = _katachi_edit_corner(m, e, other);
+    var b: *_KatachiCorner = _katachi_edit_corner(m, e, other);
     return b.sharp;
 }
 
 # Whether the edge between the two walls of a fan is sharp. When the faces below them meet in an edge that bends, the
 # walls go around the same corner, and it is as sharp as that one: the wall on a round thing is round. Else it is sharp
 # when the walls bend by more than 30 degrees.
-fn _katachi_wall_mark(m: *KatachiMesh, e: *KatachiEdit, fan): i64 {
+fn _katachi_wall_mark(m: *KatachiMesh, e: *_KatachiEdit, fan): i64 {
     var leave = load64(e.leave + 8 * fan) - 1;
     var arrive = load64(e.arrive + 8 * fan) - 1;
     if (leave < 0 || arrive < 0) { return 1; }
@@ -766,7 +766,7 @@ fn _katachi_wall_mark(m: *KatachiMesh, e: *KatachiEdit, fan): i64 {
 
 # Whether the edge from the old vertex of a fan to the new one is sharp after an inset. It runs across a face, or along
 # the edge between two that bend, and then it is as sharp as that.
-fn _katachi_inset_mark(m: *KatachiMesh, e: *KatachiEdit, fan): i64 {
+fn _katachi_inset_mark(m: *KatachiMesh, e: *_KatachiEdit, fan): i64 {
     for (var at = fan + 1; at > 0; at = load64(e.chain + 8 * (at - 1))) {
         if (load64(e.border + 8 * (at - 1)) != 0) { continue; }
         var other = _katachi_edit_across(e, at - 1);
@@ -779,7 +779,7 @@ fn _katachi_inset_mark(m: *KatachiMesh, e: *KatachiEdit, fan): i64 {
 
 # 1 when the light breaks between the wall at corner `at` and what lies below it: the old edge was sharp, or it bends by
 # more than 30 degrees now.
-fn _katachi_foot_mark(m: *KatachiMesh, e: *KatachiEdit, at): i64 {
+fn _katachi_foot_mark(m: *KatachiMesh, e: *_KatachiEdit, at): i64 {
     var other = _katachi_edit_across(e, at);
     if (_katachi_edit_sharp(m, e, at) == 1) { return 1; }
     if (other < 0) { return 0; }
@@ -791,7 +791,7 @@ fn _katachi_foot_mark(m: *KatachiMesh, e: *KatachiEdit, at): i64 {
 
 # Sets corner `i` of the mesh.
 fn _katachi_corner_set(m: *KatachiMesh, i, vertex, sharp, u: f64, v: f64): i64 {
-    var c: *KatachiCorner = _katachi_corner_at(m, i);
+    var c: *_KatachiCorner = _katachi_corner_at(m, i);
     c.vertex = vertex;
     c.sharp = sharp;
     c.u = u;
@@ -800,7 +800,7 @@ fn _katachi_corner_set(m: *KatachiMesh, i, vertex, sharp, u: f64, v: f64): i64 {
 }
 
 # Does what was worked out. Only memory can still be missing, and it is taken before anything changes.
-fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, made: *KatachiChoice): i64 {
+fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit, made: *KatachiChoice): i64 {
     var fresh: *i64 = _katachi_i64s(e.fresh);
     var mark: *i64 = _katachi_i64s(e.mark);
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
@@ -823,14 +823,14 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, made: *
         if (made != 0) { katachi_choice_drop(made); }
         return 0;
     }
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     # The vertices. A new one is as the old one was, somewhere else.
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var k = katachi_chosen_face(c, i);
         for (var at = _katachi_edit_first(e, k); at < _katachi_edit_first(e, k + 1); at = at + 1) {
             if (load64(e.up + 8 * at) != at) { continue; }
-            var to: *KatachiVertex = _katachi_vertex_at(m, p.first_vertex + fresh[at]);
-            var from: *KatachiVertex = _katachi_vertex_at(m, _katachi_edit_vertex(m, e, at));
+            var to: *_KatachiVertex = _katachi_vertex_at(m, p.first_vertex + fresh[at]);
+            var from: *_KatachiVertex = _katachi_vertex_at(m, _katachi_edit_vertex(m, e, at));
             to.peak = from.peak;
             memcpy(to, _katachi_fan_place(e, at), 24);
         }
@@ -838,20 +838,20 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, made: *
     # The new faces, while the chosen ones still have their old corners.
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var k = katachi_chosen_face(c, i);
-        var old: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var old: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
         for (var at = _katachi_edit_first(e, k); at < _katachi_edit_first(e, k + 1); at = at + 1) {
             var number = load64(e.border + 8 * at) - 1;
             if (number < 0) { continue; }
             var next = _katachi_edit_next(e, at);
-            var a: *KatachiCorner = _katachi_edit_corner(m, e, at);
-            var b: *KatachiCorner = _katachi_edit_corner(m, e, next);
+            var a: *_KatachiCorner = _katachi_edit_corner(m, e, at);
+            var b: *_KatachiCorner = _katachi_edit_corner(m, e, next);
             var fan_a = _katachi_fan_of(e, at);
             var fan_b = _katachi_fan_of(e, next);
             var over_a = p.first_vertex + fresh[fan_a];
             var over_b = p.first_vertex + fresh[fan_b];
             var uv: *f64 = _katachi_edit_uv(e, at);
             var on: *f64 = _katachi_edit_uv(e, next);
-            var f: *KatachiFace = _katachi_face_at(m, p.first_face + e.faces + number);
+            var f: *_KatachiFace = _katachi_face_at(m, p.first_face + e.faces + number);
             f.first = corner + 4 * number;
             f.count = 4;
             f.material = old.material;
@@ -863,8 +863,8 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, made: *
             if (e.inset == 1) {
                 _katachi_corner_set(m, f.first, a.vertex, a.sharp, a.u, a.v);
                 _katachi_corner_set(m, f.first + 1, b.vertex, mark[fan_b], b.u, b.v);
-                var first: *KatachiCorner = _katachi_corner_at(m, f.first);
-                var second: *KatachiCorner = _katachi_corner_at(m, f.first + 1);
+                var first: *_KatachiCorner = _katachi_corner_at(m, f.first);
+                var second: *_KatachiCorner = _katachi_corner_at(m, f.first + 1);
                 first.quiet = a.quiet;
                 second.quiet = b.quiet;
                 _katachi_corner_set(m, f.first + 2, over_b, 0, on[0], on[1]);
@@ -883,7 +883,7 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, made: *
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var k = katachi_chosen_face(c, i);
         for (var at = _katachi_edit_first(e, k); at < _katachi_edit_first(e, k + 1); at = at + 1) {
-            var a: *KatachiCorner = _katachi_edit_corner(m, e, at);
+            var a: *_KatachiCorner = _katachi_edit_corner(m, e, at);
             var number = load64(e.border + 8 * at) - 1;
             var uv: *f64 = _katachi_edit_uv(e, at);
             var fan = _katachi_fan_of(e, at);
@@ -894,7 +894,7 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, made: *
                 a.v = uv[1];
                 if (number >= 0) { a.sharp = 0; }
             } elif (number >= 0) {
-                var top: *KatachiCorner = _katachi_corner_at(m, corner + 4 * number + 2);
+                var top: *_KatachiCorner = _katachi_corner_at(m, corner + 4 * number + 2);
                 a.sharp = top.sharp;
             }
         }
@@ -916,7 +916,7 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, made: *
 # KATACHI_ERR_FOLD when a wall would lie on its neighbour, as when the top of a box is pushed in along the sides; when a
 # coat can't have the same thickness on all faces around a vertex; or when a face would turn over. An error code.
 fn katachi_extrude_chosen(m: *KatachiMesh, c: *KatachiChoice, how, distance: f64, walls: *KatachiChoice): i64 {
-    var e: KatachiEdit;
+    var e: _KatachiEdit;
     if (_katachi_edit_begin(m, c, how, 0, walls, &e) == 1) {
         if (distance == 0.0 || _katachi_near(distance) == 0) { _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
         elif (katachi_chosen(c) > 0) {
@@ -941,7 +941,7 @@ fn katachi_extrude_chosen(m: *KatachiMesh, c: *KatachiChoice, how, distance: f64
 # KATACHI_ERR_FOLD when there is no room for a rim of that width, or when faces that hang together bend so that it can't
 # be as wide everywhere. An error code.
 fn katachi_inset_chosen(m: *KatachiMesh, c: *KatachiChoice, how, width: f64, rim: *KatachiChoice): i64 {
-    var e: KatachiEdit;
+    var e: _KatachiEdit;
     if (_katachi_edit_begin(m, c, how, 1, rim, &e) == 1) {
         if (_katachi_length(m, width) == 1 && katachi_chosen(c) > 0) {
             var ok = _katachi_edit_go(m, c, &e, width);

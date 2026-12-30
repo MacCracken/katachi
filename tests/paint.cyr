@@ -91,8 +91,8 @@ fn wrong_pixels(m: *KatachiMesh, rounds, backwards, hidden): i64 {
     var out: KatachiBuf;
     katachi_buf_init(&out);
     if (katachi_table(m, "thing", &out, 0) != KATACHI_ERR_NONE) { return -1; }
-    var rows: *i64 = _katachi_i64s(_katachi_words(16 * KATACHI_TABLE_MOST));
-    var n = numbers(&out, rows, 16 * KATACHI_TABLE_MOST) / 16;
+    var rows: *i64 = _katachi_i64s(_katachi_words(16 * KATACHI_MAX_TABLE_TRIANGLES));
+    var n = numbers(&out, rows, 16 * KATACHI_MAX_TABLE_TRIANGLES) / 16;
     # The whole model, for the depth buffer: every triangle, wherever it looks.
     var normals: KatachiNormals;
     katachi_normals(m, &normals);
@@ -126,7 +126,7 @@ fn wrong_pixels(m: *KatachiMesh, rounds, backwards, hidden): i64 {
                 if (i < _katachi_first_triangle(_katachi_face_at(m, owner + 1), owner + 1)) { break; }
                 owner = owner + 1;
             }
-            var f: *KatachiFace = _katachi_face_at(m, owner);
+            var f: *_KatachiFace = _katachi_face_at(m, owner);
             if (f.part == hidden) { continue; }
             for (var k = 0; k < 3; k = k + 1) {
                 _katachi_viewed(m, _katachi_vertex_at(m, _katachi_corner_vertex(m, cut[3 * i + k])), &t + 24 * k);

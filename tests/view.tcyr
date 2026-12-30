@@ -204,7 +204,7 @@ fn main() {
 
     test_group("a face that is missing");
     var fs: *KatachiBuf = _katachi_faces(&m);
-    var p: *KatachiPart = _katachi_part_at(&m, 1);
+    var p: *_KatachiPart = _katachi_part_at(&m, 1);
     fs.len = 5;                                      # the bottom is the last
     p.faces = 5;
     var cs: *KatachiBuf = _katachi_corners(&m);
@@ -216,8 +216,8 @@ fn main() {
 
     test_group("a face that is turned the wrong way");
     katachi_box(&m, "box", 1.0, 1.0, 1.0);
-    var x: *KatachiCorner = _katachi_corner_at(&m, 5);
-    var y: *KatachiCorner = _katachi_corner_at(&m, 7);
+    var x: *_KatachiCorner = _katachi_corner_at(&m, 5);
+    var y: *_KatachiCorner = _katachi_corner_at(&m, 7);
     var t = x.vertex;
     x.vertex = y.vertex;
     y.vertex = t;

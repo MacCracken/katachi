@@ -50,7 +50,7 @@ fn explained(s: *KatachiSteps, want: cstring): i64 {
     katachi_buf_init(&out);
     katachi_steps_explain(s, &out);
     var same = out.len == strlen(want);
-    if (same == 1) { same = memeq(out.ptr, want, out.len) == 1; }
+    if (same == 1) { same = streq(out.ptr, want) == 1; }
     if (same == 0) {
         print(out.ptr, out.len);
         println(" (that is what it says)");

@@ -3,8 +3,8 @@ name = "solids"
 [[entries]]
 slider = "soft"
 value = 0.02
-least = 0
-most = 0.05
+low = 0
+high = 0.05
 
 [[entries]]
 do = "material"
@@ -93,7 +93,7 @@ radius = 0.2
 do = "solid_torus"
 name = "ring"
 radius = 0.15
-thick = 0.07
+tube = 0.07
 
 [[entries]]
 do = "solid_common"
@@ -140,16 +140,16 @@ do = "path"
 name = "corner"
 
 [[entries]]
-do = "to"
+do = "path_to"
 path = "corner"
 
 [[entries]]
-do = "to"
+do = "path_to"
 path = "corner"
 x = 0.2
 
 [[entries]]
-do = "to"
+do = "path_to"
 path = "corner"
 x = 0.2
 y = 0.2

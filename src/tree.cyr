@@ -10,16 +10,16 @@ const _KATACHI_LEAF = 4;                             # so many triangles aren't 
 # triangles, box by box. For each box, in the order in which they are entered: bounds, 6 f64, the lowest and the
 # highest corner; from and to, its triangles in `order`; and skip, the number of the next box when this one is of no
 # interest.
-struct KatachiTree {
-    pool: KatachiPool; triangles; boxes;
+struct _KatachiTree {
+    pool: _KatachiPool; triangles; boxes;
     place: *f64; face: *i64; order: *i64; bounds: *f64; from: *i64; to: *i64; skip: *i64;
 }
 
-fn _katachi_tree_pool(t: *KatachiTree): *KatachiPool { var p = t; return p + offsetof(KatachiTree, pool); }
+fn _katachi_tree_pool(t: *_KatachiTree): *_KatachiPool { var p = t; return p + offsetof(_KatachiTree, pool); }
 
 # Fills in the bounds of the triangles order[from] to order[to - 1], at `out`; or of their middles, when `middles` is
 # 1.
-fn _katachi_tree_bounds(t: *KatachiTree, from, to, middles, out: *f64): i64 {
+fn _katachi_tree_bounds(t: *_KatachiTree, from, to, middles, out: *f64): i64 {
     for (var i = from; i < to; i = i + 1) {
         var p: *f64 = t.place + 9 * t.order[i];
         for (var k = 0; k < 3; k = k + 1) {
@@ -35,7 +35,7 @@ fn _katachi_tree_bounds(t: *KatachiTree, from, to, middles, out: *f64): i64 {
 }
 
 # Divides the triangles order[from] to order[to - 1] in two: where the second half begins. `room` has a word for each.
-fn _katachi_tree_divide(t: *KatachiTree, from, to, deep, room: *i64): i64 {
+fn _katachi_tree_divide(t: *_KatachiTree, from, to, deep, room: *i64): i64 {
     var b: f64[6];
     _katachi_tree_bounds(t, from, to, 1, &b);
     var axis = 0;
@@ -65,9 +65,9 @@ fn _katachi_tree_divide(t: *KatachiTree, from, to, deep, room: *i64): i64 {
 
 # Builds the tree of `part`, or of all parts for KATACHI_ALL, from the triangles at `cut`, as _katachi_cut makes them:
 # 1, or 0 when memory is refused. Its pool is to be dropped either way.
-fn _katachi_tree(m: *KatachiMesh, cut: *i64, part, t: *KatachiTree): i64 {
-    memset(t, 0, sizeof(KatachiTree));
-    var pool: *KatachiPool = _katachi_tree_pool(t);
+fn _katachi_tree(m: *KatachiMesh, cut: *i64, part, t: *_KatachiTree): i64 {
+    memset(t, 0, sizeof(_KatachiTree));
+    var pool: *_KatachiPool = _katachi_tree_pool(t);
     var many = katachi_triangles(m, part);
     t.place = _katachi_take_f64(pool, 9 * many);
     t.face = _katachi_take(pool, many);
@@ -80,7 +80,7 @@ fn _katachi_tree(m: *KatachiMesh, cut: *i64, part, t: *KatachiTree): i64 {
     var waits: *i64 = _katachi_take(pool, 4 * 80);   # what is still to divide: from, to, how deep, and whose skip it is
     if (pool.bad == 1) { return 0; }
     for (var k = 0; k < katachi_faces(m); k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         if (part != KATACHI_ALL && f.part != part) { continue; }
         var first = _katachi_first_triangle(f, k);
         for (var i = first; i < first + f.count - 2; i = i + 1) {
@@ -162,7 +162,7 @@ fn _katachi_meets(p: *f64, o: *f64, d: *f64): f64 {
 
 # The first triangle that the ray from `o` along `d`, of length 1, meets less than `far` away: its number, or -1. How
 # far away it is goes to `at`, unless that is 0: then any triangle will do, and that is quicker.
-fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i64 {
+fn _katachi_first_hit(t: *_KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i64 {
     var over: f64[3];
     var found = -1;
     for (var k = 0; k < 3; k = k + 1) {

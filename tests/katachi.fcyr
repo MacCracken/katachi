@@ -39,14 +39,14 @@ fn outline(o: *KatachiPath) {
     katachi_path_init(o);
     var loops = 1 + below(3);
     for (var l = 0; l < loops; l = l + 1) {
-        if (l > 0) { katachi_hole(o); }
+        if (l > 0) { katachi_path_hole(o); }
         var k = below(8);
         var r: f64 = size() / f64_from(1 + 5 * l);
         var x: f64 = f64_from(below(3)) / 2.0;
-        if (k == 0) { katachi_rectangle(o, x, 0.0, r, size()); }
-        elif (k == 1) { katachi_circle(o, x, 0.0, r, count()); }
+        if (k == 0) { katachi_path_rectangle(o, x, 0.0, r, size()); }
+        elif (k == 1) { katachi_path_circle(o, x, 0.0, r, count()); }
         elif (k == 2) {
-            for (var i = below(6); i >= 0; i = i - 1) { katachi_to(o, f64_from(below(5)), f64_from(below(5))); }
+            for (var i = below(6); i >= 0; i = i - 1) { katachi_path_to(o, f64_from(below(5)), f64_from(below(5))); }
         } else {
             var n = 3 + below(9);
             var s: f64[1];
@@ -55,10 +55,10 @@ fn outline(o: *KatachiPath) {
                 _katachi_circle(i, n, &s, &c);
                 var far: f64 = r * (0.5 + f64_from(below(100)) / 100.0);
                 if (k == 3 && i > 0) {
-                    katachi_curve(o, x + r, r, x - r, size(), x + far * c[0], far * s[0], below(5));
+                    katachi_path_curve(o, x + r, r, x - r, size(), x + far * c[0], far * s[0], below(5));
                 }
-                else { katachi_to(o, x + far * c[0], far * s[0]); }
-                if (below(4) == 0) { katachi_smooth(o); }
+                else { katachi_path_to(o, x + far * c[0], far * s[0]); }
+                if (below(4) == 0) { katachi_path_smooth(o); }
             }
         }
     }
@@ -75,8 +75,10 @@ fn solid(m: *KatachiMesh, k) {
     if (k == 1) { katachi_lathe(m, "turned", &o, count()); }
     if (k == 2) {
         for (var i = below(6); i >= 0; i = i - 1) {
-            katachi_to3(&way, 3.0 * size(), f64_from(below(3)), 3.0 * f64_from(below(4)));
-            if (below(3) == 0) { katachi_curve3(&way, 1.0, 2.0, 3.0, size(), 0.0, 9.0, 0.0, size(), 12.0, below(7)); }
+            katachi_path_to3(&way, 3.0 * size(), f64_from(below(3)), 3.0 * f64_from(below(4)));
+            if (below(3) == 0) {
+                katachi_path_curve3(&way, 1.0, 2.0, 3.0, size(), 0.0, 9.0, 0.0, size(), 12.0, below(7));
+            }
         }
         katachi_sweep(m, "pipe", &o, &way, below(2));
     }
@@ -166,11 +168,11 @@ fn loose(m: *KatachiMesh, part): (i64, i64) {
 fn mesh_sum(m: *KatachiMesh): i64 {
     var sum = 0xCBF29CE484222325;
     var b: *KatachiBuf = _katachi_vertices(m);
-    for (var i = 0; i < b.len * sizeof(KatachiVertex); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
+    for (var i = 0; i < b.len * sizeof(_KatachiVertex); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
     b = _katachi_corners(m);
-    for (var i = 0; i < b.len * sizeof(KatachiCorner); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
+    for (var i = 0; i < b.len * sizeof(_KatachiCorner); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
     b = _katachi_faces(m);
-    for (var i = 0; i < b.len * sizeof(KatachiFace); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
+    for (var i = 0; i < b.len * sizeof(_KatachiFace); i = i + 8) { sum = (sum ^ load64(b.ptr + i)) * 0x100000001B3; }
     return sum;
 }
 
@@ -313,7 +315,7 @@ fn cut(m: *KatachiMesh, part) {
         broken = broken + new_and_crowded(m, &made, had);
     }
     if (good == 1 && writable(m) == 0) { broken = broken + 1; }
-    if (made.edges == 0) { katachi_paint_chosen(m, &made, 1); } else { katachi_sharpen_chosen(m, &made); }
+    if (made.what == KATACHI_FACE) { katachi_paint_chosen(m, &made, 1); } else { katachi_sharpen_chosen(m, &made); }
     if (m.error == KATACHI_ERR_CHOICE) { broken = broken + 1; }
     m.error = KATACHI_ERR_NONE;
     return katachi_choice_drop(&made);
@@ -430,7 +432,7 @@ fn lay(m: *KatachiMesh, part) {
     var held: KatachiBuf;
     var b: *KatachiBuf = _katachi_corners(m);
     katachi_buf_init(&held);
-    if (_katachi_buf_bytes(&held, b.ptr, b.len * sizeof(KatachiCorner)) == 0) { return 0; }
+    if (_katachi_buf_bytes(&held, b.ptr, b.len * sizeof(_KatachiCorner)) == 0) { return 0; }
     var bad = katachi_unwrap(m, &seams, stretch, wide, &made);
     if (bad != KATACHI_ERR_NONE) {
         unedited = unedited + 1;
@@ -450,7 +452,7 @@ fn lay(m: *KatachiMesh, part) {
         var r: KatachiReport;
         if (good == 1) {
             for (var i = 1; i <= katachi_parts(m); i = i + 1) {      # this part alone; the flags are for that only
-                var o: *KatachiPart = _katachi_part_at(m, i);
+                var o: *_KatachiPart = _katachi_part_at(m, i);
                 o.textured = 0;
             }
             katachi_textured(m, part, 1);
@@ -459,11 +461,11 @@ fn lay(m: *KatachiMesh, part) {
                 katachi_report_drop(&r);
             }
             m.error = KATACHI_ERR_NONE;
-            var q: *KatachiPart = _katachi_part_at(m, part);
+            var q: *_KatachiPart = _katachi_part_at(m, part);
             q.textured = 0;
         }
         for (var i = 0; i < b.len; i = i + 1) {      # with the old places back, all is as it was
-            var at = i * sizeof(KatachiCorner) + offsetof(KatachiCorner, u);
+            var at = i * sizeof(_KatachiCorner) + offsetof(_KatachiCorner, u);
             memcpy(b.ptr + at, held.ptr + at, 16);
         }
         if (mesh_sum(m) != before) { broken = broken + 1; }
@@ -487,7 +489,7 @@ fn light(m: *KatachiMesh, part) {
     var held: KatachiBuf;
     var b: *KatachiBuf = _katachi_corners(m);
     katachi_buf_init(&held);
-    if (_katachi_buf_bytes(&held, b.ptr, b.len * sizeof(KatachiCorner)) == 0) { return 0; }
+    if (_katachi_buf_bytes(&held, b.ptr, b.len * sizeof(_KatachiCorner)) == 0) { return 0; }
     var bright: f64 = size() / 4.0;
     var bad = 0;
     if (below(2) == 0) { bad = katachi_light_sky(m, part, bright, size(), below(40)); }
@@ -508,7 +510,7 @@ fn light(m: *KatachiMesh, part) {
     if (good == 1 && writable(m) == 0) { broken = broken + 1; }
     if (below(2) == 0) { return katachi_buf_drop(&held); }       # it may stay, and go into the file
     for (var i = 0; i < b.len; i = i + 1) {
-        var at = i * sizeof(KatachiCorner) + offsetof(KatachiCorner, lit);
+        var at = i * sizeof(_KatachiCorner) + offsetof(_KatachiCorner, lit);
         store64(b.ptr + at, load64(held.ptr + at));
     }
     if (mesh_sum(m) != before) { broken = broken + 1; }
@@ -582,7 +584,7 @@ fn pack(m: *KatachiMesh) {
     var gap = below(texels / 8 + 2);
     var material = KATACHI_ALL;
     if (below(4) == 0) { material = below(3); }
-    var bad = katachi_pack(m, material, texels, gap, below(2));
+    var bad = katachi_pack(m, material, below(2), texels, gap);
     if (bad != KATACHI_ERR_NONE) {
         unedited = unedited + 1;
         if (mesh_sum(m) != before) { broken = broken + 1; }
@@ -593,10 +595,10 @@ fn pack(m: *KatachiMesh) {
     var rim: f64 = f64_from(gap) / f64_from(texels) - 0.000000001;
     var out = 0;
     for (var k = 0; k < katachi_faces(m); k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         if (material != KATACHI_ALL && f.material != material) { continue; }
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
-            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var c: *_KatachiCorner = _katachi_corner_at(m, i);
             if (!(c.u >= rim && c.u <= 1.0 - rim && c.v >= rim && c.v <= 1.0 - rim)) { out = out + 1; }
         }
     }
@@ -610,7 +612,7 @@ fn pack(m: *KatachiMesh) {
     }
     m.error = KATACHI_ERR_NONE;
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
-        var p: *KatachiPart = _katachi_part_at(m, i);
+        var p: *_KatachiPart = _katachi_part_at(m, i);
         p.textured = 0;
     }
     return 0;
@@ -621,7 +623,7 @@ fn thin(m: *KatachiMesh): i64 {
     var least: f64 = 1000000000000.0;
     var most: f64 = 0.0;
     for (var k = 0; k < katachi_faces(m); k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
             for (var j = f.first; j < i; j = j + 1) {
                 var a: f64[3];
@@ -778,7 +780,7 @@ fn consistent(m: *KatachiMesh, wrote): i64 {
     var ok = 1;
     if (bad == KATACHI_ERR_NONE) {
         tables = tables + 1;
-        ok = told.most <= told.triangles && told.triangles <= KATACHI_TABLE_MOST && out.len > 0;
+        ok = told.most <= told.triangles && told.triangles <= KATACHI_MAX_TABLE_TRIANGLES && out.len > 0;
     } elif (out.len != 0) { ok = 0; }
     katachi_buf_drop(&out);
     return ok;
@@ -834,7 +836,7 @@ fn picked(m: *KatachiMesh): i64 {
             eye[k] = size() - size();
             way[k] = -eye[k] + (size() - size()) / 4.0;
         }
-        if (katachi_sight(&s, &eye, &way, size() / 10.0, size() / 30.0) == 0) { continue; }
+        if (katachi_sight(&s, &eye, &way, size() / 10.0, size() / 30.0) != KATACHI_ERR_NONE) { continue; }
         looks = looks + 1;
         for (var what = KATACHI_FACE; what <= KATACHI_VERTEX; what = what + 1) {
             var got = katachi_pick(&w, &s, what, &hit);

@@ -121,6 +121,13 @@ fn pictures(m: *KatachiMesh, a) {
     katachi_map(m, wood, KATACHI_COLOR_MAP, png, PNG_LENGTH);
     katachi_map(m, wood, KATACHI_ORM_MAP, jpeg, 14);
     katachi_map(m, gold, KATACHI_COLOR_MAP, png, PNG_LENGTH);
+    var look: *KatachiMaterial = katachi_material_at(m, wood);
+    var one: *KatachiImage = katachi_image_at(m, look.color_map);
+    var two: *KatachiImage = katachi_image_at(m, look.orm_map);
+    assert_eq(one.sort * 10 + two.sort, 10 * KATACHI_PNG + KATACHI_JPEG, "each picture says what it is");
+    assert_eq(one.len * 100 + two.len, 100 * PNG_LENGTH + 14, "...and how long");
+    assert_eq(memeq(one.bytes, png, PNG_LENGTH) * 10 + memeq(two.bytes, jpeg, 14), 11, "...and has the bytes");
+    assert_eq(katachi_image_at(m, 0) + katachi_image_at(m, 3), 0, "there are two, from 1 on");
     assert_eq(katachi_error(m), KATACHI_ERR_NONE, "a PNG, a JPEG, and the PNG again");
     assert_eq(katachi_images(m), 2, "...which are two pictures");
     katachi_glb(m, &out, &told);
@@ -219,15 +226,15 @@ fn files(m: *KatachiMesh) {
     katachi_images_in(m, "examples/textures");
     assert_eq(katachi_map_file(m, 1, KATACHI_ORM_MAP, "oak-orm.png"), 0, "from another folder");
     assert_eq(katachi_images(m), 2, "two pictures");
-    assert_eq(katachi_error_image(m), 0, "none is lost");
+    assert_eq(katachi_error_about(m), 0, "none is lost");
     katachi_map_file(m, 1, KATACHI_NORMAL_MAP, "no-such.png");
     assert_eq(katachi_error(m), KATACHI_ERR_IMAGE, "one that isn't there");
-    assert_eq(streq(katachi_error_image(m), "no-such.png"), 1, "...is named");
+    assert_eq(streq(katachi_error_about(m), "no-such.png"), 1, "...is named");
     katachi_drop(m);
     katachi_material(m, "oak", 0xFFFFFF, 0.0, 1.0);
     katachi_map_file(m, 1, KATACHI_COLOR_MAP, "VERSION");
     assert_eq(katachi_error(m), KATACHI_ERR_IMAGE, "a file that is no picture");
-    assert_eq(streq(katachi_error_image(m), "VERSION"), 1, "...is named as well");
+    assert_eq(streq(katachi_error_about(m), "VERSION"), 1, "...is named as well");
     katachi_drop(m);
 
     test_group("what is refused");

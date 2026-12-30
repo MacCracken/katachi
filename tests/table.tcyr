@@ -15,12 +15,12 @@ fn has(text: *KatachiBuf, s: cstring): i64 {
 fn things(m: *KatachiMesh) {
     var from: KatachiPath;
     katachi_path_init(&from);
-    katachi_to(&from, 0.0, 0.0);
-    katachi_to(&from, 1.0, 0.0);
-    katachi_to(&from, 1.4, 1.0);
-    katachi_to(&from, 1.25, 1.0);
-    katachi_to(&from, 0.85, 0.2);
-    katachi_to(&from, 0.0, 0.2);
+    katachi_path_to(&from, 0.0, 0.0);
+    katachi_path_to(&from, 1.0, 0.0);
+    katachi_path_to(&from, 1.4, 1.0);
+    katachi_path_to(&from, 1.25, 1.0);
+    katachi_path_to(&from, 0.85, 0.2);
+    katachi_path_to(&from, 0.0, 0.2);
     katachi_lathe(m, "tub", &from, 7);
     katachi_move(m, katachi_box(m, "crate", 0.5, 0.6, 0.5), -0.35, 0.55, 0.1);
     katachi_move(m, katachi_sphere(m, "ball", 0.28, 8, 5), 0.4, 0.55, -0.1);

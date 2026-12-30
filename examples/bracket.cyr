@@ -19,7 +19,7 @@ fn declare(p: *KatachiParams) {
 }
 
 # A hole for a screw with a flat head, down from y = 0.
-fn screw(s: *KatachiSolid) {
+fn screw(s: *KatachiSolids) {
     var shaft = katachi_solid_cylinder(s, 0.003, 0.05);
     var head = katachi_solid_cone(s, 0.003, 0.0063, 0.0033);
     katachi_solid_move(s, head, 0.0, -0.00165, 0.0);
@@ -34,7 +34,7 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     var soft: f64 = katachi_param(p, "soft");
     var paint = katachi_material(m, "paint", 0x2F5D7C, 0.0, 0.45);
     var steel = katachi_material(m, "steel", 0xB9BCC0, 1.0, 0.3);
-    var s: KatachiSolid;
+    var s: KatachiSolids;
     katachi_solid_init(&s);
 
     var plate = katachi_solid_grow(&s, katachi_solid_box(&s, length - 0.004, 0.006, 0.066), 0.002);
@@ -44,10 +44,10 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     katachi_solid_move(&s, boss, 0.0, 0.05, 0.0);
     var o: KatachiPath;                              # the foot under the boss, narrower at the top
     katachi_path_init(&o);
-    katachi_to(&o, -0.03, 0.005);
-    katachi_to(&o, 0.03, 0.005);
-    katachi_to(&o, 0.018, 0.05);
-    katachi_to(&o, -0.018, 0.05);
+    katachi_path_to(&o, -0.03, 0.005);
+    katachi_path_to(&o, 0.03, 0.005);
+    katachi_path_to(&o, 0.018, 0.05);
+    katachi_path_to(&o, -0.018, 0.05);
     var foot = katachi_solid_extrude(&s, &o, 0.02);
     katachi_path_drop(&o);
 

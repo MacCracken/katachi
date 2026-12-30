@@ -14,34 +14,34 @@
 # edge, because two strips meet in a mitre, the same numbers give the slanting section of the same cylinder.
 
 # The most steps.
-const KATACHI_MAX_STEPS = 64;
+const KATACHI_MAX_BEVEL_STEPS = 64;
 
-# A bevel at work, beside the KatachiEdit of the faces around it. split: for each corner of the part 1 when the edge
-# that starts there is chosen. many: for each vertex, how many chosen edges end there. ends: a KatachiBevelEnd for each
+# A bevel at work, beside the _KatachiEdit of the faces around it. split: for each corner of the part 1 when the edge
+# that starts there is chosen. many: for each vertex, how many chosen edges end there. ends: a _KatachiBevelEnd for each
 # end of each chosen edge. profiles: for each end the numbers of the steps + 1 vertices there. at: for each vertex the
 # first three of its ends + 1. faces: how many the part had.
-struct KatachiBevel {
-    draft: KatachiDraft; near: KatachiChoice; steps; width: f64; split; many; ends; profiles; at; faces;
+struct _KatachiBevel {
+    draft: _KatachiDraft; near: KatachiChoice; steps; width: f64; split; many; ends; profiles; at; faces;
 }
 
 # One end of a chosen edge. vertex: where it is. own, other: the fans there on the side of the face that names the
 # edge, and on the other side. first: the corner where the edge starts in the former. start: 1 for the end where it
 # starts there. turn: by how much it bends, in radians. inner: 1 for an inner edge.
-struct KatachiBevelEnd { edge; start; vertex; own; other; first; turn: f64; inner; }
+struct _KatachiBevelEnd { edge; start; vertex; own; other; first; turn: f64; inner; }
 
-fn _katachi_bevel_draft(b: *KatachiBevel): *KatachiDraft { var p = b; return p + offsetof(KatachiBevel, draft); }
-fn _katachi_bevel_near(b: *KatachiBevel): *KatachiChoice { var p = b; return p + offsetof(KatachiBevel, near); }
+fn _katachi_bevel_draft(b: *_KatachiBevel): *_KatachiDraft { var p = b; return p + offsetof(_KatachiBevel, draft); }
+fn _katachi_bevel_near(b: *_KatachiBevel): *KatachiChoice { var p = b; return p + offsetof(_KatachiBevel, near); }
 
 # End number `i`: 2 for each chosen edge, the one where it starts first. And the vertices there, from the side of the
 # face that names the edge to the other: steps + 1 words.
-fn _katachi_bevel_end(b: *KatachiBevel, i): *KatachiBevelEnd { return b.ends + i * sizeof(KatachiBevelEnd); }
-fn _katachi_bevel_profile(b: *KatachiBevel, i): *i64 { return b.profiles + 8 * (b.steps + 1) * i; }
+fn _katachi_bevel_end(b: *_KatachiBevel, i): *_KatachiBevelEnd { return b.ends + i * sizeof(_KatachiBevelEnd); }
+fn _katachi_bevel_profile(b: *_KatachiBevel, i): *i64 { return b.profiles + 8 * (b.steps + 1) * i; }
 
 # Number `i` of the ends at vertex `v`, or -1.
-fn _katachi_bevel_at(b: *KatachiBevel, v, i): i64 { return load64(b.at + 8 * (3 * v + i)) - 1; }
+fn _katachi_bevel_at(b: *_KatachiBevel, v, i): i64 { return load64(b.at + 8 * (3 * v + i)) - 1; }
 
 # Frees what the bevel holds.
-fn _katachi_bevel_drop(b: *KatachiBevel): i64 {
+fn _katachi_bevel_drop(b: *_KatachiBevel): i64 {
     _katachi_draft_drop(_katachi_bevel_draft(b));
     katachi_choice_drop(_katachi_bevel_near(b));
     if (b.split != 0) { fl_free(b.split); }
@@ -61,15 +61,15 @@ fn _katachi_bevel_drop(b: *KatachiBevel): i64 {
 
 # Marks the chosen edges and the vertices at their ends, and chooses the faces that have one of these. An error code:
 # KATACHI_ERR_FOLD when one of the edges there doesn't have two faces, or more than three chosen ones meet in a vertex.
-fn _katachi_bevel_mark(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel): i64 {
+fn _katachi_bevel_mark(m: *KatachiMesh, c: *KatachiChoice, b: *_KatachiBevel): i64 {
     var l: KatachiLinks;
-    var p: *KatachiPart = _katachi_part_at(m, c.part);
+    var p: *_KatachiPart = _katachi_part_at(m, c.part);
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
     b.faces = p.faces;
     b.split = _katachi_words(l.corners);
     b.many = _katachi_words(p.vertices);
     b.at = _katachi_words(3 * p.vertices);
-    b.ends = _katachi_words(2 * katachi_chosen(c) * sizeof(KatachiBevelEnd) / 8);
+    b.ends = _katachi_words(2 * katachi_chosen(c) * sizeof(_KatachiBevelEnd) / 8);
     b.profiles = _katachi_words(2 * katachi_chosen(c) * (b.steps + 1));
     var split: *i64 = _katachi_i64s(b.split);
     var many: *i64 = _katachi_i64s(b.many);
@@ -83,7 +83,7 @@ fn _katachi_bevel_mark(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel): i6
         if (load64(l.many + 8 * at) != 2) { bad = KATACHI_ERR_FOLD; continue; }
         split[at] = 1;
         split[load64(l.other + 8 * at)] = 1;
-        var x: *KatachiBevelEnd = _katachi_bevel_end(b, i);
+        var x: *_KatachiBevelEnd = _katachi_bevel_end(b, i);
         x.edge = i / 2;
         x.start = 1 - i % 2;
         x.first = at;
@@ -115,7 +115,7 @@ fn _katachi_bevel_mark(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel): i6
 
 # How a fan at the end of a single chosen edge goes, at `out`: along the edge between its face and the third one there,
 # until it is `width` away from the chosen one. 1, or 0 when it never is.
-fn _katachi_bevel_slide(m: *KatachiMesh, e: *KatachiEdit, fan, width: f64, out: *f64): i64 {
+fn _katachi_bevel_slide(m: *KatachiMesh, e: *_KatachiEdit, fan, width: f64, out: *f64): i64 {
     var into: f64[3];
     var edge = load64(e.leave + 8 * fan) - 1;
     var to = _katachi_edit_before(e, fan);           # the chosen edge leaves here, so the other one arrives
@@ -132,9 +132,9 @@ fn _katachi_bevel_slide(m: *KatachiMesh, e: *KatachiEdit, fan, width: f64, out: 
 }
 
 # Finds where each fan goes: 1, or 0 with an error noted.
-fn _katachi_bevel_go(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit): i64 {
+fn _katachi_bevel_go(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit): i64 {
     var near: *KatachiChoice = _katachi_bevel_near(b);
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     var many: *i64 = _katachi_i64s(b.many);
     var by: f64[3];
     for (var i = 0; i < katachi_chosen(near); i = i + 1) {
@@ -158,11 +158,11 @@ fn _katachi_bevel_go(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit): i64 {
 }
 
 # Finds the fans at both ends of each chosen edge, and by how much it bends.
-fn _katachi_bevel_ends(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel, e: *KatachiEdit): i64 {
+fn _katachi_bevel_ends(m: *KatachiMesh, c: *KatachiChoice, b: *_KatachiBevel, e: *_KatachiEdit): i64 {
     var x: f64[3];
     var into: f64[3];
     for (var i = 0; i < 2 * katachi_chosen(c); i = i + 1) {
-        var end: *KatachiBevelEnd = _katachi_bevel_end(b, i);
+        var end: *_KatachiBevelEnd = _katachi_bevel_end(b, i);
         var over = _katachi_edit_across(e, end.first);
         # The other face runs along the edge the other way.
         if (end.start == 1) {
@@ -204,8 +204,8 @@ fn _katachi_profile_point(o: *f64, from: *f64, to: *f64, turn: f64, t: f64, out:
 
 # The point that the profile of end `i` goes around, at `out`: the old vertex, or where three edges meet the point on
 # the old edge that is as far along as the middle between the profile's ends.
-fn _katachi_bevel_around(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, i, out: *f64): i64 {
-    var x: *KatachiBevelEnd = _katachi_bevel_end(b, i);
+fn _katachi_bevel_around(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit, i, out: *f64): i64 {
+    var x: *_KatachiBevelEnd = _katachi_bevel_end(b, i);
     var v: *f64 = _katachi_vertex_at(m, _katachi_edit_vertex(m, e, x.own));
     var along: f64[3];
     var middle: f64[3];
@@ -224,19 +224,19 @@ fn _katachi_bevel_around(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, i, 
 
 # Puts the vertices of all profiles into the new part. Two edges that meet in a mitre share one, which needs the same
 # bend at both when it is round. An error code.
-fn _katachi_bevel_profiles(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel, e: *KatachiEdit): i64 {
-    var d: *KatachiDraft = _katachi_bevel_draft(b);
+fn _katachi_bevel_profiles(m: *KatachiMesh, c: *KatachiChoice, b: *_KatachiBevel, e: *_KatachiEdit): i64 {
+    var d: *_KatachiDraft = _katachi_bevel_draft(b);
     var o: f64[3];
     var p: f64[3];
     for (var i = 0; i < 2 * katachi_chosen(c); i = i + 1) {
-        var x: *KatachiBevelEnd = _katachi_bevel_end(b, i);
+        var x: *_KatachiBevelEnd = _katachi_bevel_end(b, i);
         var to: *i64 = _katachi_bevel_profile(b, i);
         var n = b.steps;
         to[0] = load64(e.fresh + 8 * x.own);
         to[n] = load64(e.fresh + 8 * x.other);
         var twin = _katachi_bevel_at(b, x.vertex, 0);
         if (load64(b.many + 8 * x.vertex) == 2 && twin != i) {
-            var y: *KatachiBevelEnd = _katachi_bevel_end(b, twin);
+            var y: *_KatachiBevelEnd = _katachi_bevel_end(b, twin);
             var from: *i64 = _katachi_bevel_profile(b, twin);
             var same = y.own == x.own && y.other == x.other;
             if (same == 0 && (y.own != x.other || y.other != x.own)) { return KATACHI_ERR_FOLD; }
@@ -258,8 +258,8 @@ fn _katachi_bevel_profiles(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel,
 
 # Vertex number `j` of the profile of end `i`, counted the way in which the third face there runs along it, or a patch:
 # a strip runs the other way.
-fn _katachi_bevel_against(b: *KatachiBevel, i, j): i64 {
-    var x: *KatachiBevelEnd = _katachi_bevel_end(b, i);
+fn _katachi_bevel_against(b: *_KatachiBevel, i, j): i64 {
+    var x: *_KatachiBevelEnd = _katachi_bevel_end(b, i);
     var from: *i64 = _katachi_bevel_profile(b, i);
     if (x.start == 1) { return from[b.steps - j]; }
     return from[j];
@@ -270,19 +270,19 @@ fn _katachi_bevel_against(b: *KatachiBevel, i, j): i64 {
 # Writes the faces of the part into the new one, those around the bevel with their new corners. The picture stays where
 # it was. At `normal` each corner keeps two words, the first and the last of the vertices that it has become. An error
 # code.
-fn _katachi_bevel_faces(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit): i64 {
-    var d: *KatachiDraft = _katachi_bevel_draft(b);
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+fn _katachi_bevel_faces(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit): i64 {
+    var d: *_KatachiDraft = _katachi_bevel_draft(b);
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     var uv: f64[2];
     for (var k = 0; k < e.faces && d.bad == KATACHI_ERR_NONE; k = k + 1) {
         if (load64(e.mine + 8 * k) == 0) {
             _katachi_draft_old_face(m, e.part, k, d);
             continue;
         }
-        var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
         _katachi_draft_face(d, f.material);
         for (var at = _katachi_edit_first(e, k); at < _katachi_edit_first(e, k + 1); at = at + 1) {
-            var c: *KatachiCorner = _katachi_edit_corner(m, e, at);
+            var c: *_KatachiCorner = _katachi_edit_corner(m, e, at);
             var fan = _katachi_fan_of(e, at);
             var v = c.vertex - p.first_vertex;
             var sharp = c.sharp;
@@ -315,7 +315,7 @@ fn _katachi_bevel_faces(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit): i64
 }
 
 # 1 when corner `at` doesn't stay where it is, `n` being above 0 when it becomes several.
-fn _katachi_edit_moved(m: *KatachiMesh, e: *KatachiEdit, at, n): i64 {
+fn _katachi_edit_moved(m: *KatachiMesh, e: *_KatachiEdit, at, n): i64 {
     if (n > 0) { return 1; }
     var v: *f64 = _katachi_vertex_at(m, _katachi_edit_vertex(m, e, at));
     return memeq(v, _katachi_fan_place(e, at), 24) == 0;
@@ -323,8 +323,8 @@ fn _katachi_edit_moved(m: *KatachiMesh, e: *KatachiEdit, at, n): i64 {
 
 # Looks at these faces as they are now: each edge has to run the way it did, and none may turn over, cross itself or
 # lose its area. An error code, and the face at `which`.
-fn _katachi_bevel_shapes(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, which: *i64): i64 {
-    var d: *KatachiDraft = _katachi_bevel_draft(b);
+fn _katachi_bevel_shapes(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit, which: *i64): i64 {
+    var d: *_KatachiDraft = _katachi_bevel_draft(b);
     var near: *KatachiChoice = _katachi_bevel_near(b);
     var was: f64[3];
     var now: f64[3];
@@ -349,14 +349,14 @@ fn _katachi_bevel_shapes(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, whi
 
 # Writes the strip along chosen edge `i`: a face for each step, from the side of the face that names it. It has the
 # material of that face, and the picture goes on over it. An error code.
-fn _katachi_bevel_strip(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, i): i64 {
-    var d: *KatachiDraft = _katachi_bevel_draft(b);
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
-    var x: *KatachiBevelEnd = _katachi_bevel_end(b, 2 * i);
+fn _katachi_bevel_strip(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit, i): i64 {
+    var d: *_KatachiDraft = _katachi_bevel_draft(b);
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
+    var x: *_KatachiBevelEnd = _katachi_bevel_end(b, 2 * i);
     var from: *i64 = _katachi_bevel_profile(b, 2 * i);
     var to: *i64 = _katachi_bevel_profile(b, 2 * i + 1);
     var k = load64(e.owner + 8 * x.first);
-    var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+    var f: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
     var mirrored: f64 = _katachi_uv_sum(m, p.first_face + k);
     var a: *f64 = _katachi_edit_uv(e, x.first);
     var g: *f64 = _katachi_edit_uv(e, _katachi_edit_next(e, x.first));
@@ -519,8 +519,8 @@ fn _katachi_patch_point(s: *f64, parts: *f64, out: *f64): i64 {
 # The place in the texture of the point `q` of a patch, at `out`: the picture of the face at its first corner goes on
 # over it. The point is laid into that face's plane, as far from the corner as it is, and in the same direction.
 # `arrive`: the corner where the chosen edge starts that ends at this corner of the face.
-fn _katachi_patch_place(m: *KatachiMesh, e: *KatachiEdit, arrive, q: *f64, out: *f64): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+fn _katachi_patch_place(m: *KatachiMesh, e: *_KatachiEdit, arrive, q: *f64, out: *f64): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     var next = _katachi_edit_next(e, arrive);
     var n: *f64 = _katachi_corner_looks(e, arrive);
     var a: *f64 = _katachi_edit_uv(e, arrive);
@@ -544,9 +544,9 @@ fn _katachi_patch_place(m: *KatachiMesh, e: *KatachiEdit, arrive, q: *f64, out: 
 }
 
 # Writes the patch at vertex `v`, where three chosen edges meet. An error code.
-fn _katachi_bevel_patch(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, v): i64 {
-    var d: *KatachiDraft = _katachi_bevel_draft(b);
-    var p: *KatachiPart = _katachi_part_at(m, e.part);
+fn _katachi_bevel_patch(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit, v): i64 {
+    var d: *_KatachiDraft = _katachi_bevel_draft(b);
+    var p: *_KatachiPart = _katachi_part_at(m, e.part);
     var n = b.steps;
     var s: f64[34];
     var sides: i64[3];                               # the ends, one after the other around the patch
@@ -554,7 +554,7 @@ fn _katachi_bevel_patch(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, v): 
     var inner = 0;
     sides[0] = _katachi_bevel_at(b, v, 0);
     for (var i = 0; i < 3; i = i + 1) {
-        var x: *KatachiBevelEnd = _katachi_bevel_end(b, sides[i]);
+        var x: *_KatachiBevelEnd = _katachi_bevel_end(b, sides[i]);
         var to = x.own;
         fans[i] = x.other;
         if (x.start == 0) {
@@ -576,7 +576,7 @@ fn _katachi_bevel_patch(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, v): 
         var found = -1;
         for (var j = 0; j < 3; j = j + 1) {
             var other = _katachi_bevel_at(b, v, j);
-            var y: *KatachiBevelEnd = _katachi_bevel_end(b, other);
+            var y: *_KatachiBevelEnd = _katachi_bevel_end(b, other);
             var begins = y.other;
             if (y.start == 0) { begins = y.own; }
             if (begins == to && other != sides[i]) { found = other; }
@@ -607,7 +607,7 @@ fn _katachi_bevel_patch(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, v): 
         }
     }
     var arrive = load64(e.arrive + 8 * fans[0]) - 1;
-    var f: *KatachiFace = _katachi_face_at(m, p.first_face + load64(e.owner + 8 * arrive));
+    var f: *_KatachiFace = _katachi_face_at(m, p.first_face + load64(e.owner + 8 * arrive));
     var bad = d.bad;
     for (var j = 0; j < n; j = j + 1) {
         for (var i = 0; i < 2 * (n - j) - 1 && bad == KATACHI_ERR_NONE; i = i + 1) {
@@ -643,20 +643,20 @@ fn _katachi_bevel_patch(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, v): 
 # ── sharp edges ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # The normal of face `k` of the new part, at `out`.
-fn _katachi_bevel_looks(b: *KatachiBevel, k, out: *f64): i64 {
+fn _katachi_bevel_looks(b: *_KatachiBevel, k, out: *f64): i64 {
     _katachi_draft_sum(_katachi_bevel_draft(b), k, out);
     return hvec3d_try_normalize(out, out);
 }
 
 # Step `j` of the strip along edge `i`, by its number in the new part.
-fn _katachi_bevel_step(b: *KatachiBevel, i, j): i64 { return b.faces + i * b.steps + j; }
+fn _katachi_bevel_step(b: *_KatachiBevel, i, j): i64 { return b.faces + i * b.steps + j; }
 
 # The mark of the edge that goes on from a mitre at vertex `v`: the unchosen one there that bends. -1 when there is
 # none.
-fn _katachi_bevel_ridge(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, v): i64 {
+fn _katachi_bevel_ridge(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit, v): i64 {
     var found = -1;
     for (var i = 0; i < 2; i = i + 1) {
-        var x: *KatachiBevelEnd = _katachi_bevel_end(b, _katachi_bevel_at(b, v, i));
+        var x: *_KatachiBevelEnd = _katachi_bevel_end(b, _katachi_bevel_at(b, v, i));
         for (var side = 0; side < 2; side = side + 1) {
             var fan = x.own;
             if (side == 1) { fan = x.other; }
@@ -674,8 +674,8 @@ fn _katachi_bevel_ridge(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, v): 
 # Whether the light breaks at the end `i` of a strip, at step `j`, whose normal is `looks`. Where the strip is cut off,
 # it does when it bends there; in a mitre it is as sharp as the edge that goes on from it; and a patch goes on from a
 # round strip without a break.
-fn _katachi_bevel_seam(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, i, j, looks: *f64, patches: *i64): i64 {
-    var x: *KatachiBevelEnd = _katachi_bevel_end(b, i);
+fn _katachi_bevel_seam(m: *KatachiMesh, b: *_KatachiBevel, e: *_KatachiEdit, i, j, looks: *f64, patches: *i64): i64 {
+    var x: *_KatachiBevelEnd = _katachi_bevel_end(b, i);
     var n: f64[3];
     var many = load64(b.many + 8 * x.vertex);
     if (many == 1) {
@@ -693,7 +693,7 @@ fn _katachi_bevel_seam(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, i, j,
     if (ridge >= 0) { return ridge; }
     var twin = _katachi_bevel_at(b, x.vertex, 0);
     if (twin == i) { twin = _katachi_bevel_at(b, x.vertex, 1); }
-    var y: *KatachiBevelEnd = _katachi_bevel_end(b, twin);
+    var y: *_KatachiBevelEnd = _katachi_bevel_end(b, twin);
     var there = j;
     if (y.own != x.own) { there = b.steps - 1 - j; }
     _katachi_bevel_looks(b, _katachi_bevel_step(b, y.edge, there), &n);
@@ -701,14 +701,14 @@ fn _katachi_bevel_seam(m: *KatachiMesh, b: *KatachiBevel, e: *KatachiEdit, i, j,
 }
 
 # Marks the edges of the strips. `patches`: for each vertex the first face of its patch + 1.
-fn _katachi_bevel_marks(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel, e: *KatachiEdit, patches: *i64): i64 {
-    var d: *KatachiDraft = _katachi_bevel_draft(b);
+fn _katachi_bevel_marks(m: *KatachiMesh, c: *KatachiChoice, b: *_KatachiBevel, e: *_KatachiEdit, patches: *i64): i64 {
+    var d: *_KatachiDraft = _katachi_bevel_draft(b);
     var n: f64[3];
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
-        var x: *KatachiBevelEnd = _katachi_bevel_end(b, 2 * i);
+        var x: *_KatachiBevelEnd = _katachi_bevel_end(b, 2 * i);
         for (var j = 0; j < b.steps; j = j + 1) {
             var k = _katachi_bevel_step(b, i, j);
-            var f: *KatachiFace = _katachi_draft_face_at(d, k);
+            var f: *_KatachiFace = _katachi_draft_face_at(d, k);
             var marks: i64[4];
             _katachi_bevel_looks(b, k, &n);
             marks[0] = 0;
@@ -720,7 +720,7 @@ fn _katachi_bevel_marks(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel, e:
             marks[1] = _katachi_bevel_seam(m, b, e, 2 * i, j, &n, patches);
             marks[3] = _katachi_bevel_seam(m, b, e, 2 * i + 1, j, &n, patches);
             for (var t = 0; t < 4; t = t + 1) {
-                var corner: *KatachiCorner = _katachi_draft_corner_at(d, f.first + t);
+                var corner: *_KatachiCorner = _katachi_draft_corner_at(d, f.first + t);
                 corner.sharp = marks[t];
             }
         }
@@ -730,7 +730,7 @@ fn _katachi_bevel_marks(m: *KatachiMesh, c: *KatachiChoice, b: *KatachiBevel, e:
 
 # Whether the light breaks where a strip meets a face: at a flat one when it bends by more than 30 degrees, and at a
 # round one never. Its corners there are quiet, so the face keeps its own light.
-fn _katachi_bevel_rim(b: *KatachiBevel, strip: *f64, face: *f64): i64 {
+fn _katachi_bevel_rim(b: *_KatachiBevel, strip: *f64, face: *f64): i64 {
     if (b.steps > 1) { return 0; }
     return _katachi_breaks(strip, face);
 }
@@ -749,25 +749,25 @@ fn _katachi_bevel_rim(b: *KatachiBevel, strip: *f64, face: *f64): i64 {
 #
 # KATACHI_ERR_FOLD when an edge doesn't have two faces, or an open one is at its end; when it ends in another way than
 # those above; when the faces have no room for the width, or can't draw back evenly; or when two edges that bend
-# differently meet in a round mitre. KATACHI_ERR_COUNT when there are less than 1 or more than KATACHI_MAX_STEPS steps.
-# An error code.
+# differently meet in a round mitre. KATACHI_ERR_COUNT when there are less than 1 or more than KATACHI_MAX_BEVEL_STEPS
+# steps. An error code.
 fn katachi_bevel_chosen(m: *KatachiMesh, c: *KatachiChoice, width: f64, steps, made: *KatachiChoice): i64 {
-    var b: KatachiBevel;
-    var e: KatachiEdit;
-    memset(&b, 0, sizeof(KatachiBevel));
-    memset(&e, 0, sizeof(KatachiEdit));
+    var b: _KatachiBevel;
+    var e: _KatachiEdit;
+    memset(&b, 0, sizeof(_KatachiBevel));
+    memset(&e, 0, sizeof(_KatachiEdit));
     if (made == c) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
     if (made != 0) {
         memset(made, 0, sizeof(KatachiChoice));
         made.part = c.part;
     }
     if (_katachi_choice_ok(m, c, 1) == 0 || _katachi_length(m, width) == 0) { return m.error; }
-    if (steps < 1 || steps > KATACHI_MAX_STEPS) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
+    if (steps < 1 || steps > KATACHI_MAX_BEVEL_STEPS) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
     if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
     b.steps = steps;
     b.width = width;
     var near: *KatachiChoice = _katachi_bevel_near(&b);
-    var d: *KatachiDraft = _katachi_bevel_draft(&b);
+    var d: *_KatachiDraft = _katachi_bevel_draft(&b);
     var patches: *i64 = 0;
     var face: i64[1];
     face[0] = -1;

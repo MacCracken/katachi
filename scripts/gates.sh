@@ -90,6 +90,11 @@ part_hygiene() {
         <(sed -n '/^\[lib.solid\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_solid.cyr and [lib.solid] differ"
     diff <(cat src/lib.cyr src/lib_solid.cyr src/lib_steps.cyr | sed -n 's/^include "\(.*\)"$/\1/p') \
         <(sed -n '/^\[lib.steps\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_steps.cyr and [lib.steps] differ"
+    # The guide has every name that the script renames, and nothing here has an old one.
+    for name in $(sed -n '/^NAMES="/,/^"/p' scripts/rename.sh | grep -oE '^(katachi|KATACHI)[a-zA-Z0-9_]+' | grep -vE 'LAID|CUT_MORE'); do
+        grep -q "\`$name\`" docs/guides/moving-to-0.6.md || bad "docs/guides/moving-to-0.6.md doesn't have $name"
+    done
+    ! bash scripts/rename.sh . | grep -E ': [0-9]+ lines$' || bad "old names: bash scripts/rename.sh . --write"
     # The third one stands on abaco, and the list of what a bundle needs of the standard library depends on that. So each
     # is made and compared as a project has it.
     cyrius distlib --check > "$OUT/dist.log" 2>&1

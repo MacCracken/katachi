@@ -24,11 +24,12 @@ fn next(): i64 {
 fn below(n): i64 { return (next() >> 1) % n; }
 
 # A list with sliders, formulas, lists of numbers, a note, and steps that leave things for others.
-const LIST = "name = \"mug\"\n\n[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0.1\nmost = 1\nhelp = \"wide\"\n"
-    + "[[entries]]\nslider = \"n\"\nvalue = 8\nleast = 3\nmost = 24\nwhole = true\n"
+const LIST = "name = \"mug\"\n\n[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 0.1\nhigh = 1\nhelp = \"wide\"\n"
+    + "[[entries]]\nslider = \"n\"\nvalue = 8\nlow = 3\nhigh = 24\nwhole = true\n"
     + "[[entries]]\ndo = \"material\"\nname = \"oak\"\nrgb = 0xFF8040\nrough = 1\n"
     + "[[entries]]\ndo = \"path\"\nname = \"round\"\n"
-    + "[[entries]]\ndo = \"circle\"\npath = \"round\"\nradius = \"w / 2 + 0.1\"\nsegments = \"n\"\n---\nIt is round.\n"
+    + "[[entries]]\ndo = \"path_circle\"\npath = \"round\"\nradius = \"w / 2 + 0.1\"\nsegments = \"n\"\n"
+    + "---\nIt is round.\n"
     + "[[entries]]\ndo = \"extrude\"\nname = \"disc\"\noutline = \"round\"\ndepth = 0.2\noff = \"n > 20\"\n"
     + "[[entries]]\ndo = \"choose_faces\"\npart = \"disc\"\nname = \"front\"\n"
     + "[[entries]]\ndo = \"keep_within\"\nchoice = \"front\"\nlow = [-1, -1, 0.09]\nhigh = [1, \"w * 2\", 1]\n"
@@ -213,7 +214,9 @@ fn lists(rounds): i64 {
             }
         }
         out.len = 0;
-        if (katachi_steps_error(&s) != KATACHI_ERR_NONE && katachi_steps_explain(&s, &out) == 0) { return 1; }
+        if (katachi_steps_error(&s) != KATACHI_ERR_NONE && katachi_steps_explain(&s, &out) != KATACHI_ERR_NONE) {
+            return 1;
+        }
         katachi_buf_drop(&out);
         katachi_drop(&m);
         katachi_steps_drop(&s);

@@ -11,7 +11,7 @@ combine two distances. What a mesher needs besides is the direction of the surfa
 
 ## Decision
 
-**A solid is a record of its own**, `KatachiSolid`, beside the mesh, as a path is. Shapes are added to it and combined, each has a number, and the first error stays. Everything stays movable after it was
+**A solid is a record of its own**, `KatachiSolids`, beside the mesh, as a path is. Shapes are added to it and combined, each has a number, and the first error stays. Everything stays movable after it was
 combined, because a frontend will want to move a hole. Each solid is part of at most one other; `katachi_solid_copy` makes another one.
 
 **A place is asked, and answers with four things**: how far it is from the solid, in which direction that grows, which sheet decides there, and of which shape that is. A sheet is one smooth surface, such as

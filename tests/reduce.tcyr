@@ -50,7 +50,7 @@ fn astray(old: *KatachiMesh, m: *KatachiMesh): f64 {
     for (var v = 0; v < katachi_vertices(old); v = v + 1) {
         var best: f64 = 1000000000000.0;
         for (var k = 0; k < katachi_faces(m); k = k + 1) {
-            var f: *KatachiFace = _katachi_face_at(m, k);
+            var f: *_KatachiFace = _katachi_face_at(m, k);
             var a = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first));
             for (var i = f.first + 1; i < f.first + f.count - 1; i = i + 1) {
                 var b = _katachi_vertex_at(m, _katachi_corner_vertex(m, i));
@@ -171,9 +171,9 @@ fn flat(m: *KatachiMesh) {
     for (var k = 0; k < 12; k = k + 1) {
         for (var i = 0; i < 3; i = i + 1) {
             var bend: f64[1];
-            katachi_edge_bend(m, &l, 1, k, i, &bend);
-            sharp = sharp + katachi_edge_sharp(m, &l, 1, k, i);
-            if (bend[0] > 89.0) { bent = bent + katachi_edge_sharp(m, &l, 1, k, i); }
+            katachi_edge_bend(m, &l, k, i, &bend);
+            sharp = sharp + katachi_edge_sharp(m, &l, k, i);
+            if (bend[0] > 89.0) { bent = bent + katachi_edge_sharp(m, &l, k, i); }
             # Up is up in the picture still, half a metre to one width.
             katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
             katachi_face_uv(m, 1, k, i, &uv);
@@ -224,7 +224,7 @@ fn flat(m: *KatachiMesh) {
     for (var k = 0; k < 36; k = k + 1) {             # the picture of the left half lies three widths away
         katachi_face_middle(m, 1, k, &p);
         for (var i = 0; i < 4 && p[0] < 0.0; i = i + 1) {
-            var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, i);
+            var corner: *_KatachiCorner = _katachi_corner_of(m, 1, k, i);
             corner.u = corner.u + 3.0;
         }
     }
@@ -247,7 +247,7 @@ fn flat(m: *KatachiMesh) {
         for (var i = 0; i < 4; i = i + 1) {
             katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
             if (f64_abs(p[0]) > 0.01 || f64_abs(p[2]) > 0.01) { continue; }
-            var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, i);
+            var corner: *_KatachiCorner = _katachi_corner_of(m, 1, k, i);
             corner.u = corner.u + 0.05;
             bulge = bulge + 1;
         }
@@ -457,7 +457,7 @@ fn equator(m: *KatachiMesh, side): i64 {
         var j = katachi_chosen_corner(&c, i);
         var other, at = katachi_across(&l, k, j);
         if (side == 1) { k = other; j = at; }
-        var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, j);
+        var corner: *_KatachiCorner = _katachi_corner_of(m, 1, k, j);
         corner.sharp = 1;
     }
     var n = katachi_chosen(&c);
@@ -477,7 +477,7 @@ fn marked_line(m: *KatachiMesh): (i64, i64) {
     for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
         var n = katachi_face_corners(m, 1, k);
         for (var i = 0; i < n; i = i + 1) {
-            if (katachi_edge_sharp(m, &l, 1, k, i) != 1) { continue; }
+            if (katachi_edge_sharp(m, &l, k, i) != 1) { continue; }
             var v = katachi_face_vertex(m, 1, k, i);
             var w = katachi_face_vertex(m, 1, k, (i + 1) % n);
             var p: f64[3];
@@ -504,7 +504,7 @@ fn steps(m: *KatachiMesh, what) {
     for (var k = 0; k < 36; k = k + 1) {
         var n = katachi_face_corners(m, 1, k);
         for (var i = 0; i < n; i = i + 1) {
-            var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, i);
+            var corner: *_KatachiCorner = _katachi_corner_of(m, 1, k, i);
             if (what == 1 && beyond(m, k) == 1) { corner.u = corner.u + 3.0; }
             var other, at = katachi_across(&l, k, i);
             if (what == 0 && other >= 0) { if (beyond(m, k) > beyond(m, other)) { corner.sharp = 1; } }
@@ -578,10 +578,10 @@ fn to_the_end(m: *KatachiMesh) {
         var b: *KatachiBuf = _katachi_vertices(m);
         if (k == 0) {
             katachi_buf_init(&places);
-            assert_eq(_katachi_buf_bytes(&places, b.ptr, b.len * sizeof(KatachiVertex)), 1, "a ball, kept");
+            assert_eq(_katachi_buf_bytes(&places, b.ptr, b.len * sizeof(_KatachiVertex)), 1, "a ball, kept");
             continue;
         }
-        var same = places.len == b.len * sizeof(KatachiVertex);
+        var same = places.len == b.len * sizeof(_KatachiVertex);
         if (same == 1) { same = memeq(places.ptr, b.ptr, places.len) == 1; }
         assert_eq(same, 1, "a thousand times as fine a pattern: the same vertices are left");
         katachi_buf_drop(&places);
@@ -671,7 +671,7 @@ fn to_the_end(m: *KatachiMesh) {
     katachi_reduce(m, 1, 0, 1000.0);
     var tips = 0;
     for (var v = 0; v < katachi_vertices(m); v = v + 1) {
-        var x: *KatachiVertex = _katachi_vertex_at(m, v);
+        var x: *_KatachiVertex = _katachi_vertex_at(m, v);
         if (x.peak == 1) { tips = tips + (x.y == 0.5); }
     }
     measure(m, 1, 1, &now);

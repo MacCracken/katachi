@@ -84,7 +84,9 @@ fn katachi_change_apply(c: *KatachiChange, s: *KatachiSteps): i64 {
     var size = _katachi_change_size(c);
     if (c.kind == 0 || c.at < 0 || c.many < 0 || c.at + c.many > list.len) { return KATACHI_ERR_STEP; }
     var come = held.len;
-    if (list == _katachi_steps_buf(s) && list.len - c.many + come > KATACHI_MAX_LISTED) { return KATACHI_ERR_COUNT; }
+    if (list == _katachi_steps_buf(s) && list.len - c.many + come > KATACHI_MAX_LIST_STEPS) {
+        return KATACHI_ERR_COUNT;
+    }
     var out: KatachiBuf;
     katachi_buf_init(&out);
     if (_katachi_buf_room(&out, c.many, size) == 0 || _katachi_buf_room(list, list.len + come, size) == 0) {
@@ -244,13 +246,13 @@ fn katachi_change_slider(c: *KatachiChange, s: *KatachiSteps, name: cstring, val
 }
 
 # A change that adds a slider, as katachi_slider does. An error code.
-fn katachi_change_slider_add(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64, least: f64, most: f64,
+fn katachi_change_slider_add(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64,
   whole, help: cstring): i64 {
     _katachi_change_new(c, KATACHI_CHANGE_SLIDER_ADD, katachi_params_count(katachi_steps_sliders(s)), 0);
     # It is made in a list of its own, which looks at everything but whether the name is taken.
     var one: KatachiSteps;
     katachi_steps_init(&one);
-    var bad = katachi_slider(&one, name, value, least, most, whole, help);
+    var bad = katachi_slider(&one, name, value, low, high, whole, help);
     if (bad == KATACHI_ERR_NONE) {
         if (_katachi_slider_find(s, name) >= 0) { bad = KATACHI_ERR_PARAM_TWICE; }
     }

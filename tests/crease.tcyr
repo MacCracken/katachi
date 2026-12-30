@@ -13,7 +13,7 @@ fn volume_and_edges(m: *KatachiMesh): (f64, f64) {
     var long: f64 = 0.0;
     for (var i = 0; i < katachi_part_faces(m, 1); i = i + 1) {
         for (var j = 0; j < katachi_face_corners(m, 1, i); j = j + 1) {
-            var c: *KatachiCorner = _katachi_corner_of(m, 1, i, j);
+            var c: *_KatachiCorner = _katachi_corner_of(m, 1, i, j);
             if (c.sharp == 0) { continue; }
             var p: f64[3];
             var q: f64[3];
@@ -28,7 +28,7 @@ fn volume_and_edges(m: *KatachiMesh): (f64, f64) {
 }
 
 # How far the vertex that is farthest from the solid is.
-fn farthest(m: *KatachiMesh, s: *KatachiSolid, i): f64 {
+fn farthest(m: *KatachiMesh, s: *KatachiSolids, i): f64 {
     var far: f64 = 0.0;
     for (var v = 0; v < katachi_part_vertices(m, 1); v = v + 1) {
         var p: f64[3];
@@ -62,7 +62,7 @@ fn corners(m: *KatachiMesh, x: f64, y: f64, z: f64) {
 }
 
 # Solids with flat sides: their mesh is exactly them.
-fn flat(m: *KatachiMesh, s: *KatachiSolid) {
+fn flat(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("a box, however it stands in the cells");
     for (var i = 0; i < 4; i = i + 1) {
         katachi_solid_drop(s);
@@ -123,7 +123,7 @@ fn flat(m: *KatachiMesh, s: *KatachiSolid) {
 }
 
 # Round ones: on their edges they are as exact.
-fn round_edges(m: *KatachiMesh, s: *KatachiSolid) {
+fn round_edges(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("the rim of a hole");
     katachi_solid_drop(s);
     katachi_drop(m);
@@ -177,24 +177,24 @@ fn round_edges(m: *KatachiMesh, s: *KatachiSolid) {
 }
 
 # Where the light breaks and where it doesn't.
-fn light(m: *KatachiMesh, s: *KatachiSolid) {
+fn light(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("a bend of 20 degrees, and one of 40");
     for (var i = 0; i < 2; i = i + 1) {
         katachi_solid_drop(s);
         katachi_drop(m);
         var o: KatachiPath;
         katachi_path_init(&o);
-        katachi_to(&o, 0.0, 0.0);
-        katachi_to(&o, 1.0, 0.0);
-        katachi_to(&o, 1.0, 0.5);
-        katachi_to(&o, 0.5, 0.5);                    # from here it goes down to the left
-        katachi_to(&o, 0.0, 0.5 - 0.5 * ganita_f64_tan_cr(0.3490658503988659 * f64_from(i + 1)));
+        katachi_path_to(&o, 0.0, 0.0);
+        katachi_path_to(&o, 1.0, 0.0);
+        katachi_path_to(&o, 1.0, 0.5);
+        katachi_path_to(&o, 0.5, 0.5);                    # from here it goes down to the left
+        katachi_path_to(&o, 0.0, 0.5 - 0.5 * ganita_f64_tan_cr(0.3490658503988659 * f64_from(i + 1)));
         var bent = katachi_solid_extrude(s, &o, 1.0);
         katachi_solid_mesh(m, "bent", s, bent, 0.09);
         var round: f64 = 0.0;                        # around the outline
         for (var k = 0; k < 5; k = k + 1) {
-            var a: *KatachiPoint = _katachi_point_at(&o, k);
-            var b: *KatachiPoint = _katachi_point_at(&o, (k + 1) % 5);
+            var a: *_KatachiPoint = _katachi_point_at(&o, k);
+            var b: *_KatachiPoint = _katachi_point_at(&o, (k + 1) % 5);
             round = round + f64_sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
         }
         katachi_path_drop(&o);
@@ -234,7 +234,7 @@ fn all_used(m: *KatachiMesh) {
 }
 
 # Many solids that nobody chose.
-fn many(m: *KatachiMesh, s: *KatachiSolid) {
+fn many(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("whatever it is");
     var made = 0;
     var wrong = 0;
@@ -263,7 +263,7 @@ fn many(m: *KatachiMesh, s: *KatachiSolid) {
 }
 
 # The bracket that the plan asks for: a plate with a hole, and a ball that flows into it.
-fn bracket(m: *KatachiMesh, s: *KatachiSolid) {
+fn bracket(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("the bracket");
     katachi_solid_drop(s);
     katachi_drop(m);
@@ -287,7 +287,7 @@ fn main() {
     begin();
     var before = fl_live_count();
     var m: KatachiMesh;
-    var s: KatachiSolid;
+    var s: KatachiSolids;
     katachi_init(&m);
     katachi_solid_init(&s);
     flat(&m, &s);

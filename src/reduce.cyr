@@ -37,24 +37,24 @@ const _KATACHI_HARM = 30;                            # how many f64 a sum of squ
 # would move, squared; and `at`, where it is in `heap`, plus 1. harm: a sum for each side. seen: a word for each
 # vertex, the last question for which it was looked at, which is number `asked`. middle: what all places are measured
 # from.
-struct KatachiReduction {
-    pool: KatachiPool; m: *KatachiMesh; triangles; left; waiting; asked; slack: f64;
+struct _KatachiReduction {
+    pool: _KatachiPool; m: *KatachiMesh; triangles; left; waiting; asked; slack: f64;
     vertex: *i64; line: *i64; side: *i64; place: *f64; source: *i64; chain: *i64; from: *i64; changed: *i64;
     head: *i64; ties: *i64; to: *i64; price: *f64; error: *f64; at: *i64; heap: *i64; seen: *i64; near: *i64;
     harm: *f64; middle: *f64;
 }
 
-fn _katachi_reduction_pool(r: *KatachiReduction): *KatachiPool {
+fn _katachi_reduction_pool(r: *_KatachiReduction): *_KatachiPool {
     var p = r;
-    return p + offsetof(KatachiReduction, pool);
+    return p + offsetof(_KatachiReduction, pool);
 }
 
 # The corner before `c` in its triangle. The one after it is _katachi_step(c).
 fn _katachi_step_back(c): i64 { return c - c % 3 + (c + 2) % 3; }
 
 # Where vertex `v` is, from the middle: 3 f64 at `out`.
-fn _katachi_off_middle(r: *KatachiReduction, v, out: *f64): i64 {
-    var p: *KatachiVertex = _katachi_vertex_at(r.m, v);
+fn _katachi_off_middle(r: *_KatachiReduction, v, out: *f64): i64 {
+    var p: *_KatachiVertex = _katachi_vertex_at(r.m, v);
     out[0] = p.x - r.middle[0];
     out[1] = p.y - r.middle[1];
     out[2] = p.z - r.middle[2];
@@ -112,7 +112,7 @@ fn _katachi_slides(q: *f64, p: *f64, uv: *f64): f64 {
 }
 
 # Adds what triangle `t` and its lines forbid to the sums of its corners.
-fn _katachi_forbid(r: *KatachiReduction, t): i64 {
+fn _katachi_forbid(r: *_KatachiReduction, t): i64 {
     var p: f64[9];
     var a: f64[3];
     var b: f64[3];
@@ -161,7 +161,7 @@ fn _katachi_forbid(r: *KatachiReduction, t): i64 {
 
 # The next living corner at the vertex of the one before: `at` is what chain or head hold, a corner plus 1, or 0. The
 # corner, or -1 at the end.
-fn _katachi_alive(r: *KatachiReduction, at): i64 {
+fn _katachi_alive(r: *_KatachiReduction, at): i64 {
     while (at != 0) {
         if (r.from[(at - 1) / 3] >= 0) { return at - 1; }
         at = r.chain[at - 1];
@@ -170,7 +170,7 @@ fn _katachi_alive(r: *KatachiReduction, at): i64 {
 }
 
 # A new question, for which no vertex has been looked at.
-fn _katachi_ask(r: *KatachiReduction): i64 {
+fn _katachi_ask(r: *_KatachiReduction): i64 {
     r.asked = r.asked + 1;
     return r.asked;
 }
@@ -179,7 +179,7 @@ fn _katachi_ask(r: *KatachiReduction): i64 {
 # turns over or loses its area, on the surface or in the texture, and none ends on another one. `apart` is how many
 # triangles the two share. (The link condition of Dey, Edelsbrunner, Guha, Nekhayev 1999, "Topology preserving edge
 # contraction": the only neighbours that both have are those across the triangles between them.)
-fn _katachi_may_go(r: *KatachiReduction, v, w): i64 {
+fn _katachi_may_go(r: *_KatachiReduction, v, w): i64 {
     var mine = _katachi_ask(r);
     var shared_by = 0;
     var others = 0;                                  # triangles that only one of the two has
@@ -256,7 +256,7 @@ fn _katachi_plain_cross(out: *f64, a: *f64, b: *f64): i64 {
 
 # 1 when each side of vertex `v` has one side of `w` to end on, and no triangle turns over in the texture when v goes
 # there. Those without an area there may do as they like.
-fn _katachi_may_slide(r: *KatachiReduction, v, w): i64 {
+fn _katachi_may_slide(r: *_KatachiReduction, v, w): i64 {
     for (var c = _katachi_alive(r, r.head[v]); c >= 0; c = _katachi_alive(r, r.chain[c])) {
         var x = _katachi_step(c);
         var y = _katachi_step_back(c);
@@ -282,7 +282,7 @@ fn _katachi_may_slide(r: *KatachiReduction, v, w): i64 {
 }
 
 # Twice the area of the triangle between three vertices.
-fn _katachi_twice(r: *KatachiReduction, v, x, y): f64 {
+fn _katachi_twice(r: *_KatachiReduction, v, x, y): f64 {
     var a: f64[3];
     var b: f64[3];
     var n: f64[3];
@@ -294,7 +294,7 @@ fn _katachi_twice(r: *KatachiReduction, v, x, y): f64 {
 
 # The corner at `w` whose place corner `c` of its neighbour v gets when v goes there: that of the triangle between them
 # on the same side. Or -1.
-fn _katachi_landing(r: *KatachiReduction, c, w): i64 {
+fn _katachi_landing(r: *_KatachiReduction, c, w): i64 {
     for (var d = _katachi_alive(r, r.head[r.vertex[c]]); d >= 0; d = _katachi_alive(r, r.chain[d])) {
         if (r.side[d] != r.side[c]) { continue; }
         if (r.vertex[_katachi_step(d)] == w) { return _katachi_step(d); }
@@ -305,7 +305,7 @@ fn _katachi_landing(r: *KatachiReduction, c, w): i64 {
 
 # What it costs to pull vertex `v` onto `w`, and at `error` how far the surface or the picture on it moves there,
 # squared.
-fn _katachi_price(r: *KatachiReduction, v, w, error: *f64): f64 {
+fn _katachi_price(r: *_KatachiReduction, v, w, error: *f64): f64 {
     var p: f64[3];
     var o: f64[3];
     var sum: f64 = 0.0;
@@ -349,7 +349,7 @@ fn _katachi_price(r: *KatachiReduction, v, w, error: *f64): f64 {
 }
 
 # Finds the neighbour onto which vertex `v` is pulled at the least cost, or none.
-fn _katachi_choose_way(r: *KatachiReduction, v): i64 {
+fn _katachi_choose_way(r: *_KatachiReduction, v): i64 {
     r.to[v] = -1;
     if (r.ties[v] == 2) { return 0; }
     var many = 0;
@@ -396,13 +396,13 @@ fn _katachi_choose_way(r: *KatachiReduction, v): i64 {
 # ── the order ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1 when vertex `v` goes before vertex `w`.
-fn _katachi_cheaper(r: *KatachiReduction, v, w): i64 {
+fn _katachi_cheaper(r: *_KatachiReduction, v, w): i64 {
     if (r.price[v] != r.price[w]) { return r.price[v] < r.price[w]; }
     return v < w;
 }
 
 # Puts vertex `v` at place `i` of the heap, or as far up or down from there as it belongs.
-fn _katachi_settle_in(r: *KatachiReduction, i, v): i64 {
+fn _katachi_settle_in(r: *_KatachiReduction, i, v): i64 {
     while (i > 0) {
         var above = r.heap[(i - 1) / 2];
         if (_katachi_cheaper(r, v, above) == 0) { break; }
@@ -424,7 +424,7 @@ fn _katachi_settle_in(r: *KatachiReduction, i, v): i64 {
 }
 
 # Takes vertex `v` out of the heap, if it is there.
-fn _katachi_leave(r: *KatachiReduction, v): i64 {
+fn _katachi_leave(r: *_KatachiReduction, v): i64 {
     var i = r.at[v] - 1;
     if (i < 0) { return 0; }
     r.at[v] = 0;
@@ -434,7 +434,7 @@ fn _katachi_leave(r: *KatachiReduction, v): i64 {
 }
 
 # Finds out anew where vertex `v` can go, and gives it its place in the heap.
-fn _katachi_reconsider(r: *KatachiReduction, v): i64 {
+fn _katachi_reconsider(r: *_KatachiReduction, v): i64 {
     if (_katachi_choose_way(r, v) == 0) { return _katachi_leave(r, v); }
     if (r.at[v] > 0) { return _katachi_settle_in(r, r.at[v] - 1, v); }
     r.waiting = r.waiting + 1;
@@ -444,7 +444,7 @@ fn _katachi_reconsider(r: *KatachiReduction, v): i64 {
 # ── one vertex less ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 # The living triangle but `t` that has the edge between vertices `v` and `x`: its corner where that edge starts, or -1.
-fn _katachi_beyond(r: *KatachiReduction, t, v, x): i64 {
+fn _katachi_beyond(r: *_KatachiReduction, t, v, x): i64 {
     for (var c = _katachi_alive(r, r.head[v]); c >= 0; c = _katachi_alive(r, r.chain[c])) {
         if (c / 3 == t) { continue; }
         if (r.vertex[_katachi_step(c)] == x) { return c; }
@@ -454,7 +454,7 @@ fn _katachi_beyond(r: *KatachiReduction, t, v, x): i64 {
 }
 
 # Takes the corners of triangles that are gone out of the chain of vertex `v`.
-fn _katachi_tidy(r: *KatachiReduction, v): i64 {
+fn _katachi_tidy(r: *_KatachiReduction, v): i64 {
     var last = -1;
     var c = _katachi_alive(r, r.head[v]);
     r.head[v] = c + 1;
@@ -483,7 +483,7 @@ fn _katachi_line_at(line, end): i64 {
 }
 
 # Pulls vertex `v` onto the neighbour it chose.
-fn _katachi_pull(r: *KatachiReduction, v): i64 {
+fn _katachi_pull(r: *_KatachiReduction, v): i64 {
     var w = r.to[v];
     # What lies on either side of a triangle that goes meets there now, so its two edges become one.
     for (var c = _katachi_alive(r, r.head[v]); c >= 0; c = _katachi_alive(r, r.chain[c])) {
@@ -575,7 +575,7 @@ fn _katachi_pull(r: *KatachiReduction, v): i64 {
 }
 
 # Pulls vertices together until `goal` triangles are left, or the next one would move the surface farther than allowed.
-fn _katachi_thin_out(r: *KatachiReduction, goal, far: f64): i64 {
+fn _katachi_thin_out(r: *_KatachiReduction, goal, far: f64): i64 {
     for (var v = 0; v < katachi_vertices(r.m); v = v + 1) { if (r.head[v] != 0) { _katachi_reconsider(r, v); } }
     while (r.left > goal && r.waiting > 0) {
         var v = r.heap[0];
@@ -619,21 +619,21 @@ fn _katachi_thin_out(r: *KatachiReduction, goal, far: f64): i64 {
 
 # What the edges of `part` are, at `line` for each corner of the mesh, and how each of its vertices is tied by them, at
 # r.ties. The corners in `sides` that belong to one side of a vertex become one set. 1, or 0 with an error noted.
-fn _katachi_reduction_lines(m: *KatachiMesh, r: *KatachiReduction, part, line: *i64, sides: *i64): i64 {
+fn _katachi_reduction_lines(m: *KatachiMesh, r: *_KatachiReduction, part, line: *i64, sides: *i64): i64 {
     var l: KatachiLinks;
     if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) { return 0; }
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     var other: *i64 = _katachi_i64s(l.other);
     var many: *i64 = _katachi_i64s(l.many);
     var begin: *i64 = _katachi_i64s(l.first);
     var kinds: *i64 = r.to;                          # for each vertex, what its lines are; and in r.seen how many
     for (var k = 0; k < l.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
         var turn: f64 = _katachi_uv_sum(m, p.first_face + k);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
             var here = begin[k] + i - f.first;
             if (other[here] >= 0 && other[here] < here) { continue; }          # both sides are done at once
-            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var c: *_KatachiCorner = _katachi_corner_at(m, i);
             var next = _katachi_next(f, i);
             var what = 0;
             var apart = 0;
@@ -644,9 +644,9 @@ fn _katachi_reduction_lines(m: *KatachiMesh, r: *KatachiReduction, part, line: *
                 if (many[here] > 1) { what = _KATACHI_LINE_BAD; }
             } else {
                 var to, at = katachi_across(&l, k, i - f.first);
-                var g: *KatachiFace = _katachi_face_at(m, p.first_face + to);
+                var g: *_KatachiFace = _katachi_face_at(m, p.first_face + to);
                 j = g.first + at;
-                var d: *KatachiCorner = _katachi_corner_at(m, j);
+                var d: *_KatachiCorner = _katachi_corner_at(m, j);
                 var back = _katachi_next(g, j);
                 if (d.sharp == 1) { what = what | _KATACHI_LINE_SHARP; }
                 if (g.material != f.material) { what = what | _KATACHI_LINE_MATERIAL; }
@@ -678,7 +678,7 @@ fn _katachi_reduction_lines(m: *KatachiMesh, r: *KatachiReduction, part, line: *
     }
     katachi_links_drop(&l);
     for (var v = p.first_vertex; v < p.first_vertex + p.vertices; v = v + 1) {
-        var x: *KatachiVertex = _katachi_vertex_at(m, v);
+        var x: *_KatachiVertex = _katachi_vertex_at(m, v);
         r.ties[v] = 2;
         if (x.peak == 1) { continue; }
         if (r.seen[v] < 2) { r.ties[v] = 0; }
@@ -689,9 +689,9 @@ fn _katachi_reduction_lines(m: *KatachiMesh, r: *KatachiReduction, part, line: *
 
 # Cuts the faces of the parts `from` to `to` into triangles, and finds out all there is to know of them: 1, or 0 with
 # an error noted. The pool of `r` is to be dropped either way.
-fn _katachi_reduction(m: *KatachiMesh, from, to, many, r: *KatachiReduction): i64 {
-    memset(r, 0, sizeof(KatachiReduction));
-    var pool: *KatachiPool = _katachi_reduction_pool(r);
+fn _katachi_reduction(m: *KatachiMesh, from, to, many, r: *_KatachiReduction): i64 {
+    memset(r, 0, sizeof(_KatachiReduction));
+    var pool: *_KatachiPool = _katachi_reduction_pool(r);
     var corners: *KatachiBuf = _katachi_corners(m);
     var vertices = katachi_vertices(m);
     r.m = m;
@@ -733,13 +733,13 @@ fn _katachi_reduction(m: *KatachiMesh, from, to, many, r: *KatachiReduction): i6
 }
 
 # Fills in the triangles of `part`, from number `at` on: the number after the last, or -1 with an error noted.
-fn _katachi_reduction_part(m: *KatachiMesh, r: *KatachiReduction, part, line: *i64, sides: *i64, at): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+fn _katachi_reduction_part(m: *KatachiMesh, r: *_KatachiReduction, part, line: *i64, sides: *i64, at): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     var surface: f64 = 0.0;
     var picture: f64 = 0.0;
     var first = at;
     for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         var normal: f64[3];
         var bad = KATACHI_ERR_FLAT;
         if (_katachi_face_normal(m, f, &normal) == 1) { bad = _katachi_cut_one(m, f, &normal, r.source + 3 * at); }
@@ -774,7 +774,7 @@ fn _katachi_reduction_part(m: *KatachiMesh, r: *KatachiReduction, part, line: *i
     var scale: f64 = 0.0;
     if (picture > 0.0) { scale = f64_sqrt(surface / picture); }
     for (var i = 3 * first; i < 3 * at; i = i + 1) {
-        var c: *KatachiCorner = _katachi_corner_at(m, r.source[i]);
+        var c: *_KatachiCorner = _katachi_corner_at(m, r.source[i]);
         r.place[2 * i] = c.u * scale;
         r.place[2 * i + 1] = c.v * scale;
     }
@@ -782,7 +782,7 @@ fn _katachi_reduction_part(m: *KatachiMesh, r: *KatachiReduction, part, line: *i
 }
 
 # Works out what each triangle forbids: 1, or 0 with an error noted.
-fn _katachi_reduction_sums(m: *KatachiMesh, r: *KatachiReduction, from, to, sides: *i64): i64 {
+fn _katachi_reduction_sums(m: *KatachiMesh, r: *_KatachiReduction, from, to, sides: *i64): i64 {
     var low: f64[3];
     var high: f64[3];
     var number: *i64 = r.near;                       # of the side that a corner of the mesh stands for, plus 1
@@ -820,12 +820,12 @@ fn _katachi_reduction_sums(m: *KatachiMesh, r: *KatachiReduction, from, to, side
 # Writes `part` anew into `d`, from what is left of its triangles: from number `at` on in `r`. A face of which none has
 # changed stays as it was. The number after its last triangle, or -1 when memory is refused. `gone` has a word for each
 # vertex of a part.
-fn _katachi_reduction_draft(m: *KatachiMesh, r: *KatachiReduction, part, at, gone: *i64, d: *KatachiDraft): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+fn _katachi_reduction_draft(m: *KatachiMesh, r: *_KatachiReduction, part, at, gone: *i64, d: *_KatachiDraft): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     _katachi_draft_old_vertices(m, part, d);
     for (var v = 0; v < p.vertices; v = v + 1) { gone[v] = r.ties[p.first_vertex + v] == _KATACHI_PULLED; }
     for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         var end = at + f.count - 2;
         if (r.changed[k] == 0) {
             _katachi_draft_old_face(m, part, k - p.first_face, d);
@@ -836,7 +836,7 @@ fn _katachi_reduction_draft(m: *KatachiMesh, r: *KatachiReduction, part, at, gon
             if (r.from[t] < 0) { continue; }
             _katachi_draft_face(d, f.material);
             for (var i = 3 * t; i < 3 * t + 3; i = i + 1) {
-                var c: *KatachiCorner = _katachi_corner_at(m, r.source[i]);
+                var c: *_KatachiCorner = _katachi_corner_at(m, r.source[i]);
                 var sharp = (r.line[i] & _KATACHI_LINE_OWN) != 0;
                 _katachi_draft_corner(d, r.vertex[i] - p.first_vertex, sharp, c.u, c.v);
                 _katachi_draft_light(d, c);
@@ -850,21 +850,21 @@ fn _katachi_reduction_draft(m: *KatachiMesh, r: *KatachiReduction, part, at, gon
 }
 
 # Takes triangles away from `part`, or from all parts together for KATACHI_ALL, until `triangles` are left, or until
-# the next one would move some place on the surface by more than about `far` metres; 0 takes only what changes nothing.
-# Its vertices are some of those it had. A choice from before means nothing afterwards. An error code: KATACHI_ERR_FLAT
-# and KATACHI_ERR_OUTLINE for a face that can't be written either.
-fn katachi_reduce(m: *KatachiMesh, part, triangles, far: f64): i64 {
+# the next one would move some place on the surface by more than about `error` metres; 0 takes only what changes
+# nothing. Its vertices are some of those it had. A choice from before means nothing afterwards. An error code:
+# KATACHI_ERR_FLAT and KATACHI_ERR_OUTLINE for a face that can't be written either.
+fn katachi_reduce(m: *KatachiMesh, part, triangles, error: f64): i64 {
     var from: i64[1];
     var to: i64[1];
     if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
     if (triangles < 0) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
-    if (!(far >= 0.0) || _katachi_near(far) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    if (!(error >= 0.0) || _katachi_near(error) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     var many = katachi_triangles(m, part);
     if (many <= triangles) { return KATACHI_ERR_NONE; }
-    var r: KatachiReduction;
-    var pool: *KatachiPool = _katachi_reduction_pool(&r);
+    var r: _KatachiReduction;
+    var pool: *_KatachiPool = _katachi_reduction_pool(&r);
     if (_katachi_reduction(m, from[0], to[0], many, &r) == 1) {
-        var slack: f64 = far + r.slack * 0.0000001;  # what rounding leaves of the sums
+        var slack: f64 = error + r.slack * 0.0000001;  # what rounding leaves of the sums
         _katachi_thin_out(&r, triangles, slack * slack);
         if (r.left < many) { _katachi_reduction_put(m, &r, from[0], to[0]); }
     }
@@ -873,9 +873,9 @@ fn katachi_reduce(m: *KatachiMesh, part, triangles, far: f64): i64 {
 }
 
 # Puts what is left into the mesh, for all parts or for none: 1, or 0 with an error noted.
-fn _katachi_reduction_put(m: *KatachiMesh, r: *KatachiReduction, from, to): i64 {
-    var pool: *KatachiPool = _katachi_reduction_pool(r);
-    var drafts: *i64 = _katachi_take(pool, (to - from + 1) * sizeof(KatachiDraft) / 8);
+fn _katachi_reduction_put(m: *KatachiMesh, r: *_KatachiReduction, from, to): i64 {
+    var pool: *_KatachiPool = _katachi_reduction_pool(r);
+    var drafts: *i64 = _katachi_take(pool, (to - from + 1) * sizeof(_KatachiDraft) / 8);
     var gone: *i64 = _katachi_take(pool, katachi_vertices(m));
     var at = 0;
     var vertices = 0;
@@ -883,7 +883,7 @@ fn _katachi_reduction_put(m: *KatachiMesh, r: *KatachiReduction, from, to): i64 
     var faces = 0;
     var ok = pool.bad == 0;
     for (var part = from; part <= to && ok == 1; part = part + 1) {
-        var d: *KatachiDraft = _katachi_reduction_new(drafts, part - from);
+        var d: *_KatachiDraft = _katachi_reduction_new(drafts, part - from);
         at = _katachi_reduction_draft(m, r, part, at, gone, d);
         ok = at >= 0;
         var dv: *KatachiBuf = _katachi_draft_vertices(d);
@@ -896,9 +896,9 @@ fn _katachi_reduction_put(m: *KatachiMesh, r: *KatachiReduction, from, to): i64 
     var vb: *KatachiBuf = _katachi_vertices(m);
     var cb: *KatachiBuf = _katachi_corners(m);
     var fb: *KatachiBuf = _katachi_faces(m);
-    if (ok == 1) { ok = _katachi_buf_room(vb, vb.len + vertices, sizeof(KatachiVertex)); }
-    if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + corners, sizeof(KatachiCorner)); }
-    if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + faces, sizeof(KatachiFace)); }
+    if (ok == 1) { ok = _katachi_buf_room(vb, vb.len + vertices, sizeof(_KatachiVertex)); }
+    if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + corners, sizeof(_KatachiCorner)); }
+    if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + faces, sizeof(_KatachiFace)); }
     for (var part = from; part <= to && ok == 1; part = part + 1) {
         ok = _katachi_draft_put(m, part, _katachi_reduction_new(drafts, part - from));
     }
@@ -910,7 +910,7 @@ fn _katachi_reduction_put(m: *KatachiMesh, r: *KatachiReduction, from, to): i64 
 }
 
 # Draft number `i` of those at `drafts`.
-fn _katachi_reduction_new(drafts: *i64, i): *KatachiDraft {
+fn _katachi_reduction_new(drafts: *i64, i): *_KatachiDraft {
     var p = drafts;
-    return p + i * sizeof(KatachiDraft);
+    return p + i * sizeof(_KatachiDraft);
 }

@@ -3,8 +3,10 @@
 # A model declares them first and reads them while it builds. In between, the command line may change them. The first
 # error is kept, as in a mesh.
 
+# A parameter. whole: 1 when it only takes whole numbers. value: where it stands, and initial, where it stood at first.
 struct KatachiParam { name; help; whole; value: f64; initial: f64; low: f64; high: f64; }
 
+# The parameters of a model. missing: a name that was asked for and never declared, or 0.
 struct KatachiParams { list: KatachiBuf; error; missing; }
 
 fn _katachi_params_list(p: *KatachiParams): *KatachiBuf { var a = p; return a + offsetof(KatachiParams, list); }
@@ -32,6 +34,14 @@ fn katachi_params_drop(p: *KatachiParams): i64 {
 fn katachi_params_count(p: *KatachiParams): i64 {
     var b: *KatachiBuf = _katachi_params_list(p);
     return b.len;
+}
+
+# Parameter `i`, from 0, or 0 when there is none: its name, its range and where it stands, for whoever shows them all.
+# It may be read, and holds until another one is declared. katachi_set changes it.
+#must_use
+fn katachi_param_at(p: *KatachiParams, i): *KatachiParam {
+    if (i < 0 || i >= katachi_params_count(p)) { return 0; }
+    return _katachi_param_at(p, i);
 }
 
 # The first thing that went wrong with the list, or KATACHI_ERR_NONE.

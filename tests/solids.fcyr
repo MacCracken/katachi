@@ -9,7 +9,7 @@ include "tests/solids.cyr"
 # Runs the fuzzer: 0, or 1 with a word about what went wrong.
 fn main() {
     var m: KatachiMesh;
-    var s: KatachiSolid;
+    var s: KatachiSolids;
     var out: KatachiBuf;
     var made = 0;
     var nothing = 0;

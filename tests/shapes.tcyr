@@ -18,11 +18,11 @@ fn mirrored(m: *KatachiMesh, what: cstring) {
     var n = katachi_vertices(m);
     var missing = 0;
     for (var i = 0; i < n; i = i + 1) {
-        var a: *KatachiVertex = _katachi_vertex_at(m, i);
+        var a: *_KatachiVertex = _katachi_vertex_at(m, i);
         var x = 0;
         var z = 0;
         for (var j = 0; j < n; j = j + 1) {
-            var b: *KatachiVertex = _katachi_vertex_at(m, j);
+            var b: *_KatachiVertex = _katachi_vertex_at(m, j);
             if (b.x == -a.x && b.y == a.y && b.z == a.z) { x = 1; }
             if (b.x == a.x && b.y == a.y && b.z == -a.z) { z = 1; }
         }
@@ -111,7 +111,7 @@ fn main() {
     mirrored(&m, "its left is the mirror image of its right");
     var off = 0;
     for (var i = 0; i < katachi_vertices(&m); i = i + 1) {
-        var v: *KatachiVertex = _katachi_vertex_at(&m, i);
+        var v: *_KatachiVertex = _katachi_vertex_at(&m, i);
         if (close(v.x * v.x + v.y * v.y + v.z * v.z, 2.25, 1) == 0) { off = off + 1; }
     }
     assert_eq(off, 0, "every vertex is 1.5 from the middle");

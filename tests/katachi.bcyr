@@ -44,15 +44,15 @@ fn shape(name: cstring, what, rounds) {
     katachi_path_init(&o);
     katachi_buf_init(&out);
     if (what == 0) {
-        katachi_rectangle(&o, 0.0, 0.0, 4.0, 4.0);
+        katachi_path_rectangle(&o, 0.0, 0.0, 4.0, 4.0);
         for (var i = 0; i < 9; i = i + 1) {
-            katachi_hole(&o);
-            katachi_circle(&o, f64_from(i % 3) - 1.0, f64_from(i / 3) - 1.0, 0.4, 32);
+            katachi_path_hole(&o);
+            katachi_path_circle(&o, f64_from(i % 3) - 1.0, f64_from(i / 3) - 1.0, 0.4, 32);
         }
     }
     if (what == 1) {
-        katachi_to(&o, 0.0, 0.0);
-        katachi_curve(&o, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 65);
+        katachi_path_to(&o, 0.0, 0.0);
+        katachi_path_curve(&o, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 65);
     }
     if (what == 2 || what == 5) { ball(&m, 32, 32); }
     if (what == 4) { ball(&m, 128, 128); }
@@ -140,10 +140,10 @@ fn cut(name: cstring, what, segments, rings, rounds) {
         else {
             katachi_drop(&m);
             katachi_path_init(&o);
-            katachi_rectangle(&o, 0.0, 0.0, 4.0, 4.0);
+            katachi_path_rectangle(&o, 0.0, 0.0, 4.0, 4.0);
             for (var k = 0; k < 9; k = k + 1) {
-                katachi_hole(&o);
-                katachi_circle(&o, f64_from(k % 3) - 1.0, f64_from(k / 3) - 1.0, 0.4, 32);
+                katachi_path_hole(&o);
+                katachi_path_circle(&o, f64_from(k % 3) - 1.0, f64_from(k / 3) - 1.0, 0.4, 32);
             }
             katachi_extrude(&m, "plate", &o, 0.1);
             katachi_path_drop(&o);
@@ -236,7 +236,7 @@ fn pack(name: cstring, segments, rings, rounds) {
         katachi_choose_edges(&m, 1, &c);
         katachi_unwrap(&m, &c, 1.2, 1.0, 0);
         bench_start(b);
-        katachi_pack(&m, KATACHI_ALL, 1024, 2, KATACHI_TURNED);
+        katachi_pack(&m, KATACHI_ALL, KATACHI_TURNED, 1024, 2);
         bench_stop(b);
         katachi_choice_drop(&c);
     }
@@ -268,7 +268,7 @@ fn reduce(name: cstring, segments, rings, rounds) {
 # places are from it, 1 makes a mesh of it in cells of this size.
 fn bracket(name: cstring, what, cell: f64, rounds) {
     var m: KatachiMesh;
-    var s: KatachiSolid;
+    var s: KatachiSolids;
     katachi_init(&m);
     katachi_solid_init(&s);
     var plate = katachi_solid_box(&s, 0.12, 0.02, 0.08);

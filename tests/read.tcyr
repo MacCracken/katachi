@@ -73,8 +73,8 @@ fn main() {
       + katachi_face_vertex(&m, roof, 0, 2), 130, "in their order");
     assert_eq(katachi_face_uv(&m, roof, 0, 1, &uv), 1, "a place in the texture");
     assert(uv[0] == 0.75 && uv[1] == 0.5, "...as it was given");
-    assert_eq(katachi_edge_sharp(&m, 0, roof, 0, 2), 1, "a sharp edge");
-    assert_eq(katachi_edge_sharp(&m, 0, roof, 0, 1), 0, "...and one that isn't");
+    assert_eq(marked_here(&m, roof, 0, 2), 1, "a sharp edge");
+    assert_eq(marked_here(&m, roof, 0, 1), 0, "...and one that isn't");
     assert_eq(katachi_face_material(&m, roof, 0), red, "a material");
     assert_eq(katachi_face_material(&m, 1, 0), 0, "...and none");
     katachi_face_middle(&m, roof, 0, &x);
@@ -83,7 +83,7 @@ fn main() {
     test_group("what isn't there");
     assert_eq(katachi_part_vertices(&m, 3) + katachi_part_faces(&m, 0) + katachi_vertex_number(&m, roof, 4)
       + katachi_vertex_number(&m, 0, 0) + katachi_face_corners(&m, roof, 1) + katachi_face_vertex(&m, roof, 0, 3)
-      + katachi_face_vertex(&m, 5, 0, 0) + katachi_face_material(&m, roof, -1) + katachi_edge_sharp(&m, 0, 1, 0, 9), -9,
+      + katachi_face_vertex(&m, 5, 0, 0) + katachi_face_material(&m, roof, -1) + marked_here(&m, 1, 0, 9), -9,
       "-1 for a number");
     assert_eq(katachi_vertex_place(&m, roof, -1, &x) + katachi_face_uv(&m, roof, 0, 5, &uv)
       + katachi_face_looks(&m, 9, 0, &x) + katachi_face_middle(&m, roof, 7, &x) + katachi_part_find(&m, 0), 0,
@@ -116,7 +116,7 @@ fn main() {
     var wrong = 0;
     for (var k = 0; k < 6; k = k + 1) {
         for (var i = 0; i < 4; i = i + 1) {
-            if (katachi_edge_bend(&m, &l, box, k, i, &bend) == 0 || bend[0] != 90.0) { wrong = wrong + 1; }
+            if (katachi_edge_bend(&m, &l, k, i, &bend) == 0 || bend[0] != 90.0) { wrong = wrong + 1; }
         }
     }
     assert_eq(wrong, 0, "a box: 90 degrees at every edge");
@@ -124,12 +124,12 @@ fn main() {
     # An L, seen from the front: six corners outside, and one of them turns inward.
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 2.0, 0.0);
-    katachi_to(&o, 2.0, 1.0);
-    katachi_to(&o, 1.0, 1.0);
-    katachi_to(&o, 1.0, 2.0);
-    katachi_to(&o, 0.0, 2.0);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 2.0, 0.0);
+    katachi_path_to(&o, 2.0, 1.0);
+    katachi_path_to(&o, 1.0, 1.0);
+    katachi_path_to(&o, 1.0, 2.0);
+    katachi_path_to(&o, 0.0, 2.0);
     var angle = katachi_extrude(&m, "angle", &o, 1.0);
     katachi_path_drop(&o);
     katachi_turn(&m, angle, KATACHI_Y, 33.0);
@@ -139,7 +139,7 @@ fn main() {
     var into = 0;
     for (var k = 0; k < katachi_part_faces(&m, angle); k = k + 1) {
         for (var i = 0; i < katachi_face_corners(&m, angle, k); i = i + 1) {
-            katachi_edge_bend(&m, &l, angle, k, i, &bend);
+            katachi_edge_bend(&m, &l, k, i, &bend);
             if (f64_abs(bend[0] - 90.0) < 0.000000001) { out = out + 1; }
             if (f64_abs(bend[0] + 90.0) < 0.000000001) { into = into + 1; }
         }
@@ -151,7 +151,7 @@ fn main() {
     var flat = 0;
     for (var k = 0; k < katachi_part_faces(&m, log); k = k + 1) {
         for (var i = 0; i < katachi_face_corners(&m, log, k); i = i + 1) {
-            katachi_edge_bend(&m, &l, log, k, i, &bend);
+            katachi_edge_bend(&m, &l, k, i, &bend);
             if (f64_abs(bend[0] - 40.0) < 0.000000001) { flat = flat + 1; }
         }
     }
@@ -172,7 +172,7 @@ fn main() {
     katachi_links(&m, wing, &l);
     var other, at = katachi_across(&l, 1, 0);
     assert_eq(katachi_edge_faces(&l, 1, 0) * 10 + other, 29, "three faces share it, and none is the other one");
-    assert_eq(katachi_edge_bend(&m, &l, wing, 1, 0, &bend), 0, "...so it has no bend");
+    assert_eq(katachi_edge_bend(&m, &l, 1, 0, &bend), 0, "...so it has no bend");
     katachi_links_drop(&l);
     var bad = katachi_part(&m, "turned over");       # two halves of a square that disagree about the outside
     katachi_vertex(&m, 0.0, 0.0, 0.0);
@@ -182,7 +182,7 @@ fn main() {
     _katachi_small(&m, 0, 1, 2, -1);
     _katachi_small(&m, 2, 3, 0, -1);
     _katachi_flip(&m, bad);
-    var f: *KatachiFace = _katachi_face_at(&m, 4);
+    var f: *_KatachiFace = _katachi_face_at(&m, 4);
     f.part = 99;
     _katachi_flip(&m, bad);                          # only the first one is turned back
     f.part = bad;
@@ -191,7 +191,7 @@ fn main() {
     for (var i = 0; i < 3; i = i + 1) {
         if (katachi_edge_faces(&l, 0, i) == 2) {
             both = both + 1;
-            assert_eq(katachi_edge_bend(&m, &l, bad, 0, i, &bend), 1, "neighbours that disagree still have a bend");
+            assert_eq(katachi_edge_bend(&m, &l, 0, i, &bend), 1, "neighbours that disagree still have a bend");
             assert(bend[0] == 0.0, "...flat, as if they agreed");
         }
     }

@@ -6,8 +6,8 @@
 #     [[entries]]                         [[sliders]]
 #     slider = "width"                    name = "width"
 #     value = 0.08                        value = 0.08
-#     least = 0.05                        least = 0.05
-#     most = 0.12                         most = 0.12
+#     low = 0.05                          low = 0.05
+#     high = 0.12                         high = 0.12
 #
 #     [[entries]]                         [[steps]]
 #     do = "cylinder"                     do = "cylinder"
@@ -30,10 +30,10 @@ enum KatachiStepsFormat {
 const _KATACHI_STEPS_FILE_MOST = 16777216;           # 16 MB
 
 # What a file is being read with. arena: where bayan puts what it reads. text, len: the file. steps: where it goes.
-struct KatachiReader { arena; text; len; steps: *KatachiSteps; }
+struct _KatachiReader { arena; text; len; steps: *KatachiSteps; }
 
 # The number of the line in which the byte at `p` of the text is.
-fn _katachi_line_of(r: *KatachiReader, p): i64 {
+fn _katachi_line_of(r: *_KatachiReader, p): i64 {
     var n = 1;
     if (p < r.text || p > r.text + r.len) { return 0; }
     for (var i = r.text; i < p; i = i + 1) { n = n + (load8(i) == 10); }
@@ -41,7 +41,7 @@ fn _katachi_line_of(r: *KatachiReader, p): i64 {
 }
 
 # Notes a mistake in the file. `p` is where it is, or 0. 0.
-fn _katachi_read_no(r: *KatachiReader, code, step, key, p, about): i64 {
+fn _katachi_read_no(r: *_KatachiReader, code, step, key, p, about): i64 {
     var s: *KatachiSteps = r.steps;
     var first = s.error == KATACHI_ERR_NONE;
     _katachi_steps_fail(s, code, step, key, about);
@@ -50,7 +50,7 @@ fn _katachi_read_no(r: *KatachiReader, code, step, key, p, about): i64 {
 }
 
 # The table in the `len` bytes at `p` of the file, as bayan's tree, or 0 with an error noted.
-fn _katachi_read_table(r: *KatachiReader, p, len): i64 {
+fn _katachi_read_table(r: *_KatachiReader, p, len): i64 {
     var state: u8[64];
     memset(&state, 0, 64);
     var v = bayan_toml_v_parse_ctx_a(r.arena, &state, p, len);
@@ -61,7 +61,7 @@ fn _katachi_read_table(r: *KatachiReader, p, len): i64 {
 }
 
 # The Str `t` as a text that ends with a 0 byte, in the arena, or 0 when it has such a byte in it.
-fn _katachi_read_str(r: *KatachiReader, t: Str): i64 {
+fn _katachi_read_str(r: *_KatachiReader, t: Str): i64 {
     var n = str_len(t);
     var p = alloc_via(r.arena, n + 1);
     if (p == 0) { return 0; }
@@ -72,7 +72,7 @@ fn _katachi_read_str(r: *KatachiReader, t: Str): i64 {
 }
 
 # A value of the tree as the text that a step has, or 0 when it can't be one. kind: that of the argument.
-fn _katachi_read_value(r: *KatachiReader, v, kind): i64 {
+fn _katachi_read_value(r: *_KatachiReader, v, kind): i64 {
     var tag = bayan_json_v_tag(v);
     var words = kind == KATACHI_ARG_WORD || kind == KATACHI_ARG_FILE || kind == KATACHI_ARG_PATHS
     || kind >= KATACHI_ARG_PART;
@@ -108,7 +108,7 @@ fn _katachi_color_text(n, t): i64 {
 }
 
 # A list of the tree as a text with commas, or 0.
-fn _katachi_read_list(r: *KatachiReader, v, kind): i64 {
+fn _katachi_read_list(r: *_KatachiReader, v, kind): i64 {
     if (bayan_json_v_tag(v) != JTAG_ARR) { return 0; }
     var n = bayan_json_v_arr_len(v);
     var total = 1;
@@ -137,7 +137,7 @@ fn _katachi_read_list(r: *KatachiReader, v, kind): i64 {
 }
 
 # The number at `key` of the table `v`, at `out`: 1, or 0 with an error noted.
-fn _katachi_read_number(r: *KatachiReader, v, key: cstring, at, out: *f64): i64 {
+fn _katachi_read_number(r: *_KatachiReader, v, key: cstring, at, out: *f64): i64 {
     var x = bayan_json_v_obj_get_by_cstr(v, key);
     var tag = 0;
     if (x != 0) { tag = bayan_json_v_tag(x); }
@@ -148,11 +148,11 @@ fn _katachi_read_number(r: *KatachiReader, v, key: cstring, at, out: *f64): i64 
 }
 
 # Reads the table `v` as a slider. name_key: the key of its name. at: where it begins in the file, or 0.
-fn _katachi_read_slider(r: *KatachiReader, v, name_key: cstring, at): i64 {
+fn _katachi_read_slider(r: *_KatachiReader, v, name_key: cstring, at): i64 {
     for (var i = 0; i < bayan_json_v_obj_len(v); i = i + 1) {
         var key = _katachi_read_str(r, bayan_json_v_obj_key(v, i));
         if (key == 0) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, at, 0); }
-        var known = streq(key, name_key) + streq(key, "value") + streq(key, "least") + streq(key, "most")
+        var known = streq(key, name_key) + streq(key, "value") + streq(key, "low") + streq(key, "high")
         + streq(key, "whole") + streq(key, "help");
         if (known == 0) { return _katachi_read_no(r, KATACHI_ERR_STEP, -1, -1, at, key); }
     }
@@ -175,18 +175,18 @@ fn _katachi_read_slider(r: *KatachiReader, v, name_key: cstring, at): i64 {
         whole = bayan_json_v_bool(x) != 0;
     }
     var value: f64[1];
-    var least: f64[1];
-    var most: f64[1];
+    var low: f64[1];
+    var high: f64[1];
     if (_katachi_read_number(r, v, "value", at, &value) == 0) { return 0; }
-    if (_katachi_read_number(r, v, "least", at, &least) == 0) { return 0; }
-    if (_katachi_read_number(r, v, "most", at, &most) == 0) { return 0; }
-    var bad = katachi_slider(r.steps, name, value[0], least[0], most[0], whole, help);
+    if (_katachi_read_number(r, v, "low", at, &low) == 0) { return 0; }
+    if (_katachi_read_number(r, v, "high", at, &high) == 0) { return 0; }
+    var bad = katachi_slider(r.steps, name, value[0], low[0], high[0], whole, help);
     if (bad != KATACHI_ERR_NONE) { return _katachi_read_no(r, bad, -1, -1, at, name); }
     return 1;
 }
 
 # Reads the table `v` as a step. at: where it begins in the file, or 0. note: the `note_len` bytes of the text below it.
-fn _katachi_read_step(r: *KatachiReader, v, at, note, note_len): i64 {
+fn _katachi_read_step(r: *_KatachiReader, v, at, note, note_len): i64 {
     var a: KatachiStep;
     var s: *KatachiSteps = r.steps;
     var i = katachi_steps_count(s);
@@ -240,7 +240,7 @@ fn _katachi_read_step(r: *KatachiReader, v, at, note, note_len): i64 {
 }
 
 # Reads what stands at the top of the file: the name of the model. In TOML the lists are in the same table.
-fn _katachi_read_top(r: *KatachiReader, v, lists): i64 {
+fn _katachi_read_top(r: *_KatachiReader, v, lists): i64 {
     for (var i = 0; i < bayan_json_v_obj_len(v); i = i + 1) {
         var key = _katachi_read_str(r, bayan_json_v_obj_key(v, i));
         if (key == 0) { return _katachi_read_no(r, KATACHI_ERR_STEPS_FILE, -1, -1, 0, 0); }
@@ -259,7 +259,7 @@ fn _katachi_read_top(r: *KatachiReader, v, lists): i64 {
     return 1;
 }
 
-fn _katachi_read_toml(r: *KatachiReader): i64 {
+fn _katachi_read_toml(r: *_KatachiReader): i64 {
     var root = _katachi_read_table(r, r.text, r.len);
     if (root == 0) { return 0; }
     if (_katachi_read_top(r, root, 1) == 0) { return 0; }
@@ -279,7 +279,7 @@ fn _katachi_read_toml(r: *KatachiReader): i64 {
     return 1;
 }
 
-fn _katachi_read_cyml(r: *KatachiReader): i64 {
+fn _katachi_read_cyml(r: *_KatachiReader): i64 {
     var doc = bayan_cyml_parse_a(r.arena, r.text, r.len);
     if (doc == 0) { return _katachi_read_no(r, KATACHI_ERR_MEMORY, -1, -1, 0, 0); }
     var head = bayan_cyml_doc_header(doc);
@@ -325,7 +325,7 @@ fn katachi_steps_read(s: *KatachiSteps, text, len, format): i64 {
             len = len - 3;
         }
     }
-    var r: KatachiReader;
+    var r: _KatachiReader;
     r.arena = arena_allocator_growable(65536);
     if (r.arena == 0) { return _katachi_steps_fail(s, KATACHI_ERR_MEMORY, -1, -1, 0); }
     r.text = text;
@@ -504,9 +504,9 @@ fn katachi_steps_write(s: *KatachiSteps, format, out: *KatachiBuf): i64 {
         _katachi_number_text(a.value, &t);
         ok = ok * _katachi_write_pair(out, "value", KATACHI_ARG_NUMBER, &t);
         _katachi_number_text(a.low, &t);
-        ok = ok * _katachi_write_pair(out, "least", KATACHI_ARG_NUMBER, &t);
+        ok = ok * _katachi_write_pair(out, "low", KATACHI_ARG_NUMBER, &t);
         _katachi_number_text(a.high, &t);
-        ok = ok * _katachi_write_pair(out, "most", KATACHI_ARG_NUMBER, &t);
+        ok = ok * _katachi_write_pair(out, "high", KATACHI_ARG_NUMBER, &t);
         if (a.whole == 1) { ok = ok * _katachi_write_pair(out, "whole", KATACHI_ARG_YES, "true"); }
         if (streq(a.help, " ") == 0) { ok = ok * _katachi_write_pair(out, "help", KATACHI_ARG_NONE, a.help); }
     }

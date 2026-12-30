@@ -43,13 +43,13 @@ fn right(l: *KatachiLive): i64 {
 }
 
 # A list with all kinds of things that steps leave for later ones: choices, outlines, solids, materials and a picture.
-const LIST = "[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0.1\nmost = 1\n"
-    + "[[entries]]\nslider = \"n\"\nvalue = 8\nleast = 3\nmost = 24\nwhole = true\n"
-    + "[[entries]]\nslider = \"late\"\nvalue = 0.1\nleast = 0.01\nmost = 0.2\n"
+const LIST = "[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 0.1\nhigh = 1\n"
+    + "[[entries]]\nslider = \"n\"\nvalue = 8\nlow = 3\nhigh = 24\nwhole = true\n"
+    + "[[entries]]\nslider = \"late\"\nvalue = 0.1\nlow = 0.01\nhigh = 0.2\n"
     + "[[entries]]\ndo = \"material\"\nname = \"oak\"\nrgb = 0xFFFFFF\nrough = 1\n"
     + "[[entries]]\ndo = \"map_file\"\nmaterial = \"oak\"\nmap = \"color\"\nfile = \"oak-color.png\"\n"
     + "[[entries]]\ndo = \"path\"\nname = \"round\"\n"
-    + "[[entries]]\ndo = \"circle\"\npath = \"round\"\nradius = \"w\"\nsegments = \"n\"\n"
+    + "[[entries]]\ndo = \"path_circle\"\npath = \"round\"\nradius = \"w\"\nsegments = \"n\"\n"
     + "[[entries]]\ndo = \"extrude\"\nname = \"disc\"\noutline = \"round\"\ndepth = 0.2\n"
     + "[[entries]]\ndo = \"choose_faces\"\npart = \"disc\"\nname = \"front\"\n"
     + "[[entries]]\ndo = \"keep_looking\"\nchoice = \"front\"\nz = 1\ndegrees = 1\n"

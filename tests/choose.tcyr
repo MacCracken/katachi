@@ -27,12 +27,12 @@ fn bent(m: *KatachiMesh, part, from: f64, to: f64): i64 {
 fn angle(m: *KatachiMesh): i64 {
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 2.0, 0.0);
-    katachi_to(&o, 2.0, 1.0);
-    katachi_to(&o, 1.0, 1.0);
-    katachi_to(&o, 1.0, 2.0);
-    katachi_to(&o, 0.0, 2.0);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 2.0, 0.0);
+    katachi_path_to(&o, 2.0, 1.0);
+    katachi_path_to(&o, 1.0, 1.0);
+    katachi_path_to(&o, 1.0, 2.0);
+    katachi_path_to(&o, 0.0, 2.0);
     var part = katachi_extrude(m, "angle", &o, 1.0);
     katachi_path_drop(&o);
     return part;
@@ -87,21 +87,28 @@ fn main() {
     these[0] = 4;
     these[1] = 1;
     these[2] = 4;
-    assert_eq(katachi_choose_these(&m, box, 0, &these, 3, 6, &c), KATACHI_ERR_NONE,
+    assert_eq(katachi_choose_these(&m, box, KATACHI_FACE, &these, 3, 6, &c), KATACHI_ERR_NONE,
       "two sides of a box, one of them twice");
     assert_eq(katachi_chosen(&c) * 100 + katachi_chosen_face(&c, 0) * 10 + katachi_chosen_face(&c, 1), 214,
       "...are two");
     katachi_choice_drop(&c);
     these[3] = 0;
-    assert_eq(katachi_choose_these(&m, box, 1, &these, 4, 6, &c), KATACHI_ERR_NONE, "two edges by face and corner");
-    assert_eq(katachi_chosen(&c) + c.edges * 10, 12, "...are two edges");
+    assert_eq(katachi_choose_these(&m, box, KATACHI_EDGE, &these, 4, 6, &c), KATACHI_ERR_NONE,
+      "two edges by face and corner");
+    assert_eq(katachi_chosen(&c) + c.what * 10, 12, "...are two edges");
     katachi_choice_drop(&c);
-    assert_eq(katachi_choose_these(&m, box, 0, &these, 3, 7, &c), KATACHI_ERR_CHOICE, "of a box that had seven sides");
+    assert_eq(katachi_choose_these(&m, box, KATACHI_FACE, &these, 3, 7, &c), KATACHI_ERR_CHOICE,
+      "of a box that had seven sides");
     m.error = KATACHI_ERR_NONE;
-    assert_eq(katachi_choose_these(&m, box, 1, &these, 3, 6, &c), KATACHI_ERR_CHOICE, "an edge without its corner");
+    assert_eq(katachi_choose_these(&m, box, KATACHI_EDGE, &these, 3, 6, &c), KATACHI_ERR_CHOICE,
+      "an edge without its corner");
     m.error = KATACHI_ERR_NONE;
     these[1] = 6;
-    assert_eq(katachi_choose_these(&m, box, 0, &these, 2, 6, &c), KATACHI_ERR_CHOICE, "a side that a box doesn't have");
+    assert_eq(katachi_choose_these(&m, box, KATACHI_FACE, &these, 2, 6, &c), KATACHI_ERR_CHOICE,
+      "a side that a box doesn't have");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choose_none(&m, box, 3, &c);
+    assert_eq(katachi_error(&m), KATACHI_ERR_CHOICE, "a box has faces, edges and vertices, and nothing else");
     m.error = KATACHI_ERR_NONE;
     assert_eq(katachi_chosen(&c), 0, "...and then nothing is chosen");
 
@@ -247,8 +254,8 @@ fn main() {
     var k = katachi_chosen_face(&c, 0);
     var i = katachi_chosen_corner(&c, 0);
     var over, at = katachi_across(&l, k, i);
-    assert_eq(katachi_edge_sharp(&m, &l, log, k, i) * 100 + katachi_edge_sharp(&m, &l, log, over, at) * 10
-      + katachi_edge_sharp(&m, 0, log, over, at), 110, "a marked edge is sharp from both sides, if one asks");
+    assert_eq(katachi_edge_sharp(&m, &l, k, i) * 100 + katachi_edge_sharp(&m, &l, over, at) * 10
+      + marked_here(&m, log, over, at), 110, "a marked edge is sharp from both sides, if one asks");
     katachi_links_drop(&l);
     katachi_glb(&m, &b, 0);
     assert_eq(same(&a, &b), 0, "the light breaks there now");

@@ -12,12 +12,15 @@ enum KatachiMap {
     KATACHI_ORM_MAP = 3;
 }
 
-# The bytes of a picture, and what they are. In the word before them it says how many meshes share them.
-struct KatachiImage { bytes; len; sort; }
+# The two kinds of picture that glTF knows.
 enum KatachiImageSort {
-    _KATACHI_PNG = 1;
-    _KATACHI_JPEG = 2;
+    KATACHI_PNG = 1;
+    KATACHI_JPEG = 2;
 }
+
+# A picture, as it was given: `len` bytes, and `sort` says which of the two kinds it is. In the word before the bytes it
+# says how many meshes share them.
+struct KatachiImage { bytes; len; sort; }
 
 const _KATACHI_IMAGE_MAX = 268435456;                # the largest file that is read, in bytes
 
@@ -33,6 +36,13 @@ fn _katachi_image_at(m: *KatachiMesh, id): *KatachiImage {
 fn katachi_images(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_images(m);
     return b.len;
+}
+
+# Picture `id`, from 1, or 0 when there is none. It may be read, and holds until the mesh gets another one.
+#must_use
+fn katachi_image_at(m: *KatachiMesh, id): *KatachiImage {
+    if (id < 1 || id > katachi_images(m)) { return 0; }
+    return _katachi_image_at(m, id);
 }
 
 # Frees all pictures.
@@ -59,8 +69,8 @@ fn _katachi_images_share(m: *KatachiMesh): i64 {
 # or 0.
 fn _katachi_image_sort(bytes, len): i64 {
     if (bytes == 0 || len < 12) { return 0; }
-    if (memeq(bytes, "\x89PNG\r\n\x1A\n", 8) == 1) { return _KATACHI_PNG; }
-    if (memeq(bytes, "\xFF\xD8\xFF", 3) == 1) { return _KATACHI_JPEG; }
+    if (memeq(bytes, "\x89PNG\r\n\x1A\n", 8) == 1) { return KATACHI_PNG; }
+    if (memeq(bytes, "\xFF\xD8\xFF", 3) == 1) { return KATACHI_JPEG; }
     return 0;
 }
 
@@ -105,7 +115,7 @@ fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
 }
 
 # The same with the file `path`. It is looked for from the folder that katachi_images_in named, or else from the one
-# where the program was started. When it can't be used, katachi_error_image names it.
+# where the program was started. When it can't be used, katachi_error_about names it.
 fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     var folder = m.folder;
@@ -142,7 +152,7 @@ fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64 {
 # What the error is about: the path of the picture that couldn't be used, or the step of a list that failed; or 0. The
 # mesh keeps it.
 #must_use
-fn katachi_error_image(m: *KatachiMesh): cstring { return m.lost; }
+fn katachi_error_about(m: *KatachiMesh): cstring { return m.lost; }
 
 # 1 when material `id` has a map, so that its faces need places in a texture.
 fn _katachi_mapped(m: *KatachiMesh, id): i64 {

@@ -10,9 +10,9 @@ include "tests/solids.cyr"
 const NEAR = 0.000000000001;
 
 # What the solid `i` says about a place.
-fn ask(s: *KatachiSolid, i, p: *f64, out: *KatachiProbe) {
-    var w: KatachiSpace;
-    memset(&w, 0, sizeof(KatachiSpace));
+fn ask(s: *KatachiSolids, i, p: *f64, out: *_KatachiProbe) {
+    var w: _KatachiSpace;
+    memset(&w, 0, sizeof(_KatachiSpace));
     w.solid = s;
     _katachi_solid_ready(s);
     return _katachi_probe(&w, i, p[0], p[1], p[2], _KATACHI_NO_SHEET, out);
@@ -30,10 +30,10 @@ fn place(p: *f64, far: f64) {
 fn assert_far(got: f64, want: f64, off: f64, what: cstring) { return assert(f64_abs(got - want) <= off, what); }
 
 # How far the place `p` is from solid `i`.
-fn away(s: *KatachiSolid, i, p: *f64): f64 { return katachi_solid_distance(s, i, p[0], p[1], p[2]); }
+fn away(s: *KatachiSolids, i, p: *f64): f64 { return katachi_solid_distance(s, i, p[0], p[1], p[2]); }
 
 # Shapes, one by one.
-fn shapes(s: *KatachiSolid) {
+fn shapes(s: *KatachiSolids) {
     var p: f64[3];
     var zero: f64[3];
     var size: f64[3];
@@ -95,10 +95,10 @@ fn shapes(s: *KatachiSolid) {
     test_group("dents on the axis");
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.2);
-    katachi_to(&o, 1.0, 0.0);
-    katachi_to(&o, 1.0, 1.0);
-    katachi_to(&o, 0.0, 0.7);
+    katachi_path_to(&o, 0.0, 0.2);
+    katachi_path_to(&o, 1.0, 0.0);
+    katachi_path_to(&o, 1.0, 1.0);
+    katachi_path_to(&o, 0.0, 0.7);
     var dented = katachi_solid_lathe(s, &o);
     katachi_path_drop(&o);
     assert_far(katachi_solid_distance(s, dented, 0.0, 0.25, 0.0), -0.05, NEAR, "above the one from below it is inside");
@@ -106,11 +106,11 @@ fn shapes(s: *KatachiSolid) {
 }
 
 # What is true for every distance.
-fn everywhere(s: *KatachiSolid) {
+fn everywhere(s: *KatachiSolids) {
     test_group("back by the distance is the surface");
     var p: f64[3];
     var q: f64[3];
-    var a: KatachiProbe;
+    var a: _KatachiProbe;
     for (var k = 0; k < 9; k = k + 1) {
         var off: f64 = 0.0;
         var long: f64 = 0.0;
@@ -135,14 +135,14 @@ fn everywhere(s: *KatachiSolid) {
 }
 
 # 1 when the place `p` is outside of the narrow box of `i`.
-fn beside(s: *KatachiSolid, i, p: *f64) {
+fn beside(s: *KatachiSolids, i, p: *f64) {
     var b: *f64 = _katachi_solid_frame(s, i) + 13;
     for (var k = 0; k < 3; k = k + 1) { if (p[k] < b[k] - NEAR || p[k] > b[k + 3] + NEAR) { return 1; } }
     return 0;
 }
 
 # Joined, cut, common: by the distances of the parts, each asked alone.
-fn made_of(s: *KatachiSolid) {
+fn made_of(s: *KatachiSolids) {
     test_group("the smaller and the larger one");
     var p: f64[3];
     var alone: f64[8];
@@ -233,12 +233,12 @@ fn made_of(s: *KatachiSolid) {
 }
 
 # The sheet that decides.
-fn sheets(s: *KatachiSolid) {
+fn sheets(s: *KatachiSolids) {
     test_group("the sheet that decides");
-    var w: KatachiSpace;
+    var w: _KatachiSpace;
     var p: f64[3];
-    var a: KatachiProbe;
-    var b: KatachiProbe;
+    var a: _KatachiProbe;
+    var b: _KatachiProbe;
     var worst: f64 = 0.0;
     var many = 0;
     var under: f64 = 0.0;
@@ -302,7 +302,7 @@ fn sheets(s: *KatachiSolid) {
     katachi_solid_drop(s);
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    katachi_path_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
     var slab = katachi_solid_extrude(s, &o, 2.0);
     katachi_path_drop(&o);
     var cone = katachi_solid_cone(s, 1.0, 0.0, 1.0);
@@ -334,7 +334,7 @@ fn sheets(s: *KatachiSolid) {
 }
 
 # Moving, growing, hollow walls, and what a solid is painted with.
-fn changes(s: *KatachiSolid) {
+fn changes(s: *KatachiSolids) {
     test_group("moved, turned and made larger");
     katachi_solid_drop(s);
     var a = katachi_solid_box(s, 2.0, 1.0, 1.0);
@@ -377,7 +377,7 @@ fn changes(s: *KatachiSolid) {
     test_group("whose surface it is");
     katachi_solid_drop(s);
     var p: f64[3];
-    var l: KatachiProbe;
+    var l: _KatachiProbe;
     var iron = katachi_solid_box(s, 2.0, 2.0, 2.0);
     var drill = katachi_solid_cylinder(s, 0.5, 3.0);
     var brass = katachi_solid_sphere(s, 0.5);
@@ -397,19 +397,19 @@ fn changes(s: *KatachiSolid) {
     ask(s, all, &p, &l);
     assert(l.leaf == drill, "a painted hole has its own paint");
     katachi_solid_paint(s, all, 4);
-    var n: *KatachiNode = _katachi_solid_node(s, drill);
+    var n: *_KatachiNode = _katachi_solid_node(s, drill);
     return assert_eq(n.material, 4, "to paint the whole is to paint each");
 }
 
 # What can't be done.
-fn wrong(s: *KatachiSolid, code, what: cstring) {
+fn wrong(s: *KatachiSolids, code, what: cstring) {
     assert_eq(katachi_solid_error(s), code, what);
     katachi_solid_drop(s);
     return 0;
 }
 
 # Every mistake there is, with its error.
-fn errors(s: *KatachiSolid) {
+fn errors(s: *KatachiSolids) {
     var zero: f64 = 0.0;
     test_group("what can't be done");
     katachi_solid_drop(s);
@@ -457,7 +457,7 @@ fn errors(s: *KatachiSolid) {
     wrong(s, KATACHI_ERR_MATERIAL, "a material before the first");
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
+    katachi_path_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
     katachi_solid_lathe(s, &o);
     wrong(s, KATACHI_ERR_OUTLINE, "an outline on both sides of its axis");
     katachi_path_drop(&o);
@@ -481,7 +481,7 @@ fn errors(s: *KatachiSolid) {
 }
 
 # Memory refused at every step.
-fn starve(s: *KatachiSolid) {
+fn starve(s: *KatachiSolids) {
     var steps = 0;
     var clean = 1;
     test_group("memory refused at every step");
@@ -489,9 +489,9 @@ fn starve(s: *KatachiSolid) {
         katachi_solid_drop(s);
         var o: KatachiPath;
         katachi_path_init(&o);
-        katachi_to(&o, 0.0, 0.0);
-        katachi_to(&o, 1.0, 0.0);
-        katachi_to(&o, 0.0, 1.0);
+        katachi_path_to(&o, 0.0, 0.0);
+        katachi_path_to(&o, 1.0, 0.0);
+        katachi_path_to(&o, 0.0, 1.0);
         var held = fl_live_count();
         fl_fail_after(steps);
         var a = katachi_solid_extrude(s, &o, 1.0);
@@ -514,7 +514,7 @@ fn starve(s: *KatachiSolid) {
 fn main() {
     begin();
     var before = fl_live_count();
-    var s: KatachiSolid;
+    var s: KatachiSolids;
     katachi_solid_init(&s);
     shapes(&s);
     everywhere(&s);

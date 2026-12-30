@@ -4,8 +4,8 @@
 struct Measure { volume: f64; area: f64; open; twice; euler; }
 
 # The corners i, j and k of face f as positions.
-fn ms_point(m: *KatachiMesh, corner): *KatachiVertex {
-    var c: *KatachiCorner = _katachi_corner_at(m, corner);
+fn ms_point(m: *KatachiMesh, corner): *_KatachiVertex {
+    var c: *_KatachiCorner = _katachi_corner_at(m, corner);
     return _katachi_vertex_at(m, c.vertex);
 }
 
@@ -22,15 +22,15 @@ fn measure(m: *KatachiMesh, from, to, out: *Measure): i64 {
     var faces = 0;
     var vertices = 0;
     for (var i = from; i <= to; i = i + 1) {
-        var p: *KatachiPart = _katachi_part_at(m, i);
+        var p: *_KatachiPart = _katachi_part_at(m, i);
         vertices = vertices + p.vertices;
         faces = faces + p.faces;
         for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
-            var f: *KatachiFace = _katachi_face_at(m, k);
-            var a: *KatachiVertex = ms_point(m, f.first);
+            var f: *_KatachiFace = _katachi_face_at(m, k);
+            var a: *_KatachiVertex = ms_point(m, f.first);
             for (var j = 1; j < f.count - 1; j = j + 1) {
-                var b: *KatachiVertex = ms_point(m, f.first + j);
-                var c: *KatachiVertex = ms_point(m, f.first + j + 1);
+                var b: *_KatachiVertex = ms_point(m, f.first + j);
+                var c: *_KatachiVertex = ms_point(m, f.first + j + 1);
                 var ux: f64 = b.x - a.x; var uy: f64 = b.y - a.y; var uz: f64 = b.z - a.z;
                 var vx: f64 = c.x - a.x; var vy: f64 = c.y - a.y; var vz: f64 = c.z - a.z;
                 var nx: f64 = uy * vz - uz * vy;
@@ -40,8 +40,8 @@ fn measure(m: *KatachiMesh, from, to, out: *Measure): i64 {
                 volume = volume + (a.x * nx + a.y * ny + a.z * nz) / 6.0;
             }
             for (var j = 0; j < f.count; j = j + 1) {
-                var c: *KatachiCorner = _katachi_corner_at(m, f.first + j);
-                var d: *KatachiCorner = _katachi_corner_at(m, f.first + (j + 1) % f.count);
+                var c: *_KatachiCorner = _katachi_corner_at(m, f.first + j);
+                var d: *_KatachiCorner = _katachi_corner_at(m, f.first + (j + 1) % f.count);
                 starts[edges] = c.vertex;
                 ends[edges] = d.vertex;
                 edges = edges + 1;
@@ -95,6 +95,14 @@ fn assert_close(got: f64, want: f64, parts, what: cstring): i64 {
 fn frustum(n, r: f64, s: f64, h: f64): f64 {
     var polygon: f64 = f64_from(n) / 2.0 * ganita_f64_sin_cr(6.283185307179586 / f64_from(n));
     return polygon * h / 3.0 * (r * r + r * s + s * s);
+}
+
+# 1 when the edge that starts at this corner is marked as sharp by this face, whatever the one beside it says; -1 when
+# there is none.
+fn marked_here(m: *KatachiMesh, part, face, corner): i64 {
+    var c: *_KatachiCorner = _katachi_corner_of(m, part, face, corner);
+    if (c == 0) { return -1; }
+    return c.sharp;
 }
 
 # Begins a suite. The freelist runs in its poison mode: new blocks are filled with rubbish, freed ones are watched, and

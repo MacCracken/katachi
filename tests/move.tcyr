@@ -5,7 +5,7 @@ include "tests/measure.cyr"
 
 # 1 when vertex `i` is exactly at (x, y, z).
 fn at(m: *KatachiMesh, i, x: f64, y: f64, z: f64): i64 {
-    var v: *KatachiVertex = _katachi_vertex_at(m, i);
+    var v: *_KatachiVertex = _katachi_vertex_at(m, i);
     return v.x == x && v.y == y && v.z == z;
 }
 
@@ -94,8 +94,8 @@ fn main() {
     var marks = 0;
     var place = 0;
     for (var i = 0; i < 4; i = i + 1) {
-        var a: *KatachiCorner = _katachi_corner_at(&m, i);
-        var b: *KatachiCorner = _katachi_corner_at(&m, (i + 1) % 4);
+        var a: *_KatachiCorner = _katachi_corner_at(&m, i);
+        var b: *_KatachiCorner = _katachi_corner_at(&m, (i + 1) % 4);
         if (a.sharp == 1) { marks = marks * 100 + 10 * a.vertex + b.vertex; }
         if (a.u == 0.25 && a.v == 0.75) { place = a.vertex; }
     }

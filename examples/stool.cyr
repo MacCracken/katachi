@@ -30,14 +30,14 @@ fn cushion(m: *KatachiMesh, radius: f64, thick: f64, height: f64) {
     var o: KatachiPath;
     katachi_path_init(&o);
     var rim: f64 = radius - 0.8 * thick;             # where the bulge begins on top
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, radius - 0.4 * thick, 0.0);
-    katachi_curve(&o, radius - 0.1 * thick, 0.0, radius, 0.2 * thick, radius, 0.45 * thick, 5);
-    katachi_smooth(&o);
-    katachi_curve(&o, radius, 0.75 * thick, radius - 0.3 * thick, 0.88 * thick, rim, 0.92 * thick, 5);
-    katachi_smooth(&o);
-    katachi_curve(&o, 0.7 * rim, 0.97 * thick, 0.3 * rim, thick, 0.0, thick, 4);
-    katachi_smooth(&o);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, radius - 0.4 * thick, 0.0);
+    katachi_path_curve(&o, radius - 0.1 * thick, 0.0, radius, 0.2 * thick, radius, 0.45 * thick, 5);
+    katachi_path_smooth(&o);
+    katachi_path_curve(&o, radius, 0.75 * thick, radius - 0.3 * thick, 0.88 * thick, rim, 0.92 * thick, 5);
+    katachi_path_smooth(&o);
+    katachi_path_curve(&o, 0.7 * rim, 0.97 * thick, 0.3 * rim, thick, 0.0, thick, 4);
+    katachi_path_smooth(&o);
     var part = katachi_lathe(m, "cushion", &o, 48);
     katachi_path_drop(&o);
     var cord = katachi_torus(m, "cord", radius - 0.13 * thick, 0.07 * thick, 48, 8);

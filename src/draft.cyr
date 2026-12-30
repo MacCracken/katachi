@@ -5,34 +5,34 @@
 
 # The vertices, corners and faces, as in a mesh, but counted within the part: the vertex of a corner is a number in the
 # part, and the first corner of a face one in the draft. bad: the first thing that went wrong with it.
-struct KatachiDraft { vertices: KatachiBuf; corners: KatachiBuf; faces: KatachiBuf; bad; }
+struct _KatachiDraft { vertices: KatachiBuf; corners: KatachiBuf; faces: KatachiBuf; bad; }
 
-fn _katachi_draft_vertices(d: *KatachiDraft): *KatachiBuf { var p = d; return p + offsetof(KatachiDraft, vertices); }
-fn _katachi_draft_corners(d: *KatachiDraft): *KatachiBuf { var p = d; return p + offsetof(KatachiDraft, corners); }
-fn _katachi_draft_faces(d: *KatachiDraft): *KatachiBuf { var p = d; return p + offsetof(KatachiDraft, faces); }
+fn _katachi_draft_vertices(d: *_KatachiDraft): *KatachiBuf { var p = d; return p + offsetof(_KatachiDraft, vertices); }
+fn _katachi_draft_corners(d: *_KatachiDraft): *KatachiBuf { var p = d; return p + offsetof(_KatachiDraft, corners); }
+fn _katachi_draft_faces(d: *_KatachiDraft): *KatachiBuf { var p = d; return p + offsetof(_KatachiDraft, faces); }
 
 # Element i of each, i being in range.
-fn _katachi_draft_vertex_at(d: *KatachiDraft, i): *KatachiVertex {
+fn _katachi_draft_vertex_at(d: *_KatachiDraft, i): *_KatachiVertex {
     var b: *KatachiBuf = _katachi_draft_vertices(d);
-    return b.ptr + i * sizeof(KatachiVertex);
+    return b.ptr + i * sizeof(_KatachiVertex);
 }
-fn _katachi_draft_corner_at(d: *KatachiDraft, i): *KatachiCorner {
+fn _katachi_draft_corner_at(d: *_KatachiDraft, i): *_KatachiCorner {
     var b: *KatachiBuf = _katachi_draft_corners(d);
-    return b.ptr + i * sizeof(KatachiCorner);
+    return b.ptr + i * sizeof(_KatachiCorner);
 }
-fn _katachi_draft_face_at(d: *KatachiDraft, i): *KatachiFace {
+fn _katachi_draft_face_at(d: *_KatachiDraft, i): *_KatachiFace {
     var b: *KatachiBuf = _katachi_draft_faces(d);
-    return b.ptr + i * sizeof(KatachiFace);
+    return b.ptr + i * sizeof(_KatachiFace);
 }
 
 # How many faces it has.
-fn _katachi_draft_count(d: *KatachiDraft): i64 {
+fn _katachi_draft_count(d: *_KatachiDraft): i64 {
     var b: *KatachiBuf = _katachi_draft_faces(d);
     return b.len;
 }
 
 # Frees what the draft holds and leaves it empty.
-fn _katachi_draft_drop(d: *KatachiDraft): i64 {
+fn _katachi_draft_drop(d: *_KatachiDraft): i64 {
     katachi_buf_drop(_katachi_draft_vertices(d));
     katachi_buf_drop(_katachi_draft_corners(d));
     katachi_buf_drop(_katachi_draft_faces(d));
@@ -41,18 +41,18 @@ fn _katachi_draft_drop(d: *KatachiDraft): i64 {
 }
 
 # Adds a vertex: its number, or -1. A place that is too far away or no memory is noted in the draft.
-fn _katachi_draft_vertex(d: *KatachiDraft, x: f64, y: f64, z: f64, peak): i64 {
+fn _katachi_draft_vertex(d: *_KatachiDraft, x: f64, y: f64, z: f64, peak): i64 {
     if (d.bad != KATACHI_ERR_NONE) { return -1; }
     if (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) {
         d.bad = KATACHI_ERR_SIZE;
         return -1;
     }
     var b: *KatachiBuf = _katachi_draft_vertices(d);
-    if (_katachi_buf_add(b, 1, sizeof(KatachiVertex)) == 0) {
+    if (_katachi_buf_add(b, 1, sizeof(_KatachiVertex)) == 0) {
         d.bad = KATACHI_ERR_MEMORY;
         return -1;
     }
-    var v: *KatachiVertex = _katachi_draft_vertex_at(d, b.len - 1);
+    var v: *_KatachiVertex = _katachi_draft_vertex_at(d, b.len - 1);
     v.x = x + 0.0;
     v.y = y + 0.0;
     v.z = z + 0.0;
@@ -61,78 +61,78 @@ fn _katachi_draft_vertex(d: *KatachiDraft, x: f64, y: f64, z: f64, peak): i64 {
 }
 
 # Takes over all vertices of `part`, with their numbers. 1, or 0 when memory is refused.
-fn _katachi_draft_old_vertices(m: *KatachiMesh, part, d: *KatachiDraft): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+fn _katachi_draft_old_vertices(m: *KatachiMesh, part, d: *_KatachiDraft): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     if (p.vertices == 0) { return 1; }
-    var to = _katachi_buf_add(_katachi_draft_vertices(d), p.vertices, sizeof(KatachiVertex));
+    var to = _katachi_buf_add(_katachi_draft_vertices(d), p.vertices, sizeof(_KatachiVertex));
     if (to == 0) {
         d.bad = KATACHI_ERR_MEMORY;
         return 0;
     }
-    memcpy(to, _katachi_vertex_at(m, p.first_vertex), p.vertices * sizeof(KatachiVertex));
+    memcpy(to, _katachi_vertex_at(m, p.first_vertex), p.vertices * sizeof(_KatachiVertex));
     return 1;
 }
 
 # Begins a face, whose corners follow: its number, or -1.
-fn _katachi_draft_face(d: *KatachiDraft, material): i64 {
+fn _katachi_draft_face(d: *_KatachiDraft, material): i64 {
     if (d.bad != KATACHI_ERR_NONE) { return -1; }
     var b: *KatachiBuf = _katachi_draft_faces(d);
     var c: *KatachiBuf = _katachi_draft_corners(d);
-    if (_katachi_buf_add(b, 1, sizeof(KatachiFace)) == 0) {
+    if (_katachi_buf_add(b, 1, sizeof(_KatachiFace)) == 0) {
         d.bad = KATACHI_ERR_MEMORY;
         return -1;
     }
-    var f: *KatachiFace = _katachi_draft_face_at(d, b.len - 1);
+    var f: *_KatachiFace = _katachi_draft_face_at(d, b.len - 1);
     f.first = c.len;
     f.material = material;
     return b.len - 1;
 }
 
 # Adds a corner to the face begun last. `sharp` belongs to the edge that starts there.
-fn _katachi_draft_corner(d: *KatachiDraft, vertex, sharp, u: f64, v: f64): i64 {
+fn _katachi_draft_corner(d: *_KatachiDraft, vertex, sharp, u: f64, v: f64): i64 {
     if (d.bad != KATACHI_ERR_NONE) { return -1; }
     var b: *KatachiBuf = _katachi_draft_corners(d);
-    if (_katachi_buf_add(b, 1, sizeof(KatachiCorner)) == 0) {
+    if (_katachi_buf_add(b, 1, sizeof(_KatachiCorner)) == 0) {
         d.bad = KATACHI_ERR_MEMORY;
         return -1;
     }
-    var c: *KatachiCorner = _katachi_draft_corner_at(d, b.len - 1);
+    var c: *_KatachiCorner = _katachi_draft_corner_at(d, b.len - 1);
     if (_katachi_near(u) == 0 || _katachi_near(v) == 0) { d.bad = KATACHI_ERR_SIZE; }
     c.vertex = vertex;
     c.sharp = sharp;
     c.u = u + 0.0;
     c.v = v + 0.0;
-    var f: *KatachiFace = _katachi_draft_face_at(d, _katachi_draft_count(d) - 1);
+    var f: *_KatachiFace = _katachi_draft_face_at(d, _katachi_draft_count(d) - 1);
     f.count = f.count + 1;
     return f.count - 1;
 }
 
 # Gives the corner that was added last the light of corner `c` of the mesh.
-fn _katachi_draft_light(d: *KatachiDraft, c: *KatachiCorner): i64 {
+fn _katachi_draft_light(d: *_KatachiDraft, c: *_KatachiCorner): i64 {
     var b: *KatachiBuf = _katachi_draft_corners(d);
     if (d.bad != KATACHI_ERR_NONE) { return d.bad; }
-    var last: *KatachiCorner = _katachi_draft_corner_at(d, b.len - 1);
+    var last: *_KatachiCorner = _katachi_draft_corner_at(d, b.len - 1);
     last.quiet = c.quiet;
     last.lit = c.lit;
     return d.bad;
 }
 
 # Makes the corner that was added last quiet, when `quiet` is 1.
-fn _katachi_draft_quiet(d: *KatachiDraft, quiet): i64 {
+fn _katachi_draft_quiet(d: *_KatachiDraft, quiet): i64 {
     var b: *KatachiBuf = _katachi_draft_corners(d);
     if (d.bad != KATACHI_ERR_NONE || quiet == 0) { return d.bad; }
-    var c: *KatachiCorner = _katachi_draft_corner_at(d, b.len - 1);
+    var c: *_KatachiCorner = _katachi_draft_corner_at(d, b.len - 1);
     c.quiet = 1;
     return d.bad;
 }
 
 # Takes over face `face` of `part` as it is: its number in the draft, or -1.
-fn _katachi_draft_old_face(m: *KatachiMesh, part, face, d: *KatachiDraft): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
-    var f: *KatachiFace = _katachi_face_of(m, part, face);
+fn _katachi_draft_old_face(m: *KatachiMesh, part, face, d: *_KatachiDraft): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    var f: *_KatachiFace = _katachi_face_of(m, part, face);
     var made = _katachi_draft_face(d, f.material);
     for (var i = f.first; i < f.first + f.count; i = i + 1) {
-        var c: *KatachiCorner = _katachi_corner_at(m, i);
+        var c: *_KatachiCorner = _katachi_corner_at(m, i);
         _katachi_draft_corner(d, c.vertex - p.first_vertex, c.sharp, c.u, c.v);
         _katachi_draft_light(d, c);
     }
@@ -140,13 +140,13 @@ fn _katachi_draft_old_face(m: *KatachiMesh, part, face, d: *KatachiDraft): i64 {
 }
 
 # Adds all faces of `from` behind those of `d`.
-fn _katachi_draft_join(d: *KatachiDraft, from: *KatachiDraft): i64 {
+fn _katachi_draft_join(d: *_KatachiDraft, from: *_KatachiDraft): i64 {
     if (d.bad == KATACHI_ERR_NONE) { d.bad = from.bad; }
     for (var k = 0; k < _katachi_draft_count(from); k = k + 1) {
-        var f: *KatachiFace = _katachi_draft_face_at(from, k);
+        var f: *_KatachiFace = _katachi_draft_face_at(from, k);
         _katachi_draft_face(d, f.material);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
-            var c: *KatachiCorner = _katachi_draft_corner_at(from, i);
+            var c: *_KatachiCorner = _katachi_draft_corner_at(from, i);
             _katachi_draft_corner(d, c.vertex, c.sharp, c.u, c.v);
             _katachi_draft_light(d, c);
         }
@@ -155,33 +155,33 @@ fn _katachi_draft_join(d: *KatachiDraft, from: *KatachiDraft): i64 {
 }
 
 # Takes away the vertices whose word at `gone` is 1, and gives the others their new numbers, in the same order.
-fn _katachi_draft_without(d: *KatachiDraft, gone: *i64): i64 {
+fn _katachi_draft_without(d: *_KatachiDraft, gone: *i64): i64 {
     var b: *KatachiBuf = _katachi_draft_vertices(d);
     var corners: *KatachiBuf = _katachi_draft_corners(d);
     var kept = 0;
     for (var i = 0; i < b.len; i = i + 1) {
         if (gone[i] == 1) { continue; }
         if (kept != i) {
-            memcpy(_katachi_draft_vertex_at(d, kept), _katachi_draft_vertex_at(d, i), sizeof(KatachiVertex));
+            memcpy(_katachi_draft_vertex_at(d, kept), _katachi_draft_vertex_at(d, i), sizeof(_KatachiVertex));
         }
         gone[i] = -kept;                             # from here on its new number, below 1
         kept = kept + 1;
     }
     b.len = kept;
     for (var i = 0; i < corners.len; i = i + 1) {
-        var c: *KatachiCorner = _katachi_draft_corner_at(d, i);
+        var c: *_KatachiCorner = _katachi_draft_corner_at(d, i);
         c.vertex = -gone[c.vertex];
     }
     return kept;
 }
 
 # The sum of the triangles of face `k` of the draft, as _katachi_face_sum has it for a mesh.
-fn _katachi_draft_sum(d: *KatachiDraft, k, sum: *f64): f64 {
-    var f: *KatachiFace = _katachi_draft_face_at(d, k);
+fn _katachi_draft_sum(d: *_KatachiDraft, k, sum: *f64): f64 {
+    var f: *_KatachiFace = _katachi_draft_face_at(d, k);
     var a: f64[3];
     var b: f64[3];
     var x: f64[3];
-    var c: *KatachiCorner = _katachi_draft_corner_at(d, f.first);
+    var c: *_KatachiCorner = _katachi_draft_corner_at(d, f.first);
     var origin = _katachi_draft_vertex_at(d, c.vertex);
     hvec3d_set(sum, 0.0, 0.0, 0.0);
     hvec3d_set(&a, 0.0, 0.0, 0.0);
@@ -201,7 +201,7 @@ fn _katachi_draft_sum(d: *KatachiDraft, k, sum: *f64): f64 {
 # Whether face `k` of the draft, whose vertices are in `vertices`, has an area and can be cut into triangles for a
 # file. One that lies in a plane can. One that is twisted may not, and then an edit must not make it. An error code:
 # KATACHI_ERR_FLAT or KATACHI_ERR_FOLD.
-fn _katachi_draft_sound(d: *KatachiDraft, vertices: *KatachiBuf, k): i64 {
+fn _katachi_draft_sound(d: *_KatachiDraft, vertices: *KatachiBuf, k): i64 {
     var m: KatachiMesh;                              # the draft's own arrays, seen as a mesh of one part
     var normal: f64[3];
     var a: f64[3];
@@ -209,7 +209,7 @@ fn _katachi_draft_sound(d: *KatachiDraft, vertices: *KatachiBuf, k): i64 {
     memcpy(_katachi_vertices(&m), vertices, sizeof(KatachiBuf));
     memcpy(_katachi_corners(&m), _katachi_draft_corners(d), sizeof(KatachiBuf));
     memcpy(_katachi_faces(&m), _katachi_draft_faces(d), sizeof(KatachiBuf));
-    var f: *KatachiFace = _katachi_face_at(&m, k);
+    var f: *_KatachiFace = _katachi_face_at(&m, k);
     if (_katachi_face_normal(&m, f, &normal) == 0) { return KATACHI_ERR_FLAT; }
     if (f.count == 3) { return KATACHI_ERR_NONE; }
     var off: f64 = 0.0;
@@ -232,8 +232,8 @@ fn _katachi_draft_sound(d: *KatachiDraft, vertices: *KatachiBuf, k): i64 {
 
 # 1 when face `k` of the draft, which looks to `looks`, is a sound one: seen from there it goes around
 # counter-clockwise, has an area, and doesn't cross or touch itself. 0 when not, and -1 when memory is refused.
-fn _katachi_draft_flat(d: *KatachiDraft, k, looks: *f64): i64 {
-    var f: *KatachiFace = _katachi_draft_face_at(d, k);
+fn _katachi_draft_flat(d: *_KatachiDraft, k, looks: *f64): i64 {
+    var f: *_KatachiFace = _katachi_draft_face_at(d, k);
     var right, up = _katachi_flat_axes(looks);
     var sum: f64[3];
     var flat: KatachiPath;
@@ -241,15 +241,15 @@ fn _katachi_draft_flat(d: *KatachiDraft, k, looks: *f64): i64 {
     if (!(_katachi_dot(&sum, looks) > reach * 0.000000000001)) { return 0; }
     katachi_path_init(&flat);
     var ok = _katachi_buf_add(_katachi_loops(&flat), 1, 8) != 0;
-    if (ok == 1) { ok = _katachi_buf_add(_katachi_points(&flat), f.count, sizeof(KatachiPoint)) != 0; }
+    if (ok == 1) { ok = _katachi_buf_add(_katachi_points(&flat), f.count, sizeof(_KatachiPoint)) != 0; }
     if (ok == 0) {
         katachi_path_drop(&flat);
         return -1;
     }
     for (var i = 0; i < f.count; i = i + 1) {
-        var c: *KatachiCorner = _katachi_draft_corner_at(d, f.first + i);
+        var c: *_KatachiCorner = _katachi_draft_corner_at(d, f.first + i);
         var v: *f64 = _katachi_draft_vertex_at(d, c.vertex);
-        var p: *KatachiPoint = _katachi_point_at(&flat, i);
+        var p: *_KatachiPoint = _katachi_point_at(&flat, i);
         p.x = v[right];
         p.y = v[up];
     }
@@ -271,19 +271,19 @@ fn _katachi_shift(b: *KatachiBuf, at, old, now, size): i64 {
 
 # Puts the draft in the place of `part`. Everything behind it moves and stays as it is. 1, or 0 with an error noted and
 # nothing changed.
-fn _katachi_draft_put(m: *KatachiMesh, part, d: *KatachiDraft): i64 {
+fn _katachi_draft_put(m: *KatachiMesh, part, d: *_KatachiDraft): i64 {
     var vb: *KatachiBuf = _katachi_vertices(m);
     var cb: *KatachiBuf = _katachi_corners(m);
     var fb: *KatachiBuf = _katachi_faces(m);
     var dv: *KatachiBuf = _katachi_draft_vertices(d);
     var dc: *KatachiBuf = _katachi_draft_corners(d);
     var df: *KatachiBuf = _katachi_draft_faces(d);
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     if (d.bad == KATACHI_ERR_NONE) {
         # Room for the old and the new together is more than enough.
-        var ok = _katachi_buf_room(vb, vb.len + dv.len, sizeof(KatachiVertex));
-        if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + dc.len, sizeof(KatachiCorner)); }
-        if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + df.len, sizeof(KatachiFace)); }
+        var ok = _katachi_buf_room(vb, vb.len + dv.len, sizeof(_KatachiVertex));
+        if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + dc.len, sizeof(_KatachiCorner)); }
+        if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + df.len, sizeof(_KatachiFace)); }
         if (ok == 0) { d.bad = KATACHI_ERR_MEMORY; }
     }
     if (d.bad != KATACHI_ERR_NONE) {
@@ -293,34 +293,34 @@ fn _katachi_draft_put(m: *KatachiMesh, part, d: *KatachiDraft): i64 {
     var first = cb.len;                              # its first corner, and how many it had
     var had = 0;
     if (p.faces > 0) {
-        var begin: *KatachiFace = _katachi_face_at(m, p.first_face);
-        var last: *KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
+        var begin: *_KatachiFace = _katachi_face_at(m, p.first_face);
+        var last: *_KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
         first = begin.first;
         had = last.first + last.count - first;
     } elif (p.first_face < fb.len) {
-        var next: *KatachiFace = _katachi_face_at(m, p.first_face);
+        var next: *_KatachiFace = _katachi_face_at(m, p.first_face);
         first = next.first;
     }
-    _katachi_shift(vb, p.first_vertex, p.vertices, dv.len, sizeof(KatachiVertex));
-    _katachi_shift(cb, first, had, dc.len, sizeof(KatachiCorner));
-    _katachi_shift(fb, p.first_face, p.faces, df.len, sizeof(KatachiFace));
-    memcpy(_katachi_vertex_at(m, p.first_vertex), dv.ptr, dv.len * sizeof(KatachiVertex));
-    memcpy(_katachi_corner_at(m, first), dc.ptr, dc.len * sizeof(KatachiCorner));
-    memcpy(_katachi_face_at(m, p.first_face), df.ptr, df.len * sizeof(KatachiFace));
+    _katachi_shift(vb, p.first_vertex, p.vertices, dv.len, sizeof(_KatachiVertex));
+    _katachi_shift(cb, first, had, dc.len, sizeof(_KatachiCorner));
+    _katachi_shift(fb, p.first_face, p.faces, df.len, sizeof(_KatachiFace));
+    memcpy(_katachi_vertex_at(m, p.first_vertex), dv.ptr, dv.len * sizeof(_KatachiVertex));
+    memcpy(_katachi_corner_at(m, first), dc.ptr, dc.len * sizeof(_KatachiCorner));
+    memcpy(_katachi_face_at(m, p.first_face), df.ptr, df.len * sizeof(_KatachiFace));
     for (var i = first; i < cb.len; i = i + 1) {
-        var c: *KatachiCorner = _katachi_corner_at(m, i);
+        var c: *_KatachiCorner = _katachi_corner_at(m, i);
         if (i < first + dc.len) { c.vertex = c.vertex + p.first_vertex; }
         else { c.vertex = c.vertex + dv.len - p.vertices; }
     }
     for (var i = p.first_face; i < fb.len; i = i + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, i);
+        var f: *_KatachiFace = _katachi_face_at(m, i);
         if (i < p.first_face + df.len) {
             f.first = f.first + first;
             f.part = part;
         } else { f.first = f.first + dc.len - had; }
     }
     for (var i = part + 1; i <= katachi_parts(m); i = i + 1) {
-        var other: *KatachiPart = _katachi_part_at(m, i);
+        var other: *_KatachiPart = _katachi_part_at(m, i);
         other.first_vertex = other.first_vertex + dv.len - p.vertices;
         other.first_face = other.first_face + df.len - p.faces;
     }

@@ -221,7 +221,7 @@ fn kt_load(path: cstring): i64 {
     if (katachi_steps_load(kt_list(), path) == KATACHI_ERR_NONE) { return 1; }
     var why: KatachiBuf;
     katachi_buf_init(&why);
-    if (katachi_steps_explain(kt_list(), &why) == 0 || _katachi_buf_bytes(&why, "\0", 1) == 0) { return 0; }
+    if (katachi_steps_explain(kt_list(), &why) != KATACHI_ERR_NONE) { return 0; }
     kt_failed(path, why.ptr);
     return 0;
 }
@@ -240,7 +240,7 @@ fn kt_rewrite(from: cstring, to: cstring, program): i64 {
         katachi_buf_init(&out);
         if (katachi_steps_program(kt_list(), &out) != KATACHI_ERR_NONE) {
             out.len = 0;
-            if (katachi_steps_explain(kt_list(), &out) == 0 || _katachi_buf_bytes(&out, "\0", 1) == 0) { return 1; }
+            if (katachi_steps_explain(kt_list(), &out) != KATACHI_ERR_NONE) { return 1; }
             return kt_failed(from, out.ptr);
         }
         if (file_write_atomic(to, out.ptr, out.len) != 0) { bad = KATACHI_ERR_FILE; }

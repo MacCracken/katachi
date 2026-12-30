@@ -35,7 +35,7 @@ fn _kf_room(f: *KfForeign): i64 {
     if (_katachi_buf_add(slots, size, 8) == 0) { return 0; }
     f.size = size;
     var m: *KatachiMesh = f.mesh;
-    var p: *KatachiPart = _katachi_part_at(m, katachi_parts(m));
+    var p: *_KatachiPart = _katachi_part_at(m, katachi_parts(m));
     var to: *i64 = _katachi_i64s(slots.ptr);
     for (var i = 0; i < p.vertices; i = i + 1) {
         var at = _kf_hash(_katachi_vertex_at(m, p.first_vertex + i), size);
@@ -50,7 +50,7 @@ fn _kf_room(f: *KfForeign): i64 {
 fn _kf_vertex(f: *KfForeign, p: *f64): i64 {
     if (_kf_room(f) == 0) { return -1; }
     var m: *KatachiMesh = f.mesh;
-    var part: *KatachiPart = _katachi_part_at(m, katachi_parts(m));
+    var part: *_KatachiPart = _katachi_part_at(m, katachi_parts(m));
     var to: *i64 = _katachi_i64s(f.slots.ptr);
     var at = _kf_hash(p, f.size);
     while (to[at] != 0) {
@@ -148,7 +148,7 @@ fn _kf_take(f: *KfForeign, s: *KvScene, node, mesh, md, t: *f64): i64 {
             var at = load64(md) + load32(list + (i + c) * 4) * _KV_VERTEX;
             katachi_uv(m, k, f32_to(load32(at + 24)), f32_to(load32(at + 28)));
         }
-        var g: *KatachiFace = _katachi_face_at(m, katachi_faces(m) - 1);
+        var g: *_KatachiFace = _katachi_face_at(m, katachi_faces(m) - 1);
         g.material = id;
     }
     fl_free(ids);

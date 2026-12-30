@@ -26,18 +26,18 @@ fn _katachi_dots(a: *f64, b: *f64, len): f64 {
 # from[p + 1]. For each: to, the other equation, and one and two, the sides of triangles that it is, as three times the
 # triangle's number in the piece and 0 to 2. pull: how hard it pulls. own: how hard all springs of a point pull
 # together, those from the rim too. lead: see _katachi_lead. The rest is room to work in.
-struct KatachiSprings {
-    pool: KatachiPool; inside;
+struct _KatachiSprings {
+    pool: _KatachiPool; inside;
     inner: *i64; from: *i64; to: *i64; one: *i64; two: *i64; pull: *f64; own: *f64; lead: *f64;
     r: *f64; z: *f64; d: *f64; y: *f64; x: *f64;
 }
 
-fn _katachi_springs_pool(e: *KatachiSprings): *KatachiPool { var p = e; return p + offsetof(KatachiSprings, pool); }
+fn _katachi_springs_pool(e: *_KatachiSprings): *_KatachiPool { var p = e; return p + offsetof(_KatachiSprings, pool); }
 
 # Finds the springs of the piece: 1, or 0 when memory is refused. To be freed with _katachi_pool_drop either way.
-fn _katachi_springs(n: *KatachiNet, s: *KatachiPiece, e: *KatachiSprings): i64 {
-    memset(e, 0, sizeof(KatachiSprings));
-    var pool: *KatachiPool = _katachi_springs_pool(e);
+fn _katachi_springs(n: *_KatachiNet, s: *_KatachiPiece, e: *_KatachiSprings): i64 {
+    memset(e, 0, sizeof(_KatachiSprings));
+    var pool: *_KatachiPool = _katachi_springs_pool(e);
     e.inside = s.inside;
     e.inner = _katachi_take(pool, s.points);
     e.from = _katachi_take(pool, s.inside + 1);
@@ -92,7 +92,7 @@ fn _katachi_springs(n: *KatachiNet, s: *KatachiPiece, e: *KatachiSprings): i64 {
 # Prepares _katachi_guess: the pivots of an elimination that fills no gaps in the matrix, and adds what it leaves out
 # to the diagonal, or most of it (Gustafsson 1978, "A class of first order factorization methods", BIT 18). `lead` gets
 # what to divide by, turned over.
-fn _katachi_lead(e: *KatachiSprings): i64 {
+fn _katachi_lead(e: *_KatachiSprings): i64 {
     memcpy(e.lead, e.own, 8 * e.inside);
     for (var p = 0; p < e.inside; p = p + 1) {
         if (!(e.lead[p] > e.own[p] * 0.001)) { e.lead[p] = e.own[p]; }           # springs that push can spoil it
@@ -109,7 +109,7 @@ fn _katachi_lead(e: *KatachiSprings): i64 {
 }
 
 # A guess at the numbers for which the springs pull as e.r says, at e.z.
-fn _katachi_guess(e: *KatachiSprings): i64 {
+fn _katachi_guess(e: *_KatachiSprings): i64 {
     for (var p = 0; p < e.inside; p = p + 1) { e.z[p] = e.r[p]; }
     for (var p = 0; p < e.inside; p = p + 1) {
         var here: f64 = e.z[p] * e.lead[p];
@@ -127,7 +127,7 @@ fn _katachi_guess(e: *KatachiSprings): i64 {
 # Finds the numbers e.x for which at every point inside the springs pull as `want`, a number for each point of the
 # piece, says: the sum of each spring's pull times how much the number here is above that at its other end, which is 0
 # on the rim. `sides` has the pull of each side of a triangle. Four digits are right afterwards.
-fn _katachi_settle(n: *KatachiNet, s: *KatachiPiece, e: *KatachiSprings, sides: *f64, want: *f64): i64 {
+fn _katachi_settle(n: *_KatachiNet, s: *_KatachiPiece, e: *_KatachiSprings, sides: *f64, want: *f64): i64 {
     memset(e.own, 0, 8 * e.inside);
     for (var i = 0; i < s.triangles; i = i + 1) {
         for (var j = 0; j < 3; j = j + 1) {
@@ -177,7 +177,7 @@ fn _katachi_settle(n: *KatachiNet, s: *KatachiPiece, e: *KatachiSprings, sides: 
 
 # How long the three sides of triangle `i` of the piece are with the scales at `grown`, a factor for each point: the
 # root of e^u. 3 f64 at `out`.
-fn _katachi_sides(n: *KatachiNet, s: *KatachiPiece, i, grown: *f64, out: *f64): i64 {
+fn _katachi_sides(n: *_KatachiNet, s: *_KatachiPiece, i, grown: *f64, out: *f64): i64 {
     var t = s.tris[i];
     for (var j = 0; j < 3; j = j + 1) {
         var here: f64 = n.long[3 * t + j];
@@ -189,7 +189,7 @@ fn _katachi_sides(n: *KatachiNet, s: *KatachiPiece, i, grown: *f64, out: *f64): 
 # Works out the triangles with these scales. `pull` gets 3 f64 for each, half the cotangent of the angle across each
 # side, and `curve` by how much less than a full turn the angles around each point inside are. How far the worst of them
 # is off, or -1 when three sides don't make a triangle.
-fn _katachi_angles(n: *KatachiNet, s: *KatachiPiece, grown: *f64, pull: *f64, curve: *f64): f64 {
+fn _katachi_angles(n: *_KatachiNet, s: *_KatachiPiece, grown: *f64, pull: *f64, curve: *f64): f64 {
     var side: f64[3];
     for (var p = 0; p < s.points; p = p + 1) {
         curve[p] = 0.0;
@@ -223,7 +223,7 @@ fn _katachi_angles(n: *KatachiNet, s: *KatachiPiece, grown: *f64, pull: *f64, cu
 }
 
 # Fills in what each point's scale is in the picture without its last factor: grown[p] = e^(u/2).
-fn _katachi_grow_all(s: *KatachiPiece, u: *f64, grown: *f64): i64 {
+fn _katachi_grow_all(s: *_KatachiPiece, u: *f64, grown: *f64): i64 {
     for (var p = 0; p < s.points; p = p + 1) {
         grown[p] = 1.0;
         if (s.rim[p] == 0) { grown[p] = ganita_f64_exp_cr(u[p] / 2.0); }
@@ -235,10 +235,10 @@ fn _katachi_grow_all(s: *KatachiPiece, u: *f64, grown: *f64): i64 {
 # they may have, from the smallest to the largest: when the first step finds more, that is all it does. 1; or 0 when the
 # range is too large or there is no such picture, and then a cut helps, where u is farthest from 0; or -1 when memory is
 # refused.
-fn _katachi_scales(n: *KatachiNet, s: *KatachiPiece, most: f64): i64 {
-    var e: KatachiSprings;
+fn _katachi_scales(n: *_KatachiNet, s: *_KatachiPiece, most: f64): i64 {
+    var e: _KatachiSprings;
     _katachi_springs(n, s, &e);
-    var pool: *KatachiPool = _katachi_springs_pool(&e);
+    var pool: *_KatachiPool = _katachi_springs_pool(&e);
     var sides: *f64 = _katachi_take_f64(pool, 3 * s.triangles);
     var curve: *f64 = _katachi_take_f64(pool, s.points);
     var next: *f64 = _katachi_take_f64(pool, s.points);
@@ -307,9 +307,9 @@ fn _katachi_range_of(u: *f64, points): f64 {
 #
 # Each triangle hands the direction of its sides on, and not only its points. A long side beside a very short one would
 # make an error of the short one larger, and the next one that again.
-fn _katachi_roll_out(n: *KatachiNet, s: *KatachiPiece): i64 {
-    var pool: KatachiPool;
-    memset(&pool, 0, sizeof(KatachiPool));
+fn _katachi_roll_out(n: *_KatachiNet, s: *_KatachiPiece): i64 {
+    var pool: _KatachiPool;
+    memset(&pool, 0, sizeof(_KatachiPool));
     var lies: *i64 = _katachi_take(&pool, s.points);
     var queue: *i64 = _katachi_take(&pool, s.triangles);         # the side of each by which it was reached
     var ways: *f64 = _katachi_take_f64(&pool, 2 * s.triangles);  # and where that leads
@@ -383,7 +383,7 @@ fn _katachi_turn_at(first: f64, second: f64, third: f64, way: *f64): i64 {
 }
 
 # The side of the next triangle that is the same edge as side `h`, or -1 when it is cut or open.
-fn _katachi_beside(n: *KatachiNet, h): i64 {
+fn _katachi_beside(n: *_KatachiNet, h): i64 {
     var c = n.tri[h];
     if (n.next[c] != n.tri[_katachi_step(h)]) { return n.mate[h]; }
     if (n.glue[c] < 0) { return -1; }
@@ -392,7 +392,7 @@ fn _katachi_beside(n: *KatachiNet, h): i64 {
 
 # How triangle `i` of the piece is turned and stretched when its points lie at `x`, 2 f64 each: 4 f64 at `out`, the
 # place where a metre along its first side leads and the one where a metre across it does.
-fn _katachi_stretch(n: *KatachiNet, s: *KatachiPiece, i, x: *f64, out: *f64): i64 {
+fn _katachi_stretch(n: *_KatachiNet, s: *_KatachiPiece, i, x: *f64, out: *f64): i64 {
     var t = s.tris[i];
     var a = 2 * n.point[n.tri[3 * t]];
     var b = 2 * n.point[n.tri[3 * t + 1]];
@@ -409,7 +409,7 @@ fn _katachi_stretch(n: *KatachiNet, s: *KatachiPiece, i, x: *f64, out: *f64): i6
 
 # How many times as long or as short the worst length in triangle `i` of the piece lies in its picture: 1 when all are
 # right.
-fn _katachi_off(n: *KatachiNet, s: *KatachiPiece, i): f64 {
+fn _katachi_off(n: *_KatachiNet, s: *_KatachiPiece, i): f64 {
     var j: f64[4];
     _katachi_stretch(n, s, i, s.x, &j);
     var a: f64 = f64_sqrt((j[0] + j[3]) * (j[0] + j[3]) + (j[1] - j[2]) * (j[1] - j[2]));

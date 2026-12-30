@@ -23,7 +23,8 @@ for (var i = 1; i <= katachi_show_parts(&w); i = i + 1) {
 
 A vertex is a position, a normal, a place in the texture and a color, 3, 3, 2 and 4 f32: what soorat calls `SrVertex3D`. The color is the light that was worked out at the corner, or white.
 `katachi_show_run(q, k)` tells which stretch of the indices has which material, and `katachi_show_face(&w, part, face)` where the triangles of one face are, for drawing what is marked. `katachi_show_low(&w)` and
-`katachi_show_high(&w)` are the box around everything, for the camera. A mesh with mistakes is shown as well as it can be: a window is where they are looked for.
+`katachi_show_high(&w)` are the box around everything, for the camera. What a material looks like is in `katachi_material_at(&m, id)`: its color in linear values, `metal`,
+`rough`, `two_sided`, and the numbers of its pictures, whose bytes `katachi_image_at(&m, number)` has. A mesh with mistakes is shown as well as it can be: a window is where they are looked for.
 
 ## What is under the mouse
 
@@ -53,7 +54,7 @@ A click marks something. What is marked is a choice, and every edit takes one:
 
 ```cyrius
 var marked: KatachiChoice;
-katachi_choose_none(&m, hit.part, 0, &marked);                # 0: faces, 1: edges
+katachi_choose_none(&m, hit.part, KATACHI_FACE, &marked);     # or KATACHI_EDGE
 katachi_choice_add(&m, &marked, hit.face, hit.corner);
 katachi_extrude_chosen(&m, &marked, KATACHI_COAT, 0.02, 0);
 ```
@@ -71,8 +72,8 @@ name = "mug"
 [[entries]]
 slider = "width"
 value = 0.084
-least = 0.06
-most = 0.12
+low = 0.06
+high = 0.12
 help = "how wide the mug is, in metres"
 
 [[entries]]
@@ -126,6 +127,7 @@ An explanation reads like `step 6, bevel_chosen, width: the formula can't be wor
 | `katachi_step_init(&a, "box")`, `katachi_step_set(&a, "width", "w / 2")` | a new step, and its arguments as texts |
 | `katachi_steps_step(&s, i)`, `katachi_step_get(a, "width")` | reads one |
 | `katachi_steps_sliders(&s)` | the sliders, as a model's parameters: `katachi_set(…, "width=0.1")` |
+| `katachi_params_count(p)`, `katachi_param_at(p, i)` | each of them: name, range, help, and where it stands |
 | `katachi_steps_save(&s, "mug.toml")`, `katachi_steps_write` | as a file, or as bytes |
 | `katachi_calls()`, `katachi_call_name(i)`, `katachi_call_arg(i, k, &arg)` | every call there is, and what each argument is: enough to build a panel for any step |
 

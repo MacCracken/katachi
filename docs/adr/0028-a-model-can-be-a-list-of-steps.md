@@ -21,7 +21,7 @@ line there.
 
 **Things have names.** What a step makes gets a name, and later steps use that. A name can be had once. Of several parts with the same name, as copies are, `leg:2` is the second.
 
-**Numbers can be formulas** with the names of sliders, worked out by abaco: the exact number, rounded once. A program written from a list calls the same abaco (`katachi_worked`), so it keeps its
+**Numbers can be formulas** with the names of sliders, worked out by abaco: the exact number, rounded once. A program written from a list calls the same abaco (`katachi_formula`), so it keeps its
 formulas as well as its bytes. abaco is an optional dependency, and only `dist/katachi-steps.cyr` needs it.
 
 **A file is CYML or TOML**, as kiran's scenes are, and bayan reads both. In CYML a step can have a text below it.
@@ -44,4 +44,4 @@ mistake is refused as a whole, and the first step that fails ends a run, as [ADR
 - **Only programs**, which the window writes. Every click would wait for the compiler, and everybody would need it.
 - **Only lists for the window**, with no way to or from a program. Less work, and two worlds that never meet.
 - **Arithmetic of our own** instead of abaco's. A formula would then have the last digit that Cyrius' own arithmetic gives, and a written program wouldn't need abaco. But AGNOS has a library for this,
-  with functions and good errors, and with `katachi_worked` the bytes are the same anyway.
+  with functions and good errors, and with `katachi_formula` the bytes are the same anyway.

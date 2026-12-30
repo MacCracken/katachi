@@ -79,13 +79,13 @@ fn lay_down(m: *KatachiMesh, part, size: f64, x: f64, z: f64) {
 fn vase(m: *KatachiMesh) {
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 0.2, 0.0);
-    katachi_to(&o, 0.36, 0.3);
-    katachi_to(&o, 0.36, 0.55);
-    katachi_to(&o, 0.2, 0.85);
-    katachi_to(&o, 0.15, 1.0);
-    katachi_to(&o, 0.0, 1.0);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 0.2, 0.0);
+    katachi_path_to(&o, 0.36, 0.3);
+    katachi_path_to(&o, 0.36, 0.55);
+    katachi_path_to(&o, 0.2, 0.85);
+    katachi_path_to(&o, 0.15, 1.0);
+    katachi_path_to(&o, 0.0, 1.0);
     var part = katachi_lathe(m, "vase", &o, 24);
     katachi_path_drop(&o);
     return part;
@@ -131,7 +131,7 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
         if (i == 5) { high = 0.0; }
         katachi_move(m, part, from[i] + wide / 2.0, high, -0.3);
     }
-    if (packed == 1) { katachi_pack(m, KATACHI_ALL, 1024, 8, KATACHI_TURNED); }
+    if (packed == 1) { katachi_pack(m, KATACHI_ALL, KATACHI_TURNED, 1024, 8); }
     for (var i = 0; i < 6; i = i + 1) {
         if (packed == 1) { lay_down(m, 1 + i, 5.0, 0.95, 0.4); } else { lay_down(m, 1 + i, 1.0, from[i], 0.4); }
     }

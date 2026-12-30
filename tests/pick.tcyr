@@ -188,9 +188,9 @@ fn special() {
     katachi_init(&m);
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
-    katachi_hole(&o);
-    katachi_circle(&o, 0.0, 0.0, 0.5, 24);
+    katachi_path_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    katachi_path_hole(&o);
+    katachi_path_circle(&o, 0.0, 0.0, 0.5, 24);
     var plate_ = katachi_extrude(&m, "plate", &o, 0.2);
     katachi_path_drop(&o);
     var box = katachi_box(&m, "box", 1.0, 1.0, 1.0);
@@ -279,17 +279,17 @@ fn special() {
 
     test_group("sights that are none");
     hvec3d_set(&w, 0.0, 0.0, 0.0);
-    assert_eq(katachi_sight(&s, &e, &w, 0.1, 0.0), 0, "without a direction");
+    assert_eq(katachi_sight(&s, &e, &w, 0.1, 0.0), KATACHI_ERR_SIZE, "without a direction");
     hvec3d_set(&w, 0.0, 0.0, 1.0);
-    assert_eq(katachi_sight(&s, &e, &w, -0.1, 0.0), 0, "with a width below 0");
-    assert_eq(katachi_sight(&s, &e, &w, 0.1, f64_nan_()), 0, "that is no number");
+    assert_eq(katachi_sight(&s, &e, &w, -0.1, 0.0), KATACHI_ERR_SIZE, "with a width below 0");
+    assert_eq(katachi_sight(&s, &e, &w, 0.1, f64_nan_()), KATACHI_ERR_SIZE, "that is no number");
     e[1] = f64_nan_();
-    assert_eq(katachi_sight(&s, &e, &w, 0.1, 0.1), 0, "from nowhere");
+    assert_eq(katachi_sight(&s, &e, &w, 0.1, 0.1), KATACHI_ERR_SIZE, "from nowhere");
 
     test_group("a click becomes a choice");
     ahead(&s, 0.75, 0.0, 5.0, 0.0);
     katachi_pick(&p, &s, KATACHI_FACE, &hit);
-    katachi_choose_none(&m, hit.part, 0, &c);
+    katachi_choose_none(&m, hit.part, KATACHI_FACE, &c);
     assert_eq(katachi_chosen(&c), 0, "nothing at first");
     katachi_choice_add(&m, &c, hit.face, 0);
     katachi_choice_add(&m, &c, 5, 0);
@@ -307,7 +307,7 @@ fn special() {
     var all: KatachiChoice;
     katachi_links(&m, box, &l);
     katachi_choose_edges(&m, box, &all);
-    katachi_choose_none(&m, box, 1, &c);
+    katachi_choose_none(&m, box, KATACHI_EDGE, &c);
     for (var k = 5; k >= 0; k = k - 1) { for (var i = 3; i >= 0; i = i - 1) { katachi_choice_add(&m, &c, k, i); } }
     assert_eq(katachi_chosen(&c), 12, "all edges of a box by both of their names");
     katachi_choice_without(&m, &all, &c);

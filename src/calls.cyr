@@ -77,14 +77,15 @@ fn katachi_calls(): i64 {
 # Outlines, and the parts that are made of them or of nothing.
 fn _katachi_calls_shapes(): i64 {
     _katachi_call("path", "name:path+", &katachi_path_init);
-    _katachi_call("to", "path:path x:n0 y:n0", &katachi_to);
-    _katachi_call("to3", "path:path x:n0 y:n0 z:n0", &katachi_to3);
-    _katachi_call("curve", "path:path ax:n0 ay:n0 bx:n0 by:n0 x:n0 y:n0 steps:w", &katachi_curve);
-    _katachi_call("curve3", "path:path ax:n0 ay:n0 az:n0 bx:n0 by:n0 bz:n0 x:n0 y:n0 z:n0 steps:w", &katachi_curve3);
-    _katachi_call("smooth", "path:path", &katachi_smooth);
-    _katachi_call("hole", "path:path", &katachi_hole);
-    _katachi_call("rectangle", "path:path x:n0 y:n0 width:n height:n", &katachi_rectangle);
-    _katachi_call("circle", "path:path x:n0 y:n0 radius:n segments:w", &katachi_circle);
+    _katachi_call("path_to", "path:path x:n0 y:n0", &katachi_path_to);
+    _katachi_call("path_to3", "path:path x:n0 y:n0 z:n0", &katachi_path_to3);
+    _katachi_call("path_curve", "path:path ax:n0 ay:n0 bx:n0 by:n0 x:n0 y:n0 steps:w", &katachi_path_curve);
+    _katachi_call("path_curve3", "path:path ax:n0 ay:n0 az:n0 bx:n0 by:n0 bz:n0 x:n0 y:n0 z:n0 steps:w",
+      &katachi_path_curve3);
+    _katachi_call("path_smooth", "path:path", &katachi_path_smooth);
+    _katachi_call("path_hole", "path:path", &katachi_path_hole);
+    _katachi_call("path_rectangle", "path:path x:n0 y:n0 width:n height:n", &katachi_path_rectangle);
+    _katachi_call("path_circle", "path:path x:n0 y:n0 radius:n segments:w", &katachi_path_circle);
     _katachi_call("box", "m name:part+ width:n height:n depth:n", &katachi_box);
     _katachi_call("plane", "m name:part+ width:n depth:n", &katachi_plane);
     _katachi_call("cylinder", "m name:part+ radius:n height:n segments:w", &katachi_cylinder);
@@ -116,7 +117,7 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("choose_edges", "m part:part name:choice+", &katachi_choose_edges);
     _katachi_call("choose_bent", "m part:part degrees:n name:choice+", &katachi_choose_bent);
     _katachi_call("choose_border", "m faces:choice name:choice+", &katachi_choose_border);
-    _katachi_call("choose_these", "m part:part edges:b these:ww # of:w name:choice+", &katachi_choose_these);
+    _katachi_call("choose_these", "m part:part what:0face/edge these:ww # of:w name:choice+", &katachi_choose_these);
     _katachi_call("keep_looking", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_looking);
     _katachi_call("keep_running", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_running);
     _katachi_call("keep_bent", "m choice:choice from:n to:n", &katachi_keep_bent);
@@ -133,10 +134,10 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("inset_chosen", "m choice:choice how:0coat/block/each width:n rim:choice+?", &katachi_inset_chosen);
     _katachi_call("bevel_chosen", "m choice:choice width:n steps:w made:choice+?", &katachi_bevel_chosen);
     _katachi_call("bridge", "m from:choice to:choice made:choice+?", &katachi_bridge);
-    _katachi_call("cut", "m part:part how:0divide/open/close x:n0 y:n0 z:n0 far:n0 made:choice+?", &katachi_cut);
+    _katachi_call("cut", "m part:part how:0divide/open/close x:n0 y:n0 z:n0 distance:n0 made:choice+?", &katachi_cut);
     _katachi_call("subdivide", "m part:part levels:w", &katachi_subdivide);
     _katachi_call("sharpen", "m part:part degrees:n", &katachi_sharpen);
-    return _katachi_call("reduce", "m part:part triangles:w far:n", &katachi_reduce);
+    return _katachi_call("reduce", "m part:part triangles:w error:n", &katachi_reduce);
 }
 
 # Materials, textures, light, and what `check` and tables are to know.
@@ -150,7 +151,7 @@ fn _katachi_calls_looks(): i64 {
     _katachi_call("uv_flat", "m part:part face:w axis:0x/y/z", &katachi_uv_flat);
     _katachi_call("uv_fit", "m part:part face:w left:n0 top:n0 right:n1 bottom:n1", &katachi_uv_fit);
     _katachi_call("unwrap", "m seams:choice stretch:n size:n made:choice+?", &katachi_unwrap);
-    _katachi_call("pack", "m material:material texels:w gap:w how:0upright/turned", &katachi_pack);
+    _katachi_call("pack", "m material:material how:0upright/turned texels:w gap:w", &katachi_pack);
     _katachi_call("light_sky", "m part:part bright:n far:n rays:w", &katachi_light_sky);
     _katachi_call("light_sun", "m part:part bright:n x:n0 y:n0 z:n0", &katachi_light_sun);
     _katachi_call("budget", "m triangles:w", &katachi_budget);
@@ -166,7 +167,7 @@ fn _katachi_calls_solids(): i64 {
     _katachi_call("solid_sphere", "s name:solid= radius:n", &katachi_solid_sphere);
     _katachi_call("solid_box", "s name:solid= width:n height:n depth:n", &katachi_solid_box);
     _katachi_call("solid_capsule", "s name:solid= radius:n length:n", &katachi_solid_capsule);
-    _katachi_call("solid_torus", "s name:solid= radius:n thick:n", &katachi_solid_torus);
+    _katachi_call("solid_torus", "s name:solid= radius:n tube:n", &katachi_solid_torus);
     _katachi_call("solid_cone", "s name:solid= bottom:n0 top:n0 height:n", &katachi_solid_cone);
     _katachi_call("solid_cylinder", "s name:solid= radius:n height:n", &katachi_solid_cylinder);
     _katachi_call("solid_extrude", "s name:solid= outline:path depth:n", &katachi_solid_extrude);

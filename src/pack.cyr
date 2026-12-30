@@ -1,6 +1,6 @@
 # pack.cyr — putting the pieces of a texture side by side into one picture, so that none lies on another.
 #
-#     katachi_pack(m, painted, 1024, 4, KATACHI_TURNED);
+#     katachi_pack(m, painted, KATACHI_TURNED, 1024, 4);
 #
 # A piece is what hangs together in the texture: faces that meet at an edge and lie at the same place there. It doesn't
 # matter how they got there. All pieces get the same factor, the largest for which they fit, so what was larger beside
@@ -34,26 +34,26 @@ const _KATACHI_FIELDS = 512;                         # and in all of them
 # in, the first being all of the picture. field: for each 5 words, its first column and row, how many it has, and where
 # its columns begin in `free`: the first row in each that a piece may use. used: how much of `free` is taken. low,
 # high: how far a piece reaches in each of its columns, for each of the four turns.
-struct KatachiPacking {
-    pool: KatachiPool; pieces; cells; gap; fields; used;
+struct _KatachiPacking {
+    pool: _KatachiPool; pieces; cells; gap; fields; used;
     first: *i64; box: *f64; put: *i64; hole: *i64; holes: *f64; piece: *i64; edges: *f64; order: *i64; key: *f64;
     spare: *i64; field: *i64; free: *f64; low: *f64; high: *f64;
 }
 
-fn _katachi_packing_pool(k: *KatachiPacking): *KatachiPool { var p = k; return p + offsetof(KatachiPacking, pool); }
+fn _katachi_packing_pool(k: *_KatachiPacking): *_KatachiPool { var p = k; return p + offsetof(_KatachiPacking, pool); }
 
 # 1 when corners `a` and `b` of the mesh lie at the same place in the texture, but for `near`.
 fn _katachi_same_place(m: *KatachiMesh, a, b, near: f64): i64 {
-    var c: *KatachiCorner = _katachi_corner_at(m, a);
-    var d: *KatachiCorner = _katachi_corner_at(m, b);
+    var c: *_KatachiCorner = _katachi_corner_at(m, a);
+    var d: *_KatachiCorner = _katachi_corner_at(m, b);
     return f64_abs(c.u - d.u) <= near && f64_abs(c.v - d.v) <= near;
 }
 
 # How far two places may be from each other to be the same: a millionth of the edge from corner `a` to corner `b` in the
 # texture, or of how wide the faces beside it are there, when that is less. `one` and `other` are twice their areas.
 fn _katachi_uv_near(m: *KatachiMesh, a, b, one: f64, other: f64): f64 {
-    var c: *KatachiCorner = _katachi_corner_at(m, a);
-    var d: *KatachiCorner = _katachi_corner_at(m, b);
+    var c: *_KatachiCorner = _katachi_corner_at(m, a);
+    var d: *_KatachiCorner = _katachi_corner_at(m, b);
     var long: f64 = f64_sqrt((c.u - d.u) * (c.u - d.u) + (c.v - d.v) * (c.v - d.v));
     var least: f64 = f64_abs(one);
     if (f64_abs(other) < least) { least = f64_abs(other); }
@@ -67,18 +67,18 @@ fn _katachi_uv_near(m: *KatachiMesh, a, b, one: f64, other: f64): f64 {
 fn _katachi_pack_join(m: *KatachiMesh, part, material, up: *i64, joined: *i64): i64 {
     var l: KatachiLinks;
     if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) { return 0; }
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     var other: *i64 = _katachi_i64s(l.other);
     var begin: *i64 = _katachi_i64s(l.first);
     for (var k = 0; k < l.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
         if (material != KATACHI_ALL && f.material != material) { continue; }
         var turn: f64 = _katachi_uv_sum(m, p.first_face + k);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
             var here = begin[k] + i - f.first;
             if (other[here] < here) { continue; }
             var to, at = katachi_across(&l, k, i - f.first);
-            var g: *KatachiFace = _katachi_face_at(m, p.first_face + to);
+            var g: *_KatachiFace = _katachi_face_at(m, p.first_face + to);
             if (material != KATACHI_ALL && g.material != material) { continue; }
             # Where the picture turns over, as at the edge of what was laid on from one side, two pieces meet.
             var back: f64 = _katachi_uv_sum(m, p.first_face + to);
@@ -98,8 +98,8 @@ fn _katachi_pack_join(m: *KatachiMesh, part, material, up: *i64, joined: *i64): 
 }
 
 # Finds the pieces of `material`: 1, or 0 with an error noted. The packing's pool is to be dropped either way.
-fn _katachi_pack_pieces(m: *KatachiMesh, material, k: *KatachiPacking): i64 {
-    var pool: *KatachiPool = _katachi_packing_pool(k);
+fn _katachi_pack_pieces(m: *KatachiMesh, material, k: *_KatachiPacking): i64 {
+    var pool: *_KatachiPool = _katachi_packing_pool(k);
     var corners: *KatachiBuf = _katachi_corners(m);
     var faces = katachi_faces(m);
     var up: *i64 = _katachi_take(pool, faces);
@@ -117,7 +117,7 @@ fn _katachi_pack_pieces(m: *KatachiMesh, material, k: *KatachiPacking): i64 {
         if (_katachi_pack_join(m, part, material, up, joined) == 0) { return 0; }
     }
     for (var i = 0; i < faces; i = i + 1) {          # the smallest number stands for each, so it comes first
-        var f: *KatachiFace = _katachi_face_at(m, i);
+        var f: *_KatachiFace = _katachi_face_at(m, i);
         k.piece[i] = -1;
         if (material != KATACHI_ALL && f.material != material) { continue; }
         var r = _katachi_root(up, i);
@@ -132,14 +132,14 @@ fn _katachi_pack_pieces(m: *KatachiMesh, material, k: *KatachiPacking): i64 {
     for (var i = 0; i < k.pieces; i = i + 1) { k.first[i + 1] = k.first[i + 1] + k.first[i]; }
     var many = k.first[k.pieces];
     for (var i = faces - 1; i >= 0; i = i - 1) {
-        var f: *KatachiFace = _katachi_face_at(m, i);
+        var f: *_KatachiFace = _katachi_face_at(m, i);
         if (k.piece[i] < 0) { continue; }
         for (var c = f.first; c < f.first + f.count; c = c + 1) {
             if (joined[c] == 1) { continue; }
             k.first[k.piece[i] + 1] = k.first[k.piece[i] + 1] - 1;
             var e: *f64 = k.edges + 4 * k.first[k.piece[i] + 1];
-            var a: *KatachiCorner = _katachi_corner_at(m, c);
-            var b: *KatachiCorner = _katachi_corner_at(m, _katachi_next(f, c));
+            var a: *_KatachiCorner = _katachi_corner_at(m, c);
+            var b: *_KatachiCorner = _katachi_corner_at(m, _katachi_next(f, c));
             e[0] = a.u;
             e[1] = a.v;
             e[2] = b.u;
@@ -173,8 +173,8 @@ fn _katachi_pack_pieces(m: *KatachiMesh, material, k: *KatachiPacking): i64 {
 }
 
 # Looks for the holes in every piece, on a raster of its own: 1, or 0 with an error noted.
-fn _katachi_pack_holes(m: *KatachiMesh, k: *KatachiPacking): i64 {
-    var pool: *KatachiPool = _katachi_packing_pool(k);
+fn _katachi_pack_holes(m: *KatachiMesh, k: *_KatachiPacking): i64 {
+    var pool: *_KatachiPool = _katachi_packing_pool(k);
     var most = 4096;                                 # more would not find a place among the fields
     var raster: *i64 = _katachi_take(pool, _KATACHI_RASTER * _KATACHI_RASTER);
     var waits: *i64 = _katachi_take(pool, 4 * _KATACHI_RASTER * _KATACHI_RASTER);
@@ -207,7 +207,7 @@ fn _katachi_pack_holes(m: *KatachiMesh, k: *KatachiPacking): i64 {
 
 # Marks at `raster`, a word for each cell of the box around piece `i`, row by row, what is empty and shut in: 0 there,
 # and 1 elsewhere. 1 when there is any such cell. `waits` is room to work in.
-fn _katachi_look_through(k: *KatachiPacking, i, raster: *i64, waits: *i64): i64 {
+fn _katachi_look_through(k: *_KatachiPacking, i, raster: *i64, waits: *i64): i64 {
     var n = _KATACHI_RASTER;
     var box: *f64 = k.box + 4 * i;
     var across: *i64 = waits + 2 * n * n;            # for each column and row: outlines that pass above, added up later
@@ -299,7 +299,7 @@ fn _katachi_largest_hole(raster: *i64, room: *i64, out: *i64): i64 {
 
 # Where the place (u, v) of piece `i` lies when it is turned by `turn` quarters and one unit is `scale` cells: 2 f64 at
 # `out`, from the corner where the piece begins.
-fn _katachi_quarters(k: *KatachiPacking, i, turn, scale: f64, u: f64, v: f64, out: *f64): i64 {
+fn _katachi_quarters(k: *_KatachiPacking, i, turn, scale: f64, u: f64, v: f64, out: *f64): i64 {
     var box: *f64 = k.box + 4 * i;
     var x: f64 = (u - box[0]) * scale;
     var y: f64 = (v - box[1]) * scale;
@@ -321,7 +321,7 @@ fn _katachi_quarters(k: *KatachiPacking, i, turn, scale: f64, u: f64, v: f64, ou
 }
 
 # How far piece `i` reaches in each of its columns, into k.low and k.high: how many columns it has.
-fn _katachi_columns(k: *KatachiPacking, i, turn, scale: f64): i64 {
+fn _katachi_columns(k: *_KatachiPacking, i, turn, scale: f64): i64 {
     var box: *f64 = k.box + 4 * i;
     var n = f64_to(box[2 + (turn & 1)] * scale) + 1;
     var low: *f64 = k.low + turn * k.cells;
@@ -362,7 +362,7 @@ fn _katachi_columns(k: *KatachiPacking, i, turn, scale: f64): i64 {
 }
 
 # Begins a field of `wide` columns and `high` rows at column `x` and row `y`, when there is room for one more.
-fn _katachi_field(k: *KatachiPacking, x, y, wide, high): i64 {
+fn _katachi_field(k: *_KatachiPacking, x, y, wide, high): i64 {
     if (wide < 1 || high < 1 || k.fields == _KATACHI_FIELDS || k.used + wide > 32 * k.cells) { return 0; }
     var f: *i64 = k.field + 5 * k.fields;
     f[0] = x;
@@ -378,7 +378,7 @@ fn _katachi_field(k: *KatachiPacking, x, y, wide, high): i64 {
 
 # Looks for a place for piece `i` in field `at`: where it ends farthest up, or for `tight` where it leaves the least
 # empty above it. 1 and the place in k.put, or 0 when there is none. `turns` is 4, or 1 when it must stay upright.
-fn _katachi_find_room(k: *KatachiPacking, i, at, scale: f64, turns, tight): i64 {
+fn _katachi_find_room(k: *_KatachiPacking, i, at, scale: f64, turns, tight): i64 {
     var box: *f64 = k.box + 4 * i;
     var f: *i64 = k.field + 5 * at;
     var free: *f64 = k.free + f[4];
@@ -424,7 +424,7 @@ fn _katachi_find_room(k: *KatachiPacking, i, at, scale: f64, turns, tight): i64 
 }
 
 # Sets piece `i` in, into a hole if it can be: 1, or 0 when there is no room left.
-fn _katachi_set_in(k: *KatachiPacking, i, scale: f64, turns, tight): i64 {
+fn _katachi_set_in(k: *_KatachiPacking, i, scale: f64, turns, tight): i64 {
     var box: *f64 = k.box + 4 * i;
     var to: *i64 = k.put + 3 * i;
     var at = k.fields - 1;
@@ -470,7 +470,7 @@ fn _katachi_piece_order(key: *f64, a, b): i64 {
 
 # Sets all pieces in with one unit being `scale` cells: 1, or 0 when they don't fit. `way` says how: which come first,
 # the high ones, the wide ones or those with the longest outline, and where each goes.
-fn _katachi_fits(k: *KatachiPacking, scale: f64, turns, way): i64 {
+fn _katachi_fits(k: *_KatachiPacking, scale: f64, turns, way): i64 {
     for (var i = 0; i < k.pieces; i = i + 1) {
         var box: *f64 = k.box + 4 * i;
         k.order[i] = i;
@@ -490,7 +490,7 @@ fn _katachi_fits(k: *KatachiPacking, scale: f64, turns, way): i64 {
 
 # The largest scale for which all pieces fit, as nearly as it is found: in cells to one unit, or 0 when there is none.
 # They are set in that way then. `area` is what they cover together.
-fn _katachi_pack_scale(k: *KatachiPacking, area: f64, turns): f64 {
+fn _katachi_pack_scale(k: *_KatachiPacking, area: f64, turns): f64 {
     var room: f64 = f64_from(k.cells - 2 * k.gap);
     var most: f64 = 0.0;
     for (var i = 0; i < k.pieces; i = i + 1) {
@@ -527,7 +527,7 @@ fn _katachi_pack_scale(k: *KatachiPacking, area: f64, turns): f64 {
 # picture of `texels` by `texels`, with `gap` texels between them and to its rim. All get the same scale, the largest
 # that is found. `how` is KATACHI_UPRIGHT or KATACHI_TURNED. An error code: KATACHI_ERR_ROOM when there are too many
 # pieces for so few texels.
-fn katachi_pack(m: *KatachiMesh, material, texels, gap, how): i64 {
+fn katachi_pack(m: *KatachiMesh, material, how, texels, gap): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (material != KATACHI_ALL && (material < 1 || material > katachi_materials(m))) {
         return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
@@ -536,9 +536,9 @@ fn katachi_pack(m: *KatachiMesh, material, texels, gap, how): i64 {
         return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1);
     }
     if (how != KATACHI_UPRIGHT && how != KATACHI_TURNED) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
-    var k: KatachiPacking;
-    memset(&k, 0, sizeof(KatachiPacking));
-    var pool: *KatachiPool = _katachi_packing_pool(&k);
+    var k: _KatachiPacking;
+    memset(&k, 0, sizeof(_KatachiPacking));
+    var pool: *_KatachiPool = _katachi_packing_pool(&k);
     if (_katachi_pack_pieces(m, material, &k) == 1 && k.pieces > 0) {
         if (_katachi_pack_holes(m, &k) == 1) { _katachi_pack_all(m, &k, texels, gap, how); }
     }
@@ -547,8 +547,8 @@ fn katachi_pack(m: *KatachiMesh, material, texels, gap, how): i64 {
 }
 
 # Finds a place for each of the pieces in `k`, and moves the corners there: 1, or 0 with an error noted.
-fn _katachi_pack_all(m: *KatachiMesh, k: *KatachiPacking, texels, gap, how): i64 {
-    var pool: *KatachiPool = _katachi_packing_pool(k);
+fn _katachi_pack_all(m: *KatachiMesh, k: *_KatachiPacking, texels, gap, how): i64 {
+    var pool: *_KatachiPool = _katachi_packing_pool(k);
     var fine = (texels + _KATACHI_CELLS - 1) / _KATACHI_CELLS;   # how many texels a cell is wide
     k.cells = texels / fine;
     k.gap = (gap + fine - 1) / fine;
@@ -577,11 +577,11 @@ fn _katachi_pack_all(m: *KatachiMesh, k: *KatachiPacking, texels, gap, how): i64
     }
     for (var i = 0; i < katachi_faces(m); i = i + 1) {
         if (k.piece[i] < 0) { continue; }
-        var f: *KatachiFace = _katachi_face_at(m, i);
+        var f: *_KatachiFace = _katachi_face_at(m, i);
         var to: *i64 = k.put + 3 * k.piece[i];
         var at: f64[2];
         for (var j = f.first; j < f.first + f.count; j = j + 1) {
-            var c: *KatachiCorner = _katachi_corner_at(m, j);
+            var c: *_KatachiCorner = _katachi_corner_at(m, j);
             _katachi_quarters(k, k.piece[i], to[0], scale, c.u, c.v, &at);
             c.u = (f64_from(to[1]) + at[0]) * f64_from(fine) / f64_from(texels) + 0.0;
             c.v = (f64_from(to[2]) + at[1]) * f64_from(fine) / f64_from(texels) + 0.0;

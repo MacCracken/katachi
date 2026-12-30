@@ -15,7 +15,8 @@
 | **0.3.0** | For games | M5 | 2026-12-30 |
 | **0.4.0** | Solids | M6 | 2026-12-30 |
 | **0.5.0** | Ready for the frontend | M7, katachi's half | 2026-12-30 |
-| **0.9.0** | Hardening | | next |
+| **0.6.0** | What a hand does | M8 | in work |
+| **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
 ## 0.1.0 — First models ✅
@@ -99,9 +100,23 @@ The window itself is the first step of the frontend, in a repository of its own.
       ([ADR 0031](../adr/0031-the-tool-believes-nothing-in-a-file.md)).
 - [x] **Release 0.5.0** (2026-12-30). The frontend itself has no name and no repository yet, and begins on the maintainer's word.
 
+## 0.6.0 — What a hand does (M8)
+
+A window needs edits that no program had asked for: what is chosen is moved, turned, made larger or deleted. They come before the hardening (the maintainer, 2026-12-30), so that they are tested and settled
+together with everything else, and because they decide what a choice looks like.
+
+*Done when* a list of steps makes a thing from a box only with these and the edits of M4, every step of it can be taken back, and `check` finds nothing.
+
+- [x] **8.1 Names and shapes of the calls are settled** (2026-12-30). A call says what it is about, one thing has one name, and `scripts/rename.sh` brings older projects along
+      ([ADR 0032](../adr/0032-a-call-says-what-it-is-about.md), [guide](../guides/moving-to-0.6.md)). Materials, pictures and sliders can be read, which a window needs.
+- [ ] **8.2 Choosing vertices, and moving, turning and scaling what is chosen**: faces, edges or vertices.
+- [ ] **8.3 Deleting chosen faces, and closing an opening.**
+- [ ] **8.4 Making two parts one, and joining vertices** that lie on each other.
+- [ ] **Release 0.6.0**
+
 ## 0.9.0 — Hardening
 
-- [ ] **9.1 Names and shapes of the calls are settled.** Whatever is to change changes here, with a guide for models written before.
+- [ ] **9.1 The calls once more.** What 0.6.0 added is read together with the rest. Whatever is still to change changes here.
 - [ ] **9.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
 - [ ] **9.3 Security audit** in `docs/audit/`, with everything that reads a file or a command line.
 - [ ] **9.4 Documents**: every public function, and the guides read against the code.

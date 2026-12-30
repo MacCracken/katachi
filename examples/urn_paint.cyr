@@ -61,7 +61,7 @@ fn paint(m: *KatachiMesh, cut: *i64, slack: f64, handle, picture) {
     var y: f64[3];
     var size: f64 = f64_from(URN_TEXELS);
     for (var i = 0; i < 3; i = i + 1) {
-        var c: *KatachiCorner = _katachi_corner_at(m, cut[i]);
+        var c: *_KatachiCorner = _katachi_corner_at(m, cut[i]);
         x[i] = c.u * size;
         y[i] = c.v * size;
     }
@@ -199,7 +199,7 @@ fn main() {
     memset(picture, 255, URN_TEXELS * URN_TEXELS);
     for (var pass = 0; pass < 2; pass = pass + 1) {
         for (var k = 0; k < katachi_faces(&m); k = k + 1) {
-            var f: *KatachiFace = _katachi_face_at(&m, k);
+            var f: *_KatachiFace = _katachi_face_at(&m, k);
             var normal: f64[3];
             var cut: i64[192];
             _katachi_face_normal(&m, f, &normal);

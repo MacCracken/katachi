@@ -3,29 +3,29 @@ name = "MODELNAME"
 [[entries]]
 slider = "width"
 value = 0.24
-least = 0.16
-most = 0.5
+low = 0.16
+high = 0.5
 help = "how wide the bowl is, in metres"
 
 [[entries]]
 slider = "height"
 value = 0.1
-least = 0.06
-most = 0.3
+low = 0.06
+high = 0.3
 help = "how high it is"
 
 [[entries]]
 slider = "wall"
 value = 0.008
-least = 0.004
-most = 0.015
+low = 0.004
+high = 0.015
 help = "how thick its wall is"
 
 [[entries]]
 slider = "sides"
 value = 48
-least = 6
-most = 128
+low = 6
+high = 128
 whole = true
 help = "how many flat sides its round has"
 
@@ -37,16 +37,16 @@ This is a bowl; change it into what you want to make. Here is half of it, cut th
 the outside, over the rim and down the inside.
 
 [[entries]]
-do = "to"
+do = "path_to"
 path = "half"
 
 [[entries]]
-do = "to"
+do = "path_to"
 path = "half"
 x = "width * 0.225"
 
 [[entries]]
-do = "curve"
+do = "path_curve"
 path = "half"
 ax = "width * 0.4"
 bx = "width / 2"
@@ -56,13 +56,13 @@ y = "height"
 steps = 12
 
 [[entries]]
-do = "to"
+do = "path_to"
 path = "half"
 x = "width / 2 - wall"
 y = "height"
 
 [[entries]]
-do = "curve"
+do = "path_curve"
 path = "half"
 ax = "width / 2 - wall"
 ay = "height * 0.4 + wall"
@@ -73,7 +73,7 @@ y = "wall"
 steps = 12
 
 [[entries]]
-do = "to"
+do = "path_to"
 path = "half"
 y = "wall"
 

@@ -158,7 +158,7 @@ fn made(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, w: *KatachiChoice
     katachi_keep_within(m, b, &low, &high);
     assert_eq(katachi_bridge(m, a, b, w), KATACHI_ERR_NONE, "a second sleeve");
     var own = 0;
-    for (var i = 0; i < 8; i = i + 1) { own = own + katachi_edge_sharp(m, 0, 1, katachi_chosen_face(w, i), 0); }
+    for (var i = 0; i < 8; i = i + 1) { own = own + marked_here(m, 1, katachi_chosen_face(w, i), 0); }
     assert_eq(own, 8, "...whose lower rim stays sharp");
     katachi_choice_drop(w);
     katachi_choice_drop(w);
@@ -169,7 +169,7 @@ fn made(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, w: *KatachiChoice
     var oak = katachi_material(m, "oak", 0x8B5A2B, 0.0, 0.7);
     katachi_paint(m, 1, oak);
     for (var k = 0; k < 6; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_of(m, 1, k);
+        var f: *_KatachiFace = _katachi_face_of(m, 1, k);
         f.material = steel;
     }
     katachi_uv_box(m, 1, 0.5);
@@ -271,9 +271,9 @@ fn refuse(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
     katachi_drop(m);
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_circle(&o, 0.0, 0.0, 1.0, 8);
-    katachi_hole(&o);
-    katachi_circle(&o, 0.0, 0.0, 0.5, 8);
+    katachi_path_circle(&o, 0.0, 0.0, 1.0, 8);
+    katachi_path_hole(&o);
+    katachi_path_circle(&o, 0.0, 0.0, 0.5, 8);
     katachi_extrude(m, "pipe", &o, 2.0);
     katachi_path_drop(&o);
     look(m, a, 0.0, 0.0, 1.0);
@@ -341,7 +341,7 @@ fn refuse(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
         var three: KatachiChoice;
         memset(&three, 0, sizeof(KatachiChoice));
         three.part = 1;
-        three.edges = 1;
+        three.what = KATACHI_EDGE;
         for (var i = 0; i < 4; i = i + 1) {
             if (i != skip) { _katachi_choose(m, &three, katachi_chosen_face(a, i), katachi_chosen_corner(a, i)); }
         }

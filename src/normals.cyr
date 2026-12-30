@@ -22,8 +22,8 @@ fn katachi_normals_drop(n: *KatachiNormals): i64 {
 
 # Vertex `b` seen from vertex `a`, as 3 f64 at `out`.
 fn _katachi_between(m: *KatachiMesh, a, b, out: *f64): i64 {
-    var p: *KatachiVertex = _katachi_vertex_at(m, a);
-    var q: *KatachiVertex = _katachi_vertex_at(m, b);
+    var p: *_KatachiVertex = _katachi_vertex_at(m, a);
+    var q: *_KatachiVertex = _katachi_vertex_at(m, b);
     out[0] = q.x - p.x;
     out[1] = q.y - p.y;
     out[2] = q.z - p.z;
@@ -32,13 +32,13 @@ fn _katachi_between(m: *KatachiMesh, a, b, out: *f64): i64 {
 
 # The vertex of corner `i`.
 fn _katachi_corner_vertex(m: *KatachiMesh, i): i64 {
-    var c: *KatachiCorner = _katachi_corner_at(m, i);
+    var c: *_KatachiCorner = _katachi_corner_at(m, i);
     return c.vertex;
 }
 
 # The sum of the triangles of face `f`, all from its first corner, as a vector at `sum`: it points where the face looks
 # and is twice as long as its area. Returns the square of how far the face reaches from that corner.
-fn _katachi_face_sum(m: *KatachiMesh, f: *KatachiFace, sum: *f64): f64 {
+fn _katachi_face_sum(m: *KatachiMesh, f: *_KatachiFace, sum: *f64): f64 {
     var a: f64[3];
     var b: f64[3];
     var x: f64[3];
@@ -65,7 +65,7 @@ fn _katachi_face_sum(m: *KatachiMesh, f: *KatachiFace, sum: *f64): f64 {
 
 # The unit normal of face `f` at `out`: 1, or 0 when it has no area. The face need not be quite flat: this is the
 # direction of the sum of its triangles. "No area" is measured against the face's own size.
-fn _katachi_face_normal(m: *KatachiMesh, f: *KatachiFace, out: *f64): i64 {
+fn _katachi_face_normal(m: *KatachiMesh, f: *_KatachiFace, out: *f64): i64 {
     var sum: f64[3];
     var reach: f64 = _katachi_face_sum(m, f, &sum);
     var twice: f64 = hvec3d_length(&sum);
@@ -75,11 +75,11 @@ fn _katachi_face_normal(m: *KatachiMesh, f: *KatachiFace, out: *f64): i64 {
 }
 
 # The corner after `i`, and the one before it, around face `f`.
-fn _katachi_next(f: *KatachiFace, i): i64 {
+fn _katachi_next(f: *_KatachiFace, i): i64 {
     if (i + 1 == f.first + f.count) { return f.first; }
     return i + 1;
 }
-fn _katachi_before(f: *KatachiFace, i): i64 {
+fn _katachi_before(f: *_KatachiFace, i): i64 {
     if (i == f.first) { return f.first + f.count - 1; }
     return i - 1;
 }
@@ -110,9 +110,9 @@ fn _katachi_edge_order(keys: *i64, a, b): i64 {
 
 # The mesh's edges, one for each corner: `keys` holds its two ends, `order` the corners sorted so that equal edges lie
 # side by side, `after` the corner at its other end, and `owner` its face. n corners.
-struct KatachiEdges { keys; order; after; owner; n; }
+struct _KatachiEdges { keys; order; after; owner; n; }
 
-fn _katachi_edges_drop(e: *KatachiEdges): i64 {
+fn _katachi_edges_drop(e: *_KatachiEdges): i64 {
     if (e.keys != 0) { fl_free(e.keys); }
     if (e.order != 0) { fl_free(e.order); }
     if (e.after != 0) { fl_free(e.after); }
@@ -121,7 +121,7 @@ fn _katachi_edges_drop(e: *KatachiEdges): i64 {
 }
 
 # Fills `e` with the edges of `m`: 1, or 0 when memory is refused. To be freed with _katachi_edges_drop either way.
-fn _katachi_edges(m: *KatachiMesh, e: *KatachiEdges): i64 {
+fn _katachi_edges(m: *KatachiMesh, e: *_KatachiEdges): i64 {
     var cb: *KatachiBuf = _katachi_corners(m);
     e.n = cb.len;
     e.keys = _katachi_words(e.n);
@@ -134,7 +134,7 @@ fn _katachi_edges(m: *KatachiMesh, e: *KatachiEdges): i64 {
         return 0;
     }
     for (var k = 0; k < katachi_faces(m); k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
             var next = _katachi_next(f, i);
             var a = _katachi_corner_vertex(m, i);
@@ -159,10 +159,10 @@ fn _katachi_edges(m: *KatachiMesh, e: *KatachiEdges): i64 {
 # at `corner`, and corner 0 is the first one of the first face. Their vertices are numbered from `first_vertex` on, and
 # there are `vertices` of them. For each corner `many` gets how many faces have the edge that starts there, and `other`
 # the corner at which it starts in the other one, or -1 when there aren't exactly two. 1, or 0 when memory is refused.
-fn _katachi_mates(face: *KatachiFace, faces, corner: *KatachiCorner, first_vertex, vertices, other: *i64,
+fn _katachi_mates(face: *_KatachiFace, faces, corner: *_KatachiCorner, first_vertex, vertices, other: *i64,
   many: *i64): i64 {
     if (faces == 0) { return 1; }
-    var last: *KatachiFace = face + (faces - 1);
+    var last: *_KatachiFace = face + (faces - 1);
     var base = face.first;
     var n = last.first + last.count - base;
     var room = _katachi_words(vertices + 4 * n);
@@ -174,10 +174,10 @@ fn _katachi_mates(face: *KatachiFace, faces, corner: *KatachiCorner, first_verte
     var same: *i64 = high + n;                       # the first corner with this edge
     var second: *i64 = same + n;                     # and for that one, the second
     for (var k = 0; k < faces; k = k + 1) {
-        var f: *KatachiFace = face + k;
+        var f: *_KatachiFace = face + k;
         var from = f.first - base;
         var end = from + f.count;
-        var c: *KatachiCorner = corner + (end - 1);
+        var c: *_KatachiCorner = corner + (end - 1);
         var here = c.vertex - first_vertex;
         var i = end - 1;                             # the edge that ends at the first corner comes first
         for (var j = from; j < end; j = j + 1) {
@@ -223,18 +223,18 @@ fn _katachi_mates(face: *KatachiFace, faces, corner: *KatachiCorner, first_verte
 
 # Joins the corners that share a normal, `other` being what _katachi_mates has found: `up` gets for each of the `n`
 # corners the one before it in its set.
-fn _katachi_smooth_sets(corner: *KatachiCorner, vertex: *KatachiVertex, first_vertex, n, after: *i64, other: *i64,
+fn _katachi_smooth_sets(corner: *_KatachiCorner, vertex: *_KatachiVertex, first_vertex, n, after: *i64, other: *i64,
   up: *i64): i64 {
     for (var i = 0; i < n; i = i + 1) { up[i] = i; }
     for (var i = 0; i < n; i = i + 1) {
         var j = other[i];
         if (j < i) { continue; }                     # there is none, or it was done from its side
-        var c: *KatachiCorner = corner + i;
-        var d: *KatachiCorner = corner + j;
+        var c: *_KatachiCorner = corner + i;
+        var d: *_KatachiCorner = corner + j;
         if (c.vertex == d.vertex || c.sharp != 0 || d.sharp != 0) { continue; }
         # The edge runs from i to i's next corner, and back from j to j's next one.
-        var a: *KatachiVertex = vertex + (c.vertex - first_vertex);
-        var b: *KatachiVertex = vertex + (d.vertex - first_vertex);
+        var a: *_KatachiVertex = vertex + (c.vertex - first_vertex);
+        var b: *_KatachiVertex = vertex + (d.vertex - first_vertex);
         if (a.peak == 0) { _katachi_join(up, i, after[j]); }
         if (b.peak == 0) { _katachi_join(up, after[i], j); }
     }
@@ -242,11 +242,11 @@ fn _katachi_smooth_sets(corner: *KatachiCorner, vertex: *KatachiVertex, first_ve
 }
 
 # Fills `after` with the corner that follows each in its face.
-fn _katachi_afters(face: *KatachiFace, faces, after: *i64): i64 {
+fn _katachi_afters(face: *_KatachiFace, faces, after: *i64): i64 {
     if (faces == 0) { return 0; }
     var base = face.first;
     for (var k = 0; k < faces; k = k + 1) {
-        var f: *KatachiFace = face + k;
+        var f: *_KatachiFace = face + k;
         var from = f.first - base;
         var end = from + f.count - 1;
         for (var i = from; i < end; i = i + 1) { after[i] = i + 1; }
@@ -264,8 +264,8 @@ fn _katachi_sets(m: *KatachiMesh, up: *i64, n): i64 {
     var after: *i64 = room + 2 * n;
     var ok = 1;
     if (faces > 0) {
-        var face: *KatachiFace = _katachi_face_at(m, 0);
-        var corner: *KatachiCorner = _katachi_corner_at(m, 0);
+        var face: *_KatachiFace = _katachi_face_at(m, 0);
+        var corner: *_KatachiCorner = _katachi_corner_at(m, 0);
         ok = _katachi_mates(face, faces, corner, 0, katachi_vertices(m), other, room);
         if (ok == 1) {
             _katachi_afters(face, faces, after);
@@ -277,7 +277,7 @@ fn _katachi_sets(m: *KatachiMesh, up: *i64, n): i64 {
 }
 
 # The inner angle of face `f` at its corner `i`, in radians, `normal` being the face's.
-fn _katachi_angle(m: *KatachiMesh, f: *KatachiFace, i, normal: *f64): f64 {
+fn _katachi_angle(m: *KatachiMesh, f: *_KatachiFace, i, normal: *f64): f64 {
     var a: f64[3];
     var b: f64[3];
     var x: f64[3];
@@ -295,9 +295,9 @@ fn _katachi_angle(m: *KatachiMesh, f: *KatachiFace, i, normal: *f64): f64 {
 # noted in the mesh with its part and number.
 fn _katachi_face_normals(m: *KatachiMesh, to): i64 {
     for (var k = 0; k < katachi_faces(m); k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         if (_katachi_face_normal(m, f, _katachi_f64s(to + k * 24)) == 0) {
-            var p: *KatachiPart = _katachi_part_at(m, f.part);
+            var p: *_KatachiPart = _katachi_part_at(m, f.part);
             return _katachi_fail(m, KATACHI_ERR_FLAT, f.part, k - p.first_face);
         }
     }
@@ -323,10 +323,10 @@ fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
     if (bad == KATACHI_ERR_NONE) { if (_katachi_sets(m, up, n) == 0) { bad = KATACHI_ERR_MEMORY; } }
     if (bad == KATACHI_ERR_NONE) {
         for (var k = 0; k < nf; k = k + 1) {
-            var f: *KatachiFace = _katachi_face_at(m, k);
+            var f: *_KatachiFace = _katachi_face_at(m, k);
             var normal: *f64 = _katachi_f64s(out.faces + k * 24);
             for (var i = f.first; i < f.first + f.count; i = i + 1) {
-                var c: *KatachiCorner = _katachi_corner_at(m, i);
+                var c: *_KatachiCorner = _katachi_corner_at(m, i);
                 if (c.quiet == 1) { continue; }
                 var angle: f64 = _katachi_angle(m, f, i, normal);
                 var r = 3 * _katachi_root(up, i);
@@ -336,7 +336,7 @@ fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
             }
         }
         for (var k = 0; k < nf; k = k + 1) {
-            var f: *KatachiFace = _katachi_face_at(m, k);
+            var f: *_KatachiFace = _katachi_face_at(m, k);
             for (var i = f.first; i < f.first + f.count; i = i + 1) {
                 var from = _katachi_root(up, i);
                 var sum = sums + 3 * from;
@@ -371,7 +371,7 @@ fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
     var s: f64[1];
     var c: f64[1];
     _katachi_sincos(degrees, &s, &c);
-    var e: KatachiEdges;
+    var e: _KatachiEdges;
     var ok = _katachi_edges(m, &e);
     if (ok == 1) {
         var keys: *i64 = _katachi_i64s(e.keys);
@@ -380,10 +380,10 @@ fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
         for (var i = 1; i < e.n; i = i + 1) {
             var a = order[i - 1];
             var b = order[i];
-            var fa: *KatachiFace = _katachi_face_at(m, owner[a]);
+            var fa: *_KatachiFace = _katachi_face_at(m, owner[a]);
             if (keys[a] == keys[b] && (part == KATACHI_ALL || fa.part == part)) {
                 if (_katachi_dot_below(normals + owner[a] * 24, normals + owner[b] * 24, c[0]) == 1) {
-                    var corner: *KatachiCorner = _katachi_corner_at(m, a);
+                    var corner: *_KatachiCorner = _katachi_corner_at(m, a);
                     corner.sharp = 1;
                 }
             }

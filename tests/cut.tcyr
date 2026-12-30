@@ -68,7 +68,7 @@ fn simple(m: *KatachiMesh, c: *KatachiChoice) {
     assert_eq(katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 2.0, 0.0, 0.25, c), KATACHI_ERR_NONE, "a line around it");
     assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 1210, "four new corners, four more faces");
     assert(whole(m, 1) == 1 && close(volume(m, 1), 6.0, 1) == 1 && close(surface(m, 1), 22.0, 1) == 1, "else the same");
-    assert_eq(katachi_chosen(c) * 10 + c.edges, 41, "the line is four edges");
+    assert_eq(katachi_chosen(c) * 10 + c.what, 41, "the line is four edges");
     assert_eq(astray(m, c, 0.0, 1.0, 0.0, 0.25), 0, "...a quarter up, whatever length the direction had");
     assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
     var same = 1;
@@ -104,7 +104,7 @@ fn simple(m: *KatachiMesh, c: *KatachiChoice) {
     assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 806, "a box again");
     assert_close(volume(m, 1), 4.5, 1, "...of 2 by 0.75 by 3");
     assert(whole(m, 1) == 1 && found(m, KATACHI_ALL) == 0, "closed, nothing wrong");
-    assert_eq(katachi_chosen(c) * 100 + katachi_chosen_face(c, 0) * 10 + c.edges, 150, "the lid is the last face");
+    assert_eq(katachi_chosen(c) * 100 + katachi_chosen_face(c, 0) * 10 + c.what, 150, "the lid is the last face");
     assert(area(m, c) == 6.0 && katachi_face_looks(m, 1, 5, &p) == 1 && p[1] == 1.0, "...of 6 m², and looks up");
     assert_eq(marks(m, c, 0) + marks(m, c, 1) + marks(m, c, 2) + marks(m, c, 3), 4, "the light breaks at its edges");
     katachi_choice_drop(c);
@@ -225,7 +225,7 @@ fn sections(m: *KatachiMesh, c: *KatachiChoice) {
     memset(&front, 0, sizeof(KatachiChoice));
     look(m, &front, 0.0, 0.0, 1.0);
     for (var i = 0; i < 8; i = i + 1) {              # a plate has these marks on its sides only
-        var edge: *KatachiCorner = _katachi_corner_of(m, 1, katachi_chosen_face(&front, 0), i);
+        var edge: *_KatachiCorner = _katachi_corner_of(m, 1, katachi_chosen_face(&front, 0), i);
         edge.sharp = 1;
     }
     katachi_choice_drop(&front);
@@ -234,7 +234,7 @@ fn sections(m: *KatachiMesh, c: *KatachiChoice) {
     katachi_keep_farthest(m, &front, 0.0, -1.0, 0.0);
     var sharp = 0;
     var lower = katachi_chosen_face(&front, 0);
-    for (var i = 0; i < 6; i = i + 1) { sharp = sharp + katachi_edge_sharp(m, 0, 1, lower, i); }
+    for (var i = 0; i < 6; i = i + 1) { sharp = sharp + marked_here(m, 1, lower, i); }
     assert_eq(katachi_face_corners(m, 1, katachi_chosen_face(&front, 0)) * 10 + sharp, 64, "four of its six are sharp");
     katachi_choice_drop(&front);
     katachi_choice_drop(c);
@@ -254,9 +254,9 @@ fn sections(m: *KatachiMesh, c: *KatachiChoice) {
     test_group("holes in a lid");
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_circle(&o, 0.0, 0.0, 1.0, 24);
-    katachi_hole(&o);
-    katachi_circle(&o, 0.0, 0.0, 0.5, 12);
+    katachi_path_circle(&o, 0.0, 0.0, 1.0, 24);
+    katachi_path_hole(&o);
+    katachi_path_circle(&o, 0.0, 0.0, 0.5, 12);
     katachi_drop(m);
     katachi_extrude(m, "pipe", &o, 2.0);
     katachi_path_drop(&o);
@@ -535,7 +535,7 @@ fn random(m: *KatachiMesh) {
             var turn: f64 = 6.283185307179586 * f64_from(i) / f64_from(n);
             var long: f64 = between(1.0, 5.0);
             var x: f64 = f64_floor(long * ganita_f64_cos_cr(turn) + 0.5);
-            katachi_to(&o, x, f64_floor(long * ganita_f64_sin_cr(turn) + 0.5));
+            katachi_path_to(&o, x, f64_floor(long * ganita_f64_sin_cr(turn) + 0.5));
         }
         katachi_drop(m);
         var part = katachi_extrude(m, "plate", &o, 2.0);
@@ -562,9 +562,9 @@ fn starve(m: *KatachiMesh, how) {
     while (steps < 200) {
         katachi_drop(m);
         katachi_path_init(&o);
-        katachi_circle(&o, 0.0, 0.0, 1.0, 6);
-        katachi_hole(&o);
-        katachi_circle(&o, 0.0, 0.0, 0.5, 4);
+        katachi_path_circle(&o, 0.0, 0.0, 1.0, 6);
+        katachi_path_hole(&o);
+        katachi_path_circle(&o, 0.0, 0.0, 0.5, 4);
         katachi_extrude(m, "pipe", &o, 1.0);
         katachi_path_drop(&o);
         katachi_box(m, "behind", 1.0, 1.0, 1.0);

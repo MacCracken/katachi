@@ -3,37 +3,37 @@ name = "mug"
 [[entries]]
 slider = "width"
 value = 0.084
-least = 0.06
-most = 0.12
+low = 0.06
+high = 0.12
 help = "how wide the mug is, in metres"
 
 [[entries]]
 slider = "height"
 value = 0.095
-least = 0.05
-most = 0.16
+low = 0.05
+high = 0.16
 help = "how high it is"
 
 [[entries]]
 slider = "wall"
 value = 0.004
-least = 0.0025
-most = 0.008
+low = 0.0025
+high = 0.008
 help = "how thick its wall is"
 
 [[entries]]
 slider = "sides"
 value = 48
-least = 8
-most = 128
+low = 8
+high = 128
 whole = true
 help = "how many flat sides its round has"
 
 [[entries]]
 slider = "handle"
 value = 1
-least = 0
-most = 1
+low = 0
+high = 1
 whole = true
 help = "0 leaves the handle away"
 
@@ -108,7 +108,7 @@ name = "finger"
 The handle is an oval that goes along a curve. It begins and ends inside of the wall.
 
 [[entries]]
-do = "circle"
+do = "path_circle"
 path = "finger"
 radius = "wall * 1.2"
 segments = 12
@@ -118,13 +118,13 @@ do = "path"
 name = "way"
 
 [[entries]]
-do = "to3"
+do = "path_to3"
 path = "way"
 x = "width / 2 - wall / 2"
 y = "height * 0.8"
 
 [[entries]]
-do = "curve3"
+do = "path_curve3"
 path = "way"
 ax = "width / 2 + height * 0.5"
 ay = "height * 0.85"

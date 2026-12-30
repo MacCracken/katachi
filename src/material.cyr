@@ -3,7 +3,9 @@
 # These are the numbers of glTF 2.0's metallic-roughness material. Colors are given as they appear on a screen,
 # 0xRRGGBB in sRGB, and stored as the linear values that glTF takes.
 
-# color_map, normal_map, orm_map: numbers of pictures, or 0 (src/image.cyr).
+# A material. red, green, blue: its color as linear values, from 0 to 1. metal and rough are as they were given, and
+# two_sided is 1 when both sides are seen. color_map, normal_map, orm_map: the numbers of its pictures, or 0
+# (src/image.cyr).
 struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; color_map;
     normal_map; orm_map; }
 
@@ -18,6 +20,13 @@ fn _katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial {
 fn katachi_materials(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_materials(m);
     return b.len;
+}
+
+# Material `id`, from 1, or 0 when there is none. It may be read, and holds until the mesh gets another one.
+#must_use
+fn katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial {
+    if (id < 1 || id > katachi_materials(m)) { return 0; }
+    return _katachi_material_at(m, id);
 }
 
 # The first material of the mesh that is called `name`, or 0.
@@ -95,7 +104,7 @@ fn katachi_paint(m: *KatachiMesh, part, id): i64 {
     if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
     if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
     for (var i = 0; i < katachi_faces(m); i = i + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, i);
+        var f: *_KatachiFace = _katachi_face_at(m, i);
         if (part == KATACHI_ALL || f.part == part) { f.material = id; }
     }
     return KATACHI_ERR_NONE;

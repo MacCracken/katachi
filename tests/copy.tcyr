@@ -5,7 +5,7 @@ include "tests/measure.cyr"
 
 # The middle of part `id`: the mean of its vertices, at out.
 fn middle(m: *KatachiMesh, id, out: *f64) {
-    var p: *KatachiPart = _katachi_part_at(m, id);
+    var p: *_KatachiPart = _katachi_part_at(m, id);
     hvec3d_set(out, 0.0, 0.0, 0.0);
     for (var i = 0; i < p.vertices; i = i + 1) { hvec3d_add(out, out, _katachi_vertex_at(m, p.first_vertex + i)); }
     return hvec3d_div(out, out, f64_from(p.vertices));
@@ -21,8 +21,8 @@ fn middle_is(m: *KatachiMesh, id, x: f64, y: f64, z: f64, what: cstring) {
 
 # Checks the place in the texture of corner `k` of a face, and prints it when it is another.
 fn uv_is(m: *KatachiMesh, face, k, u: f64, v: f64, what: cstring) {
-    var f: *KatachiFace = _katachi_face_at(m, face);
-    var c: *KatachiCorner = _katachi_corner_at(m, f.first + k);
+    var f: *_KatachiFace = _katachi_face_at(m, face);
+    var c: *_KatachiCorner = _katachi_corner_at(m, f.first + k);
     var ok = c.u == u && c.v == v;
     if (ok == 0) {
         var t: u8[64];
@@ -54,7 +54,7 @@ fn main() {
     var volume: f64 = ms.volume;
     measure(&m, 3, 3, &ms);
     assert(ms.volume == volume && ms.open == 0 && ms.euler == 2, "and the same shape");
-    var last: *KatachiFace = _katachi_face_at(&m, katachi_faces(&m) - 1);
+    var last: *_KatachiFace = _katachi_face_at(&m, katachi_faces(&m) - 1);
     assert(last.material == red && last.part == 3, "and material");
     katachi_move(&m, 3, 0.0, 5.0, 0.0);
     middle_is(&m, 2, 3.0, 0.0, 0.0, "moving the copy leaves the first one alone");
@@ -84,8 +84,8 @@ fn main() {
     middle_is(&m, 2, 0.0, 0.0, -2.0, "a quarter turn from X towards -Z");
     middle_is(&m, 3, -2.0, 0.0, 0.0, "a half");
     middle_is(&m, 4, 0.0, 0.0, 2.0, "three quarters");
-    var a: *KatachiVertex = _katachi_vertex_at(&m, 0);
-    var b: *KatachiVertex = _katachi_vertex_at(&m, 16);
+    var a: *_KatachiVertex = _katachi_vertex_at(&m, 0);
+    var b: *_KatachiVertex = _katachi_vertex_at(&m, 16);
     assert(b.x == -a.x && b.z == -a.z, "half a turn is exact");
     katachi_drop(&m);
 

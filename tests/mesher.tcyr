@@ -20,11 +20,11 @@ fn whole(m: *KatachiMesh, holes, what: cstring) {
 }
 
 # Meshes solid `i` in cells of 1 m, whose corners are at whole numbers from -8 to 8: vertices less edges and with faces.
-fn on_corners(s: *KatachiSolid, i) {
-    var w: KatachiMesher;
-    var d: KatachiDraft;
-    memset(&w, 0, sizeof(KatachiMesher));
-    memset(&d, 0, sizeof(KatachiDraft));
+fn on_corners(s: *KatachiSolids, i) {
+    var w: _KatachiMesher;
+    var d: _KatachiDraft;
+    memset(&w, 0, sizeof(_KatachiMesher));
+    memset(&d, 0, sizeof(_KatachiDraft));
     _katachi_mesher_begin(&w, s, i, 1.0);
     w.low[0] = -8.0;
     w.low[1] = -8.0;
@@ -41,7 +41,7 @@ fn on_corners(s: *KatachiSolid, i) {
 }
 
 # Single solids, and what comes out of them.
-fn single(m: *KatachiMesh, s: *KatachiSolid) {
+fn single(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("one solid each");
     var ball = katachi_solid_sphere(s, 1.0);
     assert_eq(katachi_solid_mesh(m, "ball", s, ball, 0.2), 1, "it is a part");
@@ -123,7 +123,7 @@ fn single(m: *KatachiMesh, s: *KatachiSolid) {
 }
 
 # Every cell of the grid is asked here, and there only where the surface can be.
-fn nothing_missed(s: *KatachiSolid) {
+fn nothing_missed(s: *KatachiSolids) {
     test_group("no cell is missed");
     var missed = 0;
     var found = 0;
@@ -131,10 +131,10 @@ fn nothing_missed(s: *KatachiSolid) {
     for (var round = 0; round < 24; round = round + 1) {
         katachi_solid_drop(s);
         var all = random_solid(s, 4);
-        var w: KatachiMesher;
-        var d: KatachiDraft;
-        memset(&w, 0, sizeof(KatachiMesher));
-        memset(&d, 0, sizeof(KatachiDraft));
+        var w: _KatachiMesher;
+        var d: _KatachiDraft;
+        memset(&w, 0, sizeof(_KatachiMesher));
+        memset(&d, 0, sizeof(_KatachiDraft));
         _katachi_mesher_begin(&w, s, all, between(0.1, 0.3));
         if (w.bad == KATACHI_ERR_NONE) { _katachi_cells_in(&w, 0, 0, 0, w.top); }
         var cells: *KatachiBuf = _katachi_mesher_cells(&w);
@@ -169,8 +169,8 @@ fn nothing_missed(s: *KatachiSolid) {
     var few = 0;
     for (var n = 32; n <= 128; n = 4 * n) {
         katachi_solid_drop(s);
-        var w: KatachiMesher;
-        memset(&w, 0, sizeof(KatachiMesher));
+        var w: _KatachiMesher;
+        memset(&w, 0, sizeof(_KatachiMesher));
         _katachi_mesher_begin(&w, s, katachi_solid_sphere(s, 1.0), 2.0 / f64_from(n));
         _katachi_cells_in(&w, 0, 0, 0, w.top);
         var values: *KatachiBuf = _katachi_mesher_values(&w);
@@ -182,7 +182,7 @@ fn nothing_missed(s: *KatachiSolid) {
 }
 
 # Solids of five shapes each, in cells that are much too large for them, so that every case comes up.
-fn closed(m: *KatachiMesh, s: *KatachiSolid) {
+fn closed(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("closed, whatever it is");
     var wrong = 0;
     var made = 0;
@@ -206,7 +206,7 @@ fn closed(m: *KatachiMesh, s: *KatachiSolid) {
 
 # Pure noise instead of a solid: every corner is inside or outside as it comes, and so are the middles of the sides. No
 # solid is as bad as that, and all cases are in it, in all combinations.
-fn noise(m: *KatachiMesh, s: *KatachiSolid) {
+fn noise(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("closed, even for noise");
     var open = 0;
     var faces = 0;
@@ -216,11 +216,11 @@ fn noise(m: *KatachiMesh, s: *KatachiSolid) {
     katachi_drop(m);
     var ball = katachi_solid_sphere(s, 1.0);
     for (var round = 0; round < 12; round = round + 1) {
-        var w: KatachiMesher;
-        var d: KatachiDraft;
+        var w: _KatachiMesher;
+        var d: _KatachiDraft;
         var inside: i64[4096];                       # the corners of 15 cells along each side, 1 for inside
-        memset(&w, 0, sizeof(KatachiMesher));
-        memset(&d, 0, sizeof(KatachiDraft));
+        memset(&w, 0, sizeof(_KatachiMesher));
+        memset(&d, 0, sizeof(_KatachiDraft));
         memset(&inside, 0, 32768);
         _katachi_mesher_begin(&w, s, ball, 0.15);
         var share: f64 = 0.1 + 0.07 * f64_from(round);
@@ -232,8 +232,8 @@ fn noise(m: *KatachiMesh, s: *KatachiSolid) {
             inside[i] = between(0.0, 1.0) < share;
         }
         for (var i = 0; i < 4096; i = i + 1) {
-            var c: KatachiCell;
-            memset(&c, 0, sizeof(KatachiCell));
+            var c: _KatachiCell;
+            memset(&c, 0, sizeof(_KatachiCell));
             c.x = i & 15;
             c.y = (i >> 4) & 15;
             c.z = i >> 8;
@@ -246,7 +246,7 @@ fn noise(m: *KatachiMesh, s: *KatachiSolid) {
         var cells: *KatachiBuf = _katachi_mesher_cells(&w);
         for (var i = 0; i < cells.len; i = i + 1) { noisy_edges(&w, i); }
         for (var i = 0; i < cells.len; i = i + 1) {  # both cells at a side have to agree about its middle
-            var c: *KatachiCell = _katachi_cell_at(&w, i);
+            var c: *_KatachiCell = _katachi_cell_at(&w, i);
             for (var f = 0; f < 6; f = f + 1) {
                 var at = c.x + 16 * c.y + 256 * c.z + ((f & 1) << (4 * (f / 2)));
                 var way = ((at * 2654435761) >> (12 + f / 2)) & 1;
@@ -265,7 +265,7 @@ fn noise(m: *KatachiMesh, s: *KatachiSolid) {
         katachi_report_drop(&r);
         faces = faces + katachi_part_faces(m, 1);
         for (var i = 0; i < cells.len; i = i + 1) {
-            var c: *KatachiCell = _katachi_cell_at(&w, i);
+            var c: *_KatachiCell = _katachi_cell_at(&w, i);
             once = once + (c.cuts != 0);
             more = more + ((c.cuts & (c.cuts - 1)) != 0);
         }
@@ -279,11 +279,11 @@ fn noise(m: *KatachiMesh, s: *KatachiSolid) {
 }
 
 # Notes the crossed edges of cell `i` where no solid is: each in the middle of its edge.
-fn noisy_edges(w: *KatachiMesher, i) {
-    var c: *KatachiCell = _katachi_cell_at(w, i);
+fn noisy_edges(w: *_KatachiMesher, i) {
+    var c: *_KatachiCell = _katachi_cell_at(w, i);
     for (var e = 0; e < 12; e = e + 1) {
         if (_katachi_edge_crossed(c.inside, e) == 0) { continue; }
-        var o: *KatachiCrossed = _katachi_new_crossed(w, c, e);
+        var o: *_KatachiCrossed = _katachi_new_crossed(w, c, e);
         if (o == 0) { continue; }
         o.px = _katachi_grid_place(w, 0, f64_from(o.x));
         o.py = _katachi_grid_place(w, 1, f64_from(o.y));
@@ -301,7 +301,7 @@ fn noisy_edges(w: *KatachiMesher, i) {
 }
 
 # Materials, and what can't be done.
-fn rest(m: *KatachiMesh, s: *KatachiSolid) {
+fn rest(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("materials");
     katachi_solid_drop(s);
     katachi_drop(m);
@@ -357,7 +357,7 @@ fn rest(m: *KatachiMesh, s: *KatachiSolid) {
 }
 
 # Checks that a mesh is refused with `code`, and no part is left.
-fn refuse(m: *KatachiMesh, s: *KatachiSolid, i, cell: f64, code, what: cstring) {
+fn refuse(m: *KatachiMesh, s: *KatachiSolids, i, cell: f64, code, what: cstring) {
     katachi_drop(m);
     var part = katachi_solid_mesh(m, "x", s, i, cell);
     assert(part == 0 && katachi_error(m) == code && katachi_parts(m) == 0, what);
@@ -370,7 +370,7 @@ fn main() {
     begin();
     var before = fl_live_count();
     var m: KatachiMesh;
-    var s: KatachiSolid;
+    var s: KatachiSolids;
     katachi_init(&m);
     katachi_solid_init(&s);
     single(&m, &s);

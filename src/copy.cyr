@@ -7,8 +7,8 @@
 fn _katachi_copy_one(m: *KatachiMesh, id): i64 {
     var part = katachi_part(m, katachi_part_name(m, id));
     if (part == 0) { return 0; }
-    var from: *KatachiPart = _katachi_part_at(m, id);
-    var to: *KatachiPart = _katachi_part_at(m, part);
+    var from: *_KatachiPart = _katachi_part_at(m, id);
+    var to: *_KatachiPart = _katachi_part_at(m, part);
     if (from.faces == 0) {
         _katachi_unpart(m);
         _katachi_fail(m, KATACHI_ERR_EMPTY, id, -1);
@@ -17,14 +17,14 @@ fn _katachi_copy_one(m: *KatachiMesh, id): i64 {
     var vb: *KatachiBuf = _katachi_vertices(m);
     var cb: *KatachiBuf = _katachi_corners(m);
     var fb: *KatachiBuf = _katachi_faces(m);
-    var a: *KatachiFace = _katachi_face_at(m, from.first_face);
-    var b: *KatachiFace = _katachi_face_at(m, from.first_face + from.faces - 1);
+    var a: *_KatachiFace = _katachi_face_at(m, from.first_face);
+    var b: *_KatachiFace = _katachi_face_at(m, from.first_face + from.faces - 1);
     var first = a.first;
     var corners = b.first + b.count - first;
     var new_corner = cb.len;
-    var ok = _katachi_buf_add(vb, from.vertices, sizeof(KatachiVertex)) != 0;
-    if (ok == 1) { ok = _katachi_buf_add(cb, corners, sizeof(KatachiCorner)) != 0; }
-    if (ok == 1) { ok = _katachi_buf_add(fb, from.faces, sizeof(KatachiFace)) != 0; }
+    var ok = _katachi_buf_add(vb, from.vertices, sizeof(_KatachiVertex)) != 0;
+    if (ok == 1) { ok = _katachi_buf_add(cb, corners, sizeof(_KatachiCorner)) != 0; }
+    if (ok == 1) { ok = _katachi_buf_add(fb, from.faces, sizeof(_KatachiFace)) != 0; }
     if (ok == 0) {
         vb.len = to.first_vertex;
         cb.len = new_corner;
@@ -34,15 +34,15 @@ fn _katachi_copy_one(m: *KatachiMesh, id): i64 {
         return 0;
     }
     memcpy(_katachi_vertex_at(m, to.first_vertex), _katachi_vertex_at(m, from.first_vertex),
-      from.vertices * sizeof(KatachiVertex));
-    memcpy(_katachi_corner_at(m, new_corner), _katachi_corner_at(m, first), corners * sizeof(KatachiCorner));
-    memcpy(_katachi_face_at(m, to.first_face), _katachi_face_at(m, from.first_face), from.faces * sizeof(KatachiFace));
+      from.vertices * sizeof(_KatachiVertex));
+    memcpy(_katachi_corner_at(m, new_corner), _katachi_corner_at(m, first), corners * sizeof(_KatachiCorner));
+    memcpy(_katachi_face_at(m, to.first_face), _katachi_face_at(m, from.first_face), from.faces * sizeof(_KatachiFace));
     for (var i = 0; i < corners; i = i + 1) {
-        var c: *KatachiCorner = _katachi_corner_at(m, new_corner + i);
+        var c: *_KatachiCorner = _katachi_corner_at(m, new_corner + i);
         c.vertex = c.vertex - from.first_vertex + to.first_vertex;
     }
     for (var i = 0; i < from.faces; i = i + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, to.first_face + i);
+        var f: *_KatachiFace = _katachi_face_at(m, to.first_face + i);
         f.first = f.first - first + new_corner;
         f.part = part;
     }

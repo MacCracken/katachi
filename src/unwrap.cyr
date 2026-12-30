@@ -11,7 +11,7 @@
 # pieces lie in a row then, in their true size. src/pack.cyr puts them into one picture.
 
 # The first point inside the piece whose scale is as far off as any.
-fn _katachi_deepest(s: *KatachiPiece): i64 {
+fn _katachi_deepest(s: *_KatachiPiece): i64 {
     var most: f64 = 0.0;
     for (var p = 0; p < s.points; p = p + 1) {
         var here: f64 = f64_abs(s.u[p]);
@@ -22,8 +22,8 @@ fn _katachi_deepest(s: *KatachiPiece): i64 {
 }
 
 # Cuts the piece from its rim to that point, where it helps most. 1, or 0 when memory is refused.
-fn _katachi_cut_deepest(n: *KatachiNet, s: *KatachiPiece): i64 {
-    var w: KatachiWays;
+fn _katachi_cut_deepest(n: *_KatachiNet, s: *_KatachiPiece): i64 {
+    var w: _KatachiWays;
     var ok = _katachi_ways(n, s, -1, &w);
     if (ok == 1) { _katachi_ways_cut(n, s, &w, _katachi_deepest(s)); }
     _katachi_pool_drop(_katachi_ways_pool(&w));
@@ -31,7 +31,7 @@ fn _katachi_cut_deepest(n: *KatachiNet, s: *KatachiPiece): i64 {
 }
 
 # The corner of triangle `i` inside the piece where the surface is sharpest: a point, or -1 when all are on the rim.
-fn _katachi_sharpest(n: *KatachiNet, s: *KatachiPiece, i): i64 {
+fn _katachi_sharpest(n: *_KatachiNet, s: *_KatachiPiece, i): i64 {
     var best = -1;
     for (var j = 0; j < 3; j = j + 1) {
         var p = n.point[n.tri[3 * s.tris[i] + j]];
@@ -48,8 +48,8 @@ const _KATACHI_SHARP = 0.2;                          # of a full turn's 6.28: fr
 # the triangles around its tip, so the cuts go to the sharp points of those that are stretched most, all in one. Where
 # there are none the surface is round, and one cut goes to the deepest place. How many cuts it took, or -1 when memory
 # is refused.
-fn _katachi_cut_stretched(n: *KatachiNet, s: *KatachiPiece, most: f64): i64 {
-    var w: KatachiWays;
+fn _katachi_cut_stretched(n: *_KatachiNet, s: *_KatachiPiece, most: f64): i64 {
+    var w: _KatachiWays;
     var worst: f64 = 0.0;
     var where = 0;
     for (var i = 0; i < s.triangles; i = i + 1) {
@@ -96,8 +96,8 @@ fn _katachi_cut_stretched(n: *KatachiNet, s: *KatachiPiece, most: f64): i64 {
 
 # Cuts a piece that is no disc, so that it becomes one. A closed one is cut from its sharpest point to the one that is
 # farthest from it. 1, or 0 when memory is refused.
-fn _katachi_cut_open(n: *KatachiNet, s: *KatachiPiece): i64 {
-    var w: KatachiWays;
+fn _katachi_cut_open(n: *_KatachiNet, s: *_KatachiPiece): i64 {
+    var w: _KatachiWays;
     var start = -1;
     if (s.rims == 0) {
         var most: f64 = 0.0;
@@ -133,10 +133,10 @@ fn _katachi_cut_open(n: *KatachiNet, s: *KatachiPiece): i64 {
 }
 
 # Divides the piece between its faces `a` and `b`: what is nearer to a stays with it. 1, or 0 when memory is refused.
-fn _katachi_divide(n: *KatachiNet, s: *KatachiPiece, a, b): i64 {
-    var w: KatachiWays;
-    memset(&w, 0, sizeof(KatachiWays));
-    var pool: *KatachiPool = _katachi_ways_pool(&w);
+fn _katachi_divide(n: *_KatachiNet, s: *_KatachiPiece, a, b): i64 {
+    var w: _KatachiWays;
+    memset(&w, 0, sizeof(_KatachiWays));
+    var pool: *_KatachiPool = _katachi_ways_pool(&w);
     w.far = _katachi_take(pool, n.faces);
     w.came = _katachi_take(pool, n.faces);
     w.heap = _katachi_take(pool, 2 * (s.begin[s.points] + 2));
@@ -173,7 +173,7 @@ fn _katachi_box_order(boxes: *f64, a, b): i64 {
 }
 
 # The corners of triangle `i` of the piece in its picture: 3 points of 2 f64 at `out`.
-fn _katachi_drawn(n: *KatachiNet, s: *KatachiPiece, i, out: *f64): i64 {
+fn _katachi_drawn(n: *_KatachiNet, s: *_KatachiPiece, i, out: *f64): i64 {
     for (var j = 0; j < 3; j = j + 1) {
         var p = n.point[n.tri[3 * s.tris[i] + j]];
         out[2 * j] = s.x[2 * p];
@@ -184,9 +184,9 @@ fn _katachi_drawn(n: *KatachiNet, s: *KatachiPiece, i, out: *f64): i64 {
 
 # Looks for two triangles of the picture that lie on each other. Nothing is folded in it, so if there are any, there
 # are some at its rim. Their faces at `pair`: 1, or 0 when there are none, or -1 when memory is refused.
-fn _katachi_on_itself(n: *KatachiNet, s: *KatachiPiece, pair: *i64): i64 {
-    var pool: KatachiPool;
-    memset(&pool, 0, sizeof(KatachiPool));
+fn _katachi_on_itself(n: *_KatachiNet, s: *_KatachiPiece, pair: *i64): i64 {
+    var pool: _KatachiPool;
+    memset(&pool, 0, sizeof(_KatachiPool));
     var boxes: *f64 = _katachi_take_f64(&pool, 4 * s.triangles);
     var sorted: *i64 = _katachi_take(&pool, s.triangles);
     var spare = _katachi_take(&pool, s.triangles);
@@ -255,8 +255,8 @@ fn _katachi_upward(looks: *f64, out: *f64): i64 {
 
 # Where up leads in the picture on face `k`, whose triangles are those from number `from` on in the piece: a direction
 # of length 1 at `out`. Returns twice the area of the face.
-fn _katachi_face_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, k, from, out: *f64): f64 {
-    var p: *KatachiPart = _katachi_part_at(m, n.part);
+fn _katachi_face_up(m: *KatachiMesh, n: *_KatachiNet, s: *_KatachiPiece, k, from, out: *f64): f64 {
+    var p: *_KatachiPart = _katachi_part_at(m, n.part);
     var sum: f64[3];
     var up: f64[3];
     var a: f64[3];
@@ -293,7 +293,7 @@ const _KATACHI_COMPASS = 360;                        # a direction is one of so 
 
 # The direction that is up for most of the picture: that of its largest face among all those that agree within a degree
 # or so. 2 f64 at `out`.
-fn _katachi_most_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, out: *f64): i64 {
+fn _katachi_most_up(m: *KatachiMesh, n: *_KatachiNet, s: *_KatachiPiece, out: *f64): i64 {
     var votes: f64[_KATACHI_COMPASS];
     var way: f64[2];
     var winner = -1;
@@ -332,7 +332,7 @@ fn _katachi_most_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, out: *f64
 
 # Turns the picture upright, and gives each corner its place, `size` metres being one width of the texture. The piece
 # begins at the corner of the texture for now.
-fn _katachi_put_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, size: f64): i64 {
+fn _katachi_put_up(m: *KatachiMesh, n: *_KatachiNet, s: *_KatachiPiece, size: f64): i64 {
     var up: f64[2];
     _katachi_most_up(m, n, s, &up);
     var left: f64 = 0.0;
@@ -366,7 +366,7 @@ fn _katachi_put_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, size: f64)
 }
 
 # Puts all pieces in a row, in the order of their first faces.
-fn _katachi_in_a_row(n: *KatachiNet): i64 {
+fn _katachi_in_a_row(n: *_KatachiNet): i64 {
     var far: f64 = 0.0;
     for (var k = 0; k < n.faces; k = k + 1) {
         var i = n.piece[k];
@@ -381,17 +381,17 @@ fn _katachi_in_a_row(n: *KatachiNet): i64 {
     return 0;
 }
 
-enum KatachiLaid {
-    KATACHI_LAID = 0;                # the piece has its place
-    KATACHI_CUT_MORE = 1;            # it has got another seam and is to be tried again
+enum _KatachiLaid {
+    _KATACHI_LAID = 0;                # the piece has its place
+    _KATACHI_CUT_MORE = 1;            # it has got another seam and is to be tried again
 }
 
-# Lays the piece made of order[from] to order[to - 1] flat, or cuts it once more: KATACHI_LAID or KATACHI_CUT_MORE, or
+# Lays the piece made of order[from] to order[to - 1] flat, or cuts it once more: _KATACHI_LAID or _KATACHI_CUT_MORE, or
 # -1 with an error noted. `most` is how many times as long or as short a length may get.
-fn _katachi_lay(m: *KatachiMesh, n: *KatachiNet, from, to, most: f64, size: f64): i64 {
-    var s: KatachiPiece;
+fn _katachi_lay(m: *KatachiMesh, n: *_KatachiNet, from, to, most: f64, size: f64): i64 {
+    var s: _KatachiPiece;
     var pair: i64[2];
-    var laid = KATACHI_CUT_MORE;
+    var laid = _KATACHI_CUT_MORE;
     var ok = _katachi_piece(n, from, to, &s);
     if (ok == 1) {
         if (s.rims != 1 || s.handles > 0) { ok = _katachi_cut_open(n, &s); }
@@ -418,7 +418,7 @@ fn _katachi_lay(m: *KatachiMesh, n: *KatachiNet, from, to, most: f64, size: f64)
                 } elif (folded == 1) { ok = _katachi_divide(n, &s, pair[0], pair[1]); }
                 if (folded == 0) {
                     _katachi_put_up(m, n, &s, size);
-                    laid = KATACHI_LAID;
+                    laid = _KATACHI_LAID;
                 }
             }
         }
@@ -430,8 +430,8 @@ fn _katachi_lay(m: *KatachiMesh, n: *KatachiNet, from, to, most: f64, size: f64)
 }
 
 # Lays all pieces of the net flat: 1, or 0 with an error noted.
-fn _katachi_lay_all(m: *KatachiMesh, n: *KatachiNet, most: f64, size: f64): i64 {
-    var pool: *KatachiPool = _katachi_net_pool(n);
+fn _katachi_lay_all(m: *KatachiMesh, n: *_KatachiNet, most: f64, size: f64): i64 {
+    var pool: *_KatachiPool = _katachi_net_pool(n);
     var seen: *i64 = _katachi_take(pool, n.faces);
     var room: *i64 = _katachi_take(pool, n.faces);
     var ends: *i64 = _katachi_take(pool, n.faces + 1);           # where the pieces end that are still to do
@@ -455,7 +455,7 @@ fn _katachi_lay_all(m: *KatachiMesh, n: *KatachiNet, most: f64, size: f64): i64 
         }
         var laid = _katachi_lay(m, n, from, from + found, most, size);
         if (laid < 0) { return 0; }
-        if (laid == KATACHI_LAID) { from = from + found; }
+        if (laid == _KATACHI_LAID) { from = from + found; }
     }
     _katachi_in_a_row(n);
     return 1;
@@ -471,19 +471,19 @@ fn katachi_unwrap(m: *KatachiMesh, seams: *KatachiChoice, stretch: f64, size: f6
     if (made != 0) {
         memset(made, 0, sizeof(KatachiChoice));
         made.part = seams.part;
-        made.edges = 1;
+        made.what = KATACHI_EDGE;
     }
     if (_katachi_choice_ok(m, seams, 1) == 0) { return m.error; }
     if (!(stretch >= 1.0) || _katachi_near(stretch) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     if (_katachi_length(m, size) == 0) { return m.error; }
     if (katachi_part_faces(m, seams.part) == 0) { return KATACHI_ERR_NONE; }
-    var n: KatachiNet;
+    var n: _KatachiNet;
     var ok = _katachi_net(m, seams.part, seams, &n);
     if (ok == 1) { ok = _katachi_lay_all(m, &n, stretch, size); }
     if (ok == 1 && made != 0) { ok = _katachi_net_seams(m, &n, seams, made); }
     if (ok == 1) {
         for (var c = 0; c < n.corners; c = c + 1) {
-            var k: *KatachiCorner = _katachi_corner_of(m, n.part, n.face[c], c - n.first[n.face[c]]);
+            var k: *_KatachiCorner = _katachi_corner_of(m, n.part, n.face[c], c - n.first[n.face[c]]);
             k.u = n.place[2 * c] + 0.0;
             k.v = n.place[2 * c + 1] + 0.0;
         }
@@ -493,7 +493,7 @@ fn katachi_unwrap(m: *KatachiMesh, seams: *KatachiChoice, stretch: f64, size: f6
 }
 
 # Chooses the edges of two faces that are cut in the net and not in `seams`: 1, or 0 with an error noted.
-fn _katachi_net_seams(m: *KatachiMesh, n: *KatachiNet, seams: *KatachiChoice, made: *KatachiChoice): i64 {
+fn _katachi_net_seams(m: *KatachiMesh, n: *_KatachiNet, seams: *KatachiChoice, made: *KatachiChoice): i64 {
     var l: KatachiLinks;
     var ok = katachi_links(m, n.part, &l) == KATACHI_ERR_NONE;
     var other: *i64 = _katachi_i64s(l.other);
@@ -523,7 +523,7 @@ fn katachi_uv_scale(m: *KatachiMesh, part, face, out: *f64): i64 {
     var ok = 1;
     var fresh = 1;
     for (var k = from; k < to && ok == 1; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_of(m, part, k);
+        var f: *_KatachiFace = _katachi_face_of(m, part, k);
         var normal: f64[3];
         var tri: *i64 = _katachi_i64s(_katachi_words(3 * f.count));
         ok = tri != 0;
@@ -560,9 +560,9 @@ fn _katachi_sliver(m: *KatachiMesh, cut: *i64): i64 {
 # How many metres one width covers on the triangle of the corners at `cut`: 2 f64 at `out`. 1, or 0 when it has no area
 # in the texture.
 fn _katachi_uv_reach(m: *KatachiMesh, cut: *i64, out: *f64): i64 {
-    var a: *KatachiCorner = _katachi_corner_at(m, cut[0]);
-    var b: *KatachiCorner = _katachi_corner_at(m, cut[1]);
-    var c: *KatachiCorner = _katachi_corner_at(m, cut[2]);
+    var a: *_KatachiCorner = _katachi_corner_at(m, cut[0]);
+    var b: *_KatachiCorner = _katachi_corner_at(m, cut[1]);
+    var c: *_KatachiCorner = _katachi_corner_at(m, cut[2]);
     var p: f64[3];
     var q: f64[3];
     _katachi_between(m, a.vertex, b.vertex, &p);

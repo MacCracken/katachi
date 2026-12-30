@@ -60,7 +60,7 @@ fn edges(m: *KatachiMesh) {
     katachi_plane(m, "ground", 1.0, 1.0);
     found(m, KATACHI_OPEN_EDGE, 4, &p, "a plane has only one side");
     katachi_sphere(m, "ball", 1.0, 80, 40);
-    var last: *KatachiPart = _katachi_part_at(m, 1);
+    var last: *_KatachiPart = _katachi_part_at(m, 1);
     var faces: *KatachiBuf = _katachi_faces(m);
     last.faces = last.faces - 80;                    # without its last ring of triangles
     faces.len = faces.len - 80;
@@ -238,7 +238,7 @@ fn main() {
     var r: KatachiReport;
     katachi_check(&m, &r);
     assert_eq(katachi_problems(&r, KATACHI_OPEN_EDGE), 160, "160 open edges are counted");
-    assert_eq(katachi_problems_kept(&r), KATACHI_KEPT, "...and 100 kept");
+    assert_eq(katachi_problems_kept(&r), KATACHI_MAX_KEPT, "...and 100 kept");
     katachi_report_drop(&r);
     katachi_drop(&m);
     var steps = 0;

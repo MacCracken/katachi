@@ -88,9 +88,9 @@ fn _katachi_formula(text: cstring, out: *f64, about: *i64): i64 {
     return 0;
 }
 
-# The value of the formula `text` with the parameters of a model, such as katachi_worked(p, "width / 2 - 0.01"). One
+# The value of the formula `text` with the parameters of a model, such as katachi_formula(p, "width / 2 - 0.01"). One
 # that can't be worked out gives 0 and is an error of the list. The text has to stay.
-fn katachi_worked(p: *KatachiParams, text: cstring): f64 {
+fn katachi_formula(p: *KatachiParams, text: cstring): f64 {
     var x: f64[1];
     var about: i64[1];
     if (_katachi_formula_begin(p, 0) != KATACHI_ERR_NONE) {
@@ -104,8 +104,8 @@ fn katachi_worked(p: *KatachiParams, text: cstring): f64 {
 }
 
 # The same as an integer. One that isn't a whole number is an error of the list, too.
-fn katachi_worked_whole(p: *KatachiParams, text: cstring): i64 {
-    var x: f64 = katachi_worked(p, text);
+fn katachi_formula_whole(p: *KatachiParams, text: cstring): i64 {
+    var x: f64 = katachi_formula(p, text);
     if (_katachi_whole(x) == 1) { return f64_to(x); }
     if (p.error == KATACHI_ERR_NONE) { p.missing = text; }
     _katachi_params_fail(p, KATACHI_ERR_PARAM_VALUE);

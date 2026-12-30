@@ -10,12 +10,12 @@
 # taken.
 
 # Blocks of words that are freed together. bad: 1 when one was refused.
-struct KatachiPool { blocks: KatachiBuf; bad; }
+struct _KatachiPool { blocks: KatachiBuf; bad; }
 
-fn _katachi_pool_blocks(pool: *KatachiPool): *KatachiBuf { var p = pool; return p + offsetof(KatachiPool, blocks); }
+fn _katachi_pool_blocks(pool: *_KatachiPool): *KatachiBuf { var p = pool; return p + offsetof(_KatachiPool, blocks); }
 
 # `n` zeroed words that _katachi_pool_drop frees, or 0, which the pool notes.
-fn _katachi_take(pool: *KatachiPool, n): *i64 {
+fn _katachi_take(pool: *_KatachiPool, n): *i64 {
     if (pool.bad == 1) { return 0; }
     var p = _katachi_words(n);
     if (p != 0) {
@@ -31,13 +31,13 @@ fn _katachi_take(pool: *KatachiPool, n): *i64 {
 }
 
 # The same for f64.
-fn _katachi_take_f64(pool: *KatachiPool, n): *f64 {
+fn _katachi_take_f64(pool: *_KatachiPool, n): *f64 {
     var p = _katachi_take(pool, n);
     return p;
 }
 
 # Frees all blocks of the pool.
-fn _katachi_pool_drop(pool: *KatachiPool): i64 {
+fn _katachi_pool_drop(pool: *_KatachiPool): i64 {
     var b: *KatachiBuf = _katachi_pool_blocks(pool);
     for (var i = 0; i < b.len; i = i + 1) { fl_free(load64(b.ptr + 8 * i)); }
     pool.bad = 0;
@@ -54,19 +54,19 @@ fn _katachi_pool_drop(pool: *KatachiPool): i64 {
 # is; angle, that at each corner; and turn, the cosine and the sine of each. All of these are taken from the vertices
 # themselves: one can't be had from another where a triangle is very thin. pieces: how many lie in the
 # texture already. For each: wide, how much room it takes there; and for each face: piece, the number of its own.
-struct KatachiNet {
-    pool: KatachiPool; part; faces; corners; triangles; pieces;
+struct _KatachiNet {
+    pool: _KatachiPool; part; faces; corners; triangles; pieces;
     first: *i64; order: *i64; piece: *i64; wide: *f64;
     next: *i64; face: *i64; vertex: *i64; glue: *i64; cost: *i64; side: *i64; up: *i64; point: *i64; place: *f64;
     tri: *i64; mate: *i64; laid: *i64; shape: *f64; long: *f64; angle: *f64; turn: *f64;
 }
 
-fn _katachi_net_pool(n: *KatachiNet): *KatachiPool { var p = n; return p + offsetof(KatachiNet, pool); }
+fn _katachi_net_pool(n: *_KatachiNet): *_KatachiPool { var p = n; return p + offsetof(_KatachiNet, pool); }
 
 const _KATACHI_FINE = 1073741824.0;                  # how many units of cost the longest edge has
 
 # Fills in what is known of triangle `t`.
-fn _katachi_net_shape(m: *KatachiMesh, n: *KatachiNet, t): i64 {
+fn _katachi_net_shape(m: *KatachiMesh, n: *_KatachiNet, t): i64 {
     var a: f64[3];
     var b: f64[3];
     var x: f64[3];
@@ -92,7 +92,7 @@ fn _katachi_net_shape(m: *KatachiMesh, n: *KatachiNet, t): i64 {
 }
 
 # Finds the diagonals that the triangles from `from` to before `to`, those of one face, have in common.
-fn _katachi_net_mates(n: *KatachiNet, from, to): i64 {
+fn _katachi_net_mates(n: *_KatachiNet, from, to): i64 {
     for (var h = 3 * from; h < 3 * to; h = h + 1) {
         var a = n.tri[h];
         var b = n.tri[_katachi_step(h)];
@@ -112,7 +112,7 @@ fn _katachi_net_mates(n: *KatachiNet, from, to): i64 {
 
 # How unwelcome a seam is at each edge: as much as it is long, and less where the surface bends, where it is seen
 # least.
-fn _katachi_net_costs(m: *KatachiMesh, n: *KatachiNet, looks: *f64): i64 {
+fn _katachi_net_costs(m: *KatachiMesh, n: *_KatachiNet, looks: *f64): i64 {
     var a: f64[3];
     var longest: f64 = 0.0;
     for (var pass = 0; pass < 2; pass = pass + 1) {
@@ -133,12 +133,12 @@ fn _katachi_net_costs(m: *KatachiMesh, n: *KatachiNet, looks: *f64): i64 {
 
 # Makes the net of `part` with the edges in `seams` cut: 1, or 0 with an error noted. Its pool is to be dropped either
 # way. Edges that don't have two faces, or whose faces disagree about the outside, are cut in any case.
-fn _katachi_net(m: *KatachiMesh, part, seams: *KatachiChoice, n: *KatachiNet): i64 {
+fn _katachi_net(m: *KatachiMesh, part, seams: *KatachiChoice, n: *_KatachiNet): i64 {
     var l: KatachiLinks;
-    memset(n, 0, sizeof(KatachiNet));
+    memset(n, 0, sizeof(_KatachiNet));
     if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) { return 0; }
-    var pool: *KatachiPool = _katachi_net_pool(n);
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var pool: *_KatachiPool = _katachi_net_pool(n);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     n.part = part;
     n.faces = l.faces;
     n.corners = l.corners;
@@ -173,7 +173,7 @@ fn _katachi_net(m: *KatachiMesh, part, seams: *KatachiChoice, n: *KatachiNet): i
     memcpy(n.glue, l.other, 8 * n.corners);
     katachi_links_drop(&l);
     for (var k = 0; k < n.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
         n.order[k] = k;
         var bad = KATACHI_ERR_FLAT;
         if (_katachi_face_normal(m, f, looks + 3 * k) == 1) {
@@ -206,7 +206,7 @@ fn _katachi_net(m: *KatachiMesh, part, seams: *KatachiChoice, n: *KatachiNet): i
 }
 
 # Cuts the edge that starts at corner `c`, on both sides.
-fn _katachi_net_cut(n: *KatachiNet, c): i64 {
+fn _katachi_net_cut(n: *_KatachiNet, c): i64 {
     var other = n.glue[c];
     n.glue[c] = -1;
     if (other >= 0) { n.glue[other] = -1; }
@@ -214,7 +214,7 @@ fn _katachi_net_cut(n: *KatachiNet, c): i64 {
 }
 
 # The next corner on the rim after `c`, whose edge is cut: around its other end until an edge is cut again.
-fn _katachi_net_rim(n: *KatachiNet, c): i64 {
+fn _katachi_net_rim(n: *_KatachiNet, c): i64 {
     c = n.next[c];
     while (n.glue[c] >= 0) { c = n.next[n.glue[c]]; }
     return c;
@@ -223,7 +223,7 @@ fn _katachi_net_rim(n: *KatachiNet, c): i64 {
 # Brings the faces of order[from] to order[to - 1] that hang together with the first of them to the front, each group
 # in its old order: how many they are. `seen` has a word for each face, all 0, and is so afterwards. `room` has one for
 # each as well.
-fn _katachi_net_gather(n: *KatachiNet, from, to, seen: *i64, room: *i64): i64 {
+fn _katachi_net_gather(n: *_KatachiNet, from, to, seen: *i64, room: *i64): i64 {
     room[0] = n.order[from];
     seen[room[0]] = 1;
     var found = 1;
@@ -260,16 +260,16 @@ fn _katachi_net_gather(n: *KatachiNet, from, to, seen: *i64, room: *i64): i64 {
 # its angles are, 0 on a rim), u (the logarithm of its scale, see src/flatten.cyr), x (2 f64, its place in the plane),
 # and begin (where its corners begin in `list`, with one more). rims: how many it has, 0 for a closed surface; inside:
 # how many points are on none; handles: as a cup has one.
-struct KatachiPiece {
-    pool: KatachiPool; from; to; points; triangles; rims; inside; handles;
+struct _KatachiPiece {
+    pool: _KatachiPool; from; to; points; triangles; rims; inside; handles;
     tris: *i64; rim: *i64; curve: *f64; u: *f64; x: *f64; begin: *i64; list: *i64;
 }
 
-fn _katachi_piece_pool(s: *KatachiPiece): *KatachiPool { var p = s; return p + offsetof(KatachiPiece, pool); }
+fn _katachi_piece_pool(s: *_KatachiPiece): *_KatachiPool { var p = s; return p + offsetof(_KatachiPiece, pool); }
 
 # Fills `s` with that piece: 1, or 0 when memory is refused. Its pool is to be dropped either way.
-fn _katachi_piece(n: *KatachiNet, from, to, s: *KatachiPiece): i64 {
-    memset(s, 0, sizeof(KatachiPiece));
+fn _katachi_piece(n: *_KatachiNet, from, to, s: *_KatachiPiece): i64 {
+    memset(s, 0, sizeof(_KatachiPiece));
     s.from = from;
     s.to = to;
     var corners = 0;
@@ -302,7 +302,7 @@ fn _katachi_piece(n: *KatachiNet, from, to, s: *KatachiPiece): i64 {
         }
     }
     s.triangles = corners - 2 * (to - from);
-    var pool: *KatachiPool = _katachi_piece_pool(s);
+    var pool: *_KatachiPool = _katachi_piece_pool(s);
     s.tris = _katachi_take(pool, s.triangles);
     s.rim = _katachi_take(pool, s.points);
     s.curve = _katachi_take_f64(pool, s.points);
@@ -363,18 +363,18 @@ fn _katachi_piece(n: *KatachiNet, from, to, s: *KatachiPiece): i64 {
 # graphs"). far: how long each is, or -1. came: the corner whose edge leads to the point; or -1 where ways begin; or
 # -2 - q when the point is on the same rim as q, where the way came to that rim. A way costs nothing along a rim: there
 # is a cut already. heap: numbers of points and what they had cost, 2 words each, the cheapest first.
-struct KatachiWays { pool: KatachiPool; far: *i64; came: *i64; heap: *i64; waiting; }
+struct _KatachiWays { pool: _KatachiPool; far: *i64; came: *i64; heap: *i64; waiting; }
 
-fn _katachi_ways_pool(w: *KatachiWays): *KatachiPool { var p = w; return p + offsetof(KatachiWays, pool); }
+fn _katachi_ways_pool(w: *_KatachiWays): *_KatachiPool { var p = w; return p + offsetof(_KatachiWays, pool); }
 
 # 1 when entry `i` of the heap goes before entry `k`.
-fn _katachi_sooner(w: *KatachiWays, i, k): i64 {
+fn _katachi_sooner(w: *_KatachiWays, i, k): i64 {
     if (w.heap[2 * i] != w.heap[2 * k]) { return w.heap[2 * i] < w.heap[2 * k]; }
     return w.heap[2 * i + 1] < w.heap[2 * k + 1];
 }
 
 # Changes entries `i` and `k` with each other.
-fn _katachi_heap_swap(w: *KatachiWays, i, k): i64 {
+fn _katachi_heap_swap(w: *_KatachiWays, i, k): i64 {
     for (var j = 0; j < 2; j = j + 1) {
         var t = w.heap[2 * i + j];
         w.heap[2 * i + j] = w.heap[2 * k + j];
@@ -384,7 +384,7 @@ fn _katachi_heap_swap(w: *KatachiWays, i, k): i64 {
 }
 
 # Notes that point `p` can be reached at the cost `far` over `came`, if that is news.
-fn _katachi_reach(w: *KatachiWays, p, far, came): i64 {
+fn _katachi_reach(w: *_KatachiWays, p, far, came): i64 {
     if (w.far[p] >= 0 && w.far[p] <= far) { return 0; }
     w.far[p] = far;
     w.came[p] = came;
@@ -402,7 +402,7 @@ fn _katachi_reach(w: *KatachiWays, p, far, came): i64 {
 }
 
 # Takes the cheapest point out of the heap: its number, or -1 for one that was reached at less since.
-fn _katachi_nearest(w: *KatachiWays): i64 {
+fn _katachi_nearest(w: *_KatachiWays): i64 {
     var far = w.heap[0];
     var p = w.heap[1];
     w.waiting = w.waiting - 1;
@@ -423,9 +423,9 @@ fn _katachi_nearest(w: *KatachiWays): i64 {
 
 # Finds the shortest ways from point `start`, or from all of the first rim when it is -1. 1, or 0 when memory is
 # refused. Their pool is to be dropped either way.
-fn _katachi_ways(n: *KatachiNet, s: *KatachiPiece, start, w: *KatachiWays): i64 {
-    memset(w, 0, sizeof(KatachiWays));
-    var pool: *KatachiPool = _katachi_ways_pool(w);
+fn _katachi_ways(n: *_KatachiNet, s: *_KatachiPiece, start, w: *_KatachiWays): i64 {
+    memset(w, 0, sizeof(_KatachiWays));
+    var pool: *_KatachiPool = _katachi_ways_pool(w);
     w.far = _katachi_take(pool, s.points);
     w.came = _katachi_take(pool, s.points);
     # Every point is noted once for each edge at most, and once more for its rim.
@@ -457,7 +457,7 @@ fn _katachi_ways(n: *KatachiNet, s: *KatachiPiece, start, w: *KatachiWays): i64 
 
 # Cuts the net along the way to point `p`. The points on it are on the rim then, and s.rim says -1 for them; what else
 # `s` says holds no more.
-fn _katachi_ways_cut(n: *KatachiNet, s: *KatachiPiece, w: *KatachiWays, p): i64 {
+fn _katachi_ways_cut(n: *_KatachiNet, s: *_KatachiPiece, w: *_KatachiWays, p): i64 {
     s.rim[p] = -1;
     while (w.came[p] != -1) {
         if (w.came[p] < -1) {
@@ -483,8 +483,8 @@ fn _katachi_loop_order(around: *i64, a, b): i64 {
 # or from a point of it when it has none. The faces are joined over the edges that no way uses, those with the longest
 # way around first. What can't be joined without closing a ring are the shortest loops (Erickson, Whittlesey 2005,
 # "Greedy optimal homotopy and homology generators", SODA). 1, or 0 when memory is refused.
-fn _katachi_cut_handles(n: *KatachiNet, s: *KatachiPiece, w: *KatachiWays): i64 {
-    var pool: *KatachiPool = _katachi_ways_pool(w);
+fn _katachi_cut_handles(n: *_KatachiNet, s: *_KatachiPiece, w: *_KatachiWays): i64 {
+    var pool: *_KatachiPool = _katachi_ways_pool(w);
     var around: *i64 = _katachi_take(pool, n.corners);
     var sorted: *i64 = _katachi_take(pool, s.begin[s.points]);
     var spare = _katachi_take(pool, s.begin[s.points]);

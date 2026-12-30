@@ -32,6 +32,17 @@ fn main() {
     assert_eq(katachi_set(&p, "height=0.1e1"), KATACHI_ERR_NONE, "0.1e1");
     assert(katachi_param(&p, "height") == 1.0, "...is one");
 
+    test_group("all of them, for a panel");
+    start(&p);
+    katachi_set(&p, "legs=5");
+    var a: *KatachiParam = katachi_param_at(&p, 0);
+    var b: *KatachiParam = katachi_param_at(&p, 1);
+    assert_eq(streq(a.name, "height") * 10 + streq(b.name, "legs"), 11, "by their numbers");
+    assert_eq(streq(a.help, "how high") * 100 + a.whole * 10 + b.whole, 101, "what they are for, and which is whole");
+    assert(a.low == 0.25 && a.value == 0.5 && a.high == 2.0, "from where to where, and where it stands");
+    assert(b.initial == 3.0 && b.value == 5.0, "where it stood at first");
+    assert_eq(katachi_param_at(&p, -1) + katachi_param_at(&p, 2), 0, "there are two, from 0 on");
+
     test_group("what is refused, the value staying as it was");
     start(&p);
     assert_eq(katachi_set(&p, "height=2.0001"), KATACHI_ERR_PARAM_RANGE, "too large");

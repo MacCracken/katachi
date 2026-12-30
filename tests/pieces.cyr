@@ -98,7 +98,7 @@ fn pieces(m: *KatachiMesh, part, seams: *KatachiChoice, made: *KatachiChoice, si
     }
     for (var k = 0; k < faces && move == 1; k = k + 1) {
         for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
-            var corner: *KatachiCorner = _katachi_corner_of(m, part, k, i);
+            var corner: *_KatachiCorner = _katachi_corner_of(m, part, k, i);
             corner.u = corner.u + wide * f64_from(cut[pc_root(up, k)]);
         }
     }

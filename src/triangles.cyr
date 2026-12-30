@@ -70,7 +70,7 @@ fn _katachi_flat_axes(normal: *f64): (i64, i64) {
 }
 
 # The triangles of a face of five corners or more, seen along the axis its normal is nearest to.
-fn _katachi_cut_many(m: *KatachiMesh, f: *KatachiFace, normal: *f64, out: *i64): i64 {
+fn _katachi_cut_many(m: *KatachiMesh, f: *_KatachiFace, normal: *f64, out: *i64): i64 {
     if (_katachi_scratch == 0) { _katachi_scratch = arena_allocator_growable(65536); }
     if (_katachi_scratch == 0) { return KATACHI_ERR_MEMORY; }
     var right, up = _katachi_flat_axes(normal);
@@ -78,13 +78,13 @@ fn _katachi_cut_many(m: *KatachiMesh, f: *KatachiFace, normal: *f64, out: *i64):
     var bad = KATACHI_ERR_NONE;
     var flat: KatachiPath;
     katachi_path_init(&flat);
-    if (_katachi_buf_add(_katachi_points(&flat), n, sizeof(KatachiPoint)) == 0) { return KATACHI_ERR_MEMORY; }
+    if (_katachi_buf_add(_katachi_points(&flat), n, sizeof(_KatachiPoint)) == 0) { return KATACHI_ERR_MEMORY; }
     reset_via(_katachi_scratch);
     var scoped = alloc_push(_katachi_scratch);
     var points = vec_new();
     for (var k = 0; k < n && points != 0; k = k + 1) {
         var v = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first + k));
-        var a: *KatachiPoint = _katachi_point_at(&flat, k);
+        var a: *_KatachiPoint = _katachi_point_at(&flat, k);
         a.x = load64(v + right * 8);
         a.y = load64(v + up * 8);
         var point = hvec2_new(a.x, a.y);
@@ -107,10 +107,10 @@ fn _katachi_cut_many(m: *KatachiMesh, f: *KatachiFace, normal: *f64, out: *i64):
 }
 
 # Where the triangles of face `k` begin among those of the whole mesh. A face of n corners gives n - 2.
-fn _katachi_first_triangle(f: *KatachiFace, k): i64 { return f.first - 2 * k; }
+fn _katachi_first_triangle(f: *_KatachiFace, k): i64 { return f.first - 2 * k; }
 
 # Cuts face `f`, whose normal is `normal`, into triangles at `to`, 3 corners each. An error code.
-fn _katachi_cut_one(m: *KatachiMesh, f: *KatachiFace, normal: *f64, to: *i64): i64 {
+fn _katachi_cut_one(m: *KatachiMesh, f: *_KatachiFace, normal: *f64, to: *i64): i64 {
     if (f.count == 3) { return _katachi_triple(to, f.first, f.first + 1, f.first + 2); }
     if (f.count > 4) { return _katachi_cut_many(m, f, normal, to); }
     if (_katachi_cut_four(m, f.first, normal, to) == 0) { return KATACHI_ERR_OUTLINE; }
@@ -120,12 +120,12 @@ fn _katachi_cut_one(m: *KatachiMesh, f: *KatachiFace, normal: *f64, to: *i64): i
 # Cuts every face. `normals` are the faces' (3 f64 each); `out` has room for 3 corners a triangle.
 fn _katachi_cut(m: *KatachiMesh, normals, out: *i64): i64 {
     for (var k = 0; k < katachi_faces(m); k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         var normal: *f64 = _katachi_f64s(normals + k * 24);
         var to: *i64 = _katachi_i64s(out + 3 * _katachi_first_triangle(f, k));
         var bad = _katachi_cut_one(m, f, normal, to);
         if (bad != KATACHI_ERR_NONE) {
-            var p: *KatachiPart = _katachi_part_at(m, f.part);
+            var p: *_KatachiPart = _katachi_part_at(m, f.part);
             return _katachi_fail(m, bad, f.part, k - p.first_face);
         }
     }

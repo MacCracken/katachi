@@ -6,9 +6,9 @@
 
 # What a row of rings is made from. `at` has 3 f64 for each point of the outline on each ring, `along` one f64 for each
 # ring, 0 to 1 along the texture, and `soft` one word for each: 1 where the light flows over the ring.
-struct KatachiRings { at; along; soft; n; rings; }
+struct _KatachiRings { at; along; soft; n; rings; }
 
-fn _katachi_rings_drop(r: *KatachiRings): i64 {
+fn _katachi_rings_drop(r: *_KatachiRings): i64 {
     if (r.at != 0) { fl_free(r.at); }
     if (r.along != 0) { fl_free(r.along); }
     if (r.soft != 0) { fl_free(r.soft); }
@@ -16,7 +16,7 @@ fn _katachi_rings_drop(r: *KatachiRings): i64 {
 }
 
 # Room for `rings` rings of `n` points: 1, or 0 with an error noted.
-fn _katachi_rings_make(m: *KatachiMesh, r: *KatachiRings, n, rings): i64 {
+fn _katachi_rings_make(m: *KatachiMesh, r: *_KatachiRings, n, rings): i64 {
     r.n = n;
     r.rings = rings;
     r.at = _katachi_words(3 * n * rings);
@@ -27,7 +27,7 @@ fn _katachi_rings_make(m: *KatachiMesh, r: *KatachiRings, n, rings): i64 {
     return 0;
 }
 
-fn _katachi_ring_point(r: *KatachiRings, ring, i): *f64 { return r.at + (ring * r.n + i) * 24; }
+fn _katachi_ring_point(r: *_KatachiRings, ring, i): *f64 { return r.at + (ring * r.n + i) * 24; }
 
 # How far from the start of its loop each point of `o` is, and the loop's length last: one word for each point and loop,
 # loop l's from _katachi_loop_first(o, l) + l on. 0 when memory is refused.
@@ -38,8 +38,8 @@ fn _katachi_lengths(o: *KatachiPath): *f64 {
         var sum: f64 = 0.0;
         for (var i = _katachi_loop_first(o, l); i < _katachi_loop_first(o, l + 1); i = i + 1) {
             out[i + l] = sum;
-            var a: *KatachiPoint = _katachi_point_at(o, i);
-            var b: *KatachiPoint = _katachi_point_at(o, _katachi_after(o, l, i));
+            var a: *_KatachiPoint = _katachi_point_at(o, i);
+            var b: *_KatachiPoint = _katachi_point_at(o, _katachi_after(o, l, i));
             sum = sum + f64_sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
         }
         out[_katachi_loop_first(o, l + 1) + l] = sum;
@@ -67,7 +67,7 @@ fn _katachi_cap(m: *KatachiMesh, o: *KatachiPath, first, front): i64 {
         if (at == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
         for (var i = 0; i < n; i = i + 1) { store64(at + i * 8, i); }
     }
-    var a: *KatachiPoint = _katachi_point_at(o, 0);
+    var a: *_KatachiPoint = _katachi_point_at(o, 0);
     var left: f64 = a.x;
     var right: f64 = a.x;
     var low: f64 = a.y;
@@ -103,7 +103,7 @@ fn _katachi_cap(m: *KatachiMesh, o: *KatachiPath, first, front): i64 {
 
 # The part called `name` from the rings of `r`: `first` is the outline on the first one and `last` on the last, with
 # the same loops. `closed` joins the last ring to the first instead of putting lids on them. The part, or 0.
-fn _katachi_skin(m: *KatachiMesh, name: cstring, r: *KatachiRings, first: *KatachiPath, last: *KatachiPath,
+fn _katachi_skin(m: *KatachiMesh, name: cstring, r: *_KatachiRings, first: *KatachiPath, last: *KatachiPath,
   closed): i64 {
     var part = katachi_part(m, name);
     if (part == 0) { return 0; }
@@ -128,7 +128,7 @@ fn _katachi_skin(m: *KatachiMesh, name: cstring, r: *KatachiRings, first: *Katac
                 _katachi_small(m, k * r.n + i, k * r.n + j, next * r.n + j, next * r.n + i);
                 _katachi_square(m, length[i + l] / whole, length[i + l + 1] / whole, 1.0 - to, 1.0 - from);
                 # The edge along the way at point j. The one at i is marked by the face before this one.
-                var b: *KatachiPoint = _katachi_point_at(first, j);
+                var b: *_KatachiPoint = _katachi_point_at(first, j);
                 if (b.smooth == 0) { katachi_sharp(m, 1); }
                 if (soft[k] == 0) { katachi_sharp(m, 0); }
                 if (soft[next] == 0) { katachi_sharp(m, 2); }
@@ -149,8 +149,8 @@ fn _katachi_skin(m: *KatachiMesh, name: cstring, r: *KatachiRings, first: *Katac
 fn katachi_loft(m: *KatachiMesh, name: cstring, outlines: *i64, at: *f64, n): i64 {
     if (m.error != KATACHI_ERR_NONE) { return 0; }
     if (_katachi_count(m, n, 2) == 0) { return 0; }
-    var r: KatachiRings;
-    memset(&r, 0, sizeof(KatachiRings));
+    var r: _KatachiRings;
+    memset(&r, 0, sizeof(_KatachiRings));
     var first: KatachiPath;
     var last: KatachiPath;
     katachi_path_init(&first);
@@ -172,7 +172,7 @@ fn katachi_loft(m: *KatachiMesh, name: cstring, outlines: *i64, at: *f64, n): i6
                     }
                 }
                 for (var i = 0; i < r.n && ok == 1; i = i + 1) {
-                    var a: *KatachiPoint = _katachi_point_at(&last, i);
+                    var a: *_KatachiPoint = _katachi_point_at(&last, i);
                     var v: *f64 = _katachi_ring_point(&r, k, i);
                     v[0] = a.x;
                     v[1] = a.y;
@@ -217,8 +217,8 @@ fn katachi_extrude(m: *KatachiMesh, name: cstring, outline: *KatachiPath, depth:
 
 # The unit direction from point i of the way to point j at `out`: 1, or 0 when they are the same.
 fn _katachi_heading(way: *KatachiPath, i, j, out: *f64): i64 {
-    var a: *KatachiPoint = _katachi_point_at(way, i);
-    var b: *KatachiPoint = _katachi_point_at(way, j);
+    var a: *_KatachiPoint = _katachi_point_at(way, i);
+    var b: *_KatachiPoint = _katachi_point_at(way, j);
     out[0] = b.x - a.x;
     out[1] = b.y - a.y;
     out[2] = b.z - a.z;
@@ -228,7 +228,7 @@ fn _katachi_heading(way: *KatachiPath, i, j, out: *f64): i64 {
 # Slides `q` along the direction `d` until it lies in the plane through point i of the way with the normal `plane`, and
 # puts it at `out`. How far that was, or 0 when it never gets there.
 fn _katachi_slide(way: *KatachiPath, i, q: *f64, d: *f64, plane: *f64, out: *f64): f64 {
-    var p: *KatachiPoint = _katachi_point_at(way, i);
+    var p: *_KatachiPoint = _katachi_point_at(way, i);
     var steep: f64 = hvec3d_dot(d, plane);
     if (!(steep > 0.0)) { return 0.0; }
     var gap: f64 = (p.x - q[0]) * plane[0] + (p.y - q[1]) * plane[1] + (p.z - q[2]) * plane[2];
@@ -242,7 +242,7 @@ fn _katachi_slide(way: *KatachiPath, i, q: *f64, d: *f64, plane: *f64, out: *f64
 # The rings of a sweep. The outline never turns about the way: each point goes straight on in the way's direction, up to
 # the plane that halves the bend. So the tube keeps its width, and a bend is mitred like a picture frame. 1, or 0 when
 # the way can't be followed.
-fn _katachi_follow(r: *KatachiRings, o: *KatachiPath, way: *KatachiPath, closed): i64 {
+fn _katachi_follow(r: *_KatachiRings, o: *KatachiPath, way: *KatachiPath, closed): i64 {
     var n = r.rings;
     var d: f64[3];
     var e: f64[3];
@@ -260,7 +260,7 @@ fn _katachi_follow(r: *KatachiRings, o: *KatachiPath, way: *KatachiPath, closed)
     if (level < 0.000001) { hvec3d_set(&right, 1.0, 0.0, 0.0); }
     hvec3d_normalize_or_zero(&right, &right);
     hvec3d_cross(&up, &d, &right);
-    var start: *KatachiPoint = _katachi_point_at(way, 0);
+    var start: *_KatachiPoint = _katachi_point_at(way, 0);
     var total: f64 = 0.0;
     for (var k = 0; k < n + closed; k = k + 1) {
         var ring = k % n;
@@ -286,7 +286,7 @@ fn _katachi_follow(r: *KatachiRings, o: *KatachiPath, way: *KatachiPath, closed)
             var q: f64[3];
             var to: *f64 = _katachi_ring_point(r, ring, i);
             if (k == 0) {
-                var a: *KatachiPoint = _katachi_point_at(o, i);
+                var a: *_KatachiPoint = _katachi_point_at(o, i);
                 q[0] = start.x + a.x * right[0] + a.y * up[0];
                 q[1] = start.y + a.x * right[1] + a.y * up[1];
                 q[2] = start.z + a.x * right[2] + a.y * up[2];
@@ -299,7 +299,7 @@ fn _katachi_follow(r: *KatachiRings, o: *KatachiPath, way: *KatachiPath, closed)
             }
         }
         if (k < n) {
-            var point: *KatachiPoint = _katachi_point_at(way, k);
+            var point: *_KatachiPoint = _katachi_point_at(way, k);
             along[k] = total;
             soft[k] = point.smooth == 1 && (closed == 1 || (here == 1 && on == 1));
         }
@@ -310,8 +310,8 @@ fn _katachi_follow(r: *KatachiRings, o: *KatachiPath, way: *KatachiPath, closed)
 
 # The distance between points i and j of the way.
 fn _katachi_gap(way: *KatachiPath, i, j): f64 {
-    var a: *KatachiPoint = _katachi_point_at(way, i);
-    var b: *KatachiPoint = _katachi_point_at(way, j);
+    var a: *_KatachiPoint = _katachi_point_at(way, i);
+    var b: *_KatachiPoint = _katachi_point_at(way, j);
     var x: f64 = b.x - a.x;
     var y: f64 = b.y - a.y;
     var z: f64 = b.z - a.z;
@@ -332,8 +332,8 @@ fn katachi_sweep(m: *KatachiMesh, name: cstring, outline: *KatachiPath, way: *Ka
         return 0;
     }
     var o: KatachiPath;
-    var r: KatachiRings;
-    memset(&r, 0, sizeof(KatachiRings));
+    var r: _KatachiRings;
+    memset(&r, 0, sizeof(_KatachiRings));
     var part = 0;
     if (_katachi_outline(m, outline, &o) == 1) {
         if (_katachi_rings_make(m, &r, katachi_path_points(&o), katachi_path_points(way)) == 1) {
@@ -352,10 +352,10 @@ fn katachi_sweep(m: *KatachiMesh, name: cstring, outline: *KatachiPath, way: *Ka
 # unless a curve leads to it.
 fn _katachi_tip(m: *KatachiMesh, o: *KatachiPath, i, ring: *i64, curved): i64 {
     if (ring[i] < 0) {
-        var a: *KatachiPoint = _katachi_point_at(o, i);
+        var a: *_KatachiPoint = _katachi_point_at(o, i);
         ring[i] = katachi_vertex(m, 0.0, a.y, 0.0);
         if (ring[i] >= 0) {
-            var v: *KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
+            var v: *_KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
             v.peak = 1 - curved;
         }
     }
@@ -372,7 +372,7 @@ fn katachi_lathe(m: *KatachiMesh, name: cstring, outline: *KatachiPath, segments
     if (_katachi_outline(m, outline, &o) == 1) {
         var n = katachi_path_points(&o);
         for (var i = 0; i < n; i = i + 1) {
-            var a: *KatachiPoint = _katachi_point_at(&o, i);
+            var a: *_KatachiPoint = _katachi_point_at(&o, i);
             if (a.x < 0.0) { _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
         }
         var ring: *i64 = _katachi_i64s(_katachi_words(n));           # each point's first vertex, or -1
@@ -393,7 +393,7 @@ fn katachi_lathe(m: *KatachiMesh, name: cstring, outline: *KatachiPath, segments
 # The vertices and faces of a lathe.
 fn _katachi_turned(m: *KatachiMesh, o: *KatachiPath, segments, ring: *i64, length: *f64): i64 {
     for (var i = 0; i < katachi_path_points(o); i = i + 1) {
-        var a: *KatachiPoint = _katachi_point_at(o, i);
+        var a: *_KatachiPoint = _katachi_point_at(o, i);
         ring[i] = -1;
         if (a.x > 0.0) { ring[i] = _katachi_ring(m, a.x, a.y, segments); }
     }
@@ -401,8 +401,8 @@ fn _katachi_turned(m: *KatachiMesh, o: *KatachiPath, segments, ring: *i64, lengt
         var whole: f64 = length[_katachi_loop_first(o, l + 1) + l];
         for (var i = _katachi_loop_first(o, l); i < _katachi_loop_first(o, l + 1); i = i + 1) {
             var j = _katachi_after(o, l, i);
-            var a: *KatachiPoint = _katachi_point_at(o, i);
-            var b: *KatachiPoint = _katachi_point_at(o, j);
+            var a: *_KatachiPoint = _katachi_point_at(o, i);
+            var b: *_KatachiPoint = _katachi_point_at(o, j);
             var from: f64 = 1.0 - length[i + l] / whole;
             var to: f64 = 1.0 - length[i + l + 1] / whole;
             if (m.error != KATACHI_ERR_NONE) { return m.error; }

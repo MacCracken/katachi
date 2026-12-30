@@ -24,12 +24,12 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     # Half of the bowl, cut through the middle: along the ground, up the outside, over the rim and down the inside.
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, foot, 0.0);
-    katachi_curve(&o, rim * 0.8, 0.0, rim, high * 0.4, rim, high, 12);
-    katachi_to(&o, rim - wall, high);
-    katachi_curve(&o, rim - wall, high * 0.4 + wall, rim * 0.8 - wall, wall, foot - wall / 2.0, wall, 12);
-    katachi_to(&o, 0.0, wall);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, foot, 0.0);
+    katachi_path_curve(&o, rim * 0.8, 0.0, rim, high * 0.4, rim, high, 12);
+    katachi_path_to(&o, rim - wall, high);
+    katachi_path_curve(&o, rim - wall, high * 0.4 + wall, rim * 0.8 - wall, wall, foot - wall / 2.0, wall, 12);
+    katachi_path_to(&o, 0.0, wall);
 
     # Turned around the Y axis that is a bowl.
     var bowl = katachi_lathe(m, "bowl", &o, katachi_param_whole(p, "sides"));

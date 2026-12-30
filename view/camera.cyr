@@ -116,7 +116,7 @@ fn kv_sight(c: *KvCamera, x: f64, y: f64, width, height, near: f64, s: *KatachiS
     var way: f64[3];
     kv_eye(c, &eye);
     for (var i = 0; i < 3; i = i + 1) { way[i] = a * right[i] + b * up[i] - back[i]; }
-    return katachi_sight(s, &eye, &way, 0.0, near * 2.0 * c.high / f64_from(height));
+    return katachi_sight(s, &eye, &way, 0.0, near * 2.0 * c.high / f64_from(height)) == KATACHI_ERR_NONE;
 }
 
 # The world position of the eye at out.

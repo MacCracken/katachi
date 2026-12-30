@@ -234,7 +234,7 @@ fn katachi_cone(m: *KatachiMesh, name: cstring, bottom: f64, top: f64, height: f
     var ring = _katachi_ring(m, r, ring_y, segments);
     var tip = katachi_vertex(m, 0.0, -ring_y, 0.0);
     if (tip >= 0) {
-        var v: *KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
+        var v: *_KatachiVertex = _katachi_vertex_at(m, katachi_vertices(m) - 1);
         v.peak = 1;
     }
     var tip_v: f64 = 0.0;

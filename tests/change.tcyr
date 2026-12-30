@@ -11,8 +11,8 @@ include "lib/muharrir.cyr"
 include "tests/measure.cyr"
 include "tests/lists.cyr"
 
-const START = "name = \"thing\"\n[[entries]]\nslider = \"n\"\nvalue = 5\nleast = 1\nmost = 9\nwhole = true\n"
-    + "[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0\nmost = 1\n"
+const START = "name = \"thing\"\n[[entries]]\nslider = \"n\"\nvalue = 5\nlow = 1\nhigh = 9\nwhole = true\n"
+    + "[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 0\nhigh = 1\n"
     + "[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = \"w\"\nheight = 1\ndepth = 1\n---\nA box.\n"
     + "[[entries]]\ndo = \"move\"\npart = \"a\"\nx = 1\n[[entries]]\ndo = \"turn\"\npart = \"a\"\naxis = "
     + "\"y\"\ndegrees = \"n * 10\"\n"
@@ -46,8 +46,8 @@ fn there_and_back(s: *KatachiSteps, c: *KatachiChange, bad, about: cstring, want
     return right;
 }
 
-const TOP = "[[entries]]\nslider = \"n\"\nvalue = 5\nleast = 1\nmost = 9\nwhole = true\n"
-    + "[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0\nmost = 1\n";
+const TOP = "[[entries]]\nslider = \"n\"\nvalue = 5\nlow = 1\nhigh = 9\nwhole = true\n"
+    + "[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 0\nhigh = 1\n";
 const ONE = "[[entries]]\ndo = \"box\"\nname = \"a\"\nwidth = \"w\"\nheight = 1\ndepth = 1\n---\nA box.\n";
 const TWO = "[[entries]]\ndo = \"move\"\npart = \"a\"\nx = 1\n";
 const THREE = "[[entries]]\ndo = \"turn\"\npart = \"a\"\naxis = \"y\"\ndegrees = \"n * 10\"\n";
@@ -109,14 +109,14 @@ fn one_by_one() {
 
     test_group("sliders");
     bad = katachi_change_slider(&c, &s, "w", 0.75);
-    want = join("[[entries]]\nslider = \"n\"\nvalue = 5\nleast = 1\nmost = 9\nwhole = true\n"
-      + "[[entries]]\nslider = \"w\"\nvalue = 0.75\nleast = 0\nmost = 1\n", ONE, TWO, THREE, FOUR);
+    want = join("[[entries]]\nslider = \"n\"\nvalue = 5\nlow = 1\nhigh = 9\nwhole = true\n"
+      + "[[entries]]\nslider = \"w\"\nvalue = 0.75\nlow = 0\nhigh = 1\n", ONE, TWO, THREE, FOUR);
     assert_eq(there_and_back(&s, &c, bad, "move w", want), 1, "one is moved");
     fl_free(want);
     bad = katachi_change_slider_add(&c, &s, "deep", 2.0, 0.0, 4.0, 0, "how deep");
     assert_eq(there_and_back(&s, &c, bad, "add slider deep", 0), 1, "one is added");
     bad = katachi_change_slider_remove(&c, &s, "n");
-    want = join("[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0\nmost = 1\n", ONE, TWO, THREE, FOUR);
+    want = join("[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 0\nhigh = 1\n", ONE, TWO, THREE, FOUR);
     assert_eq(there_and_back(&s, &c, bad, "remove slider n", want), 1, "one goes");
     fl_free(want);
 

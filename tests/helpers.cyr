@@ -21,7 +21,7 @@ fn look(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64) {
 fn plate(m: *KatachiMesh, at: *f64, n) {
     var o: KatachiPath;
     katachi_path_init(&o);
-    for (var i = 0; i < n; i = i + 1) { katachi_to(&o, at[2 * i], at[2 * i + 1]); }
+    for (var i = 0; i < n; i = i + 1) { katachi_path_to(&o, at[2 * i], at[2 * i + 1]); }
     var part = katachi_extrude(m, "plate", &o, 1.0);
     katachi_path_drop(&o);
     return part;
@@ -74,7 +74,7 @@ fn marks(m: *KatachiMesh, c: *KatachiChoice, corner): i64 {
     var n = 0;
     katachi_links(m, c.part, &l);
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
-        n = n + katachi_edge_sharp(m, &l, c.part, katachi_chosen_face(c, i), corner);
+        n = n + katachi_edge_sharp(m, &l, katachi_chosen_face(c, i), corner);
     }
     katachi_links_drop(&l);
     return n;
@@ -96,10 +96,10 @@ fn keep(m: *KatachiMesh, k: *KatachiBuf) {
     var c: *KatachiBuf = _katachi_corners(m);
     var f: *KatachiBuf = _katachi_faces(m);
     var p: *KatachiBuf = _katachi_parts(m);
-    var ok = _katachi_buf_bytes(k, v.ptr, v.len * sizeof(KatachiVertex));
-    ok = ok + _katachi_buf_bytes(k, c.ptr, c.len * sizeof(KatachiCorner));
-    ok = ok + _katachi_buf_bytes(k, f.ptr, f.len * sizeof(KatachiFace));
-    return ok + _katachi_buf_bytes(k, p.ptr, p.len * sizeof(KatachiPart));
+    var ok = _katachi_buf_bytes(k, v.ptr, v.len * sizeof(_KatachiVertex));
+    ok = ok + _katachi_buf_bytes(k, c.ptr, c.len * sizeof(_KatachiCorner));
+    ok = ok + _katachi_buf_bytes(k, f.ptr, f.len * sizeof(_KatachiFace));
+    return ok + _katachi_buf_bytes(k, p.ptr, p.len * sizeof(_KatachiPart));
 }
 # 1 when the mesh is what was kept.
 fn unchanged(m: *KatachiMesh, k: *KatachiBuf): i64 {

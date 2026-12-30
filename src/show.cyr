@@ -30,7 +30,7 @@ struct KatachiShowRun { material; first; count; }
 # The rest is the library's own. was_: the part as it was in the mesh when this was made, with first_vertex and
 # first_corner. up: for each corner the one that stands for all that share its normal. cut: three corners for each
 # triangle, face by face. normals: 3 f64 for each face. For picking, made when somebody first asks (src/pick.cyr): ready
-# is 1 then; place, 9 f64 for each triangle; owner, its face; order, the triangles, box by box; and boxes, KatachiBox.
+# is 1 then; place, 9 f64 for each triangle; owner, its face; order, the triangles, box by box; and boxes, _KatachiBox.
 struct KatachiShowPart {
     stamp; vertices: KatachiBuf; indices: KatachiBuf; runs: KatachiBuf; where: KatachiBuf; low: f64[3]; high: f64[3];
     was_vertices: KatachiBuf; was_corners: KatachiBuf; was_faces: KatachiBuf; first_vertex; first_corner;
@@ -95,13 +95,13 @@ fn katachi_show_face(w: *KatachiShow, part, face): (i64, i64) {
     var q: *KatachiShowPart = katachi_show_part(w, part);
     if (q == 0) { return (-1, 0); }
     if (face < 0 || face >= q.was_faces.len) { return (-1, 0); }
-    var f: *KatachiFace = _katachi_show_face_at(q, face);
+    var f: *_KatachiFace = _katachi_show_face_at(q, face);
     return (load64(q.where.ptr + 8 * face), 3 * (f.count - 2));
 }
 
-fn _katachi_show_face_at(q: *KatachiShowPart, k): *KatachiFace { return q.was_faces.ptr + k * sizeof(KatachiFace); }
-fn _katachi_show_corner_at(q: *KatachiShowPart, i): *KatachiCorner {
-    return q.was_corners.ptr + i * sizeof(KatachiCorner);
+fn _katachi_show_face_at(q: *KatachiShowPart, k): *_KatachiFace { return q.was_faces.ptr + k * sizeof(_KatachiFace); }
+fn _katachi_show_corner_at(q: *KatachiShowPart, i): *_KatachiCorner {
+    return q.was_corners.ptr + i * sizeof(_KatachiCorner);
 }
 
 # Frees what a part holds.
@@ -134,34 +134,35 @@ fn katachi_show_drop(w: *KatachiShow): i64 {
 
 # What of part `part` is as it was when `q` was made: 2 all of it, 1 how its faces hang together, 0 neither.
 fn _katachi_show_same(m: *KatachiMesh, part, q: *KatachiShowPart, first_corner, corners): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     if (q.stamp == 0 || p.vertices != q.was_vertices.len || p.faces != q.was_faces.len) { return 0; }
     if (corners != q.was_corners.len) { return 0; }
     var by = p.first_vertex - q.first_vertex;
     var to = first_corner - q.first_corner;
-    var all = memeq(_katachi_vertex_at(m, p.first_vertex), q.was_vertices.ptr, p.vertices * sizeof(KatachiVertex));
+    var all = memeq(_katachi_vertex_at(m, p.first_vertex), q.was_vertices.ptr, p.vertices * sizeof(_KatachiVertex));
     if (all == 1 && by == 0) {
-        all = memeq(_katachi_corner_at(m, first_corner), q.was_corners.ptr, corners * sizeof(KatachiCorner));
+        all = memeq(_katachi_corner_at(m, first_corner), q.was_corners.ptr, corners * sizeof(_KatachiCorner));
     } else { all = 0; }
     for (var k = 0; k < p.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
-        var g: *KatachiFace = _katachi_show_face_at(q, k);
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var g: *_KatachiFace = _katachi_show_face_at(q, k);
         if (f.count != g.count || f.first != g.first + to) { return 0; }
         if (f.material != g.material) { all = 0; }
     }
     if (all == 1) { return 2; }
     for (var i = 0; i < p.vertices; i = i + 1) {
-        var v: *KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
-        if (v.peak != load64(q.was_vertices.ptr + i * sizeof(KatachiVertex) + offsetof(KatachiVertex,
+        var v: *_KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
+        if (v.peak != load64(q.was_vertices.ptr + i * sizeof(_KatachiVertex) + offsetof(_KatachiVertex,
               peak))) { return 0; }
     }
     var from = _katachi_corner_at(m, first_corner);
     var old = q.was_corners.ptr;
     for (var i = 0; i < corners; i = i + 1) {
         if (load64(from) != load64(old) + by) { return 0; }                                  # vertex
-        if (load64(from + offsetof(KatachiCorner, sharp)) != load64(old + offsetof(KatachiCorner, sharp))) { return 0; }
-        from = from + sizeof(KatachiCorner);
-        old = old + sizeof(KatachiCorner);
+        var mark = offsetof(_KatachiCorner, sharp);
+        if (load64(from + mark) != load64(old + mark)) { return 0; }
+        from = from + sizeof(_KatachiCorner);
+        old = old + sizeof(_KatachiCorner);
     }
     return 1;
 }
@@ -176,20 +177,20 @@ fn _katachi_show_room(b: *KatachiBuf, n, size): i64 {
 
 # Copies the part out of the mesh: 1, or 0 when memory is refused.
 fn _katachi_show_copy(m: *KatachiMesh, part, q: *KatachiShowPart, first_corner, corners): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     var ok = _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, was_vertices)), p.vertices,
-      sizeof(KatachiVertex));
+      sizeof(_KatachiVertex));
     ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, was_corners)), corners,
-      sizeof(KatachiCorner));
+      sizeof(_KatachiCorner));
     ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, was_faces)), p.faces,
-      sizeof(KatachiFace));
+      sizeof(_KatachiFace));
     if (ok == 0) { return 0; }
     if (p.vertices > 0) {
-        memcpy(q.was_vertices.ptr, _katachi_vertex_at(m, p.first_vertex), p.vertices * sizeof(KatachiVertex));
+        memcpy(q.was_vertices.ptr, _katachi_vertex_at(m, p.first_vertex), p.vertices * sizeof(_KatachiVertex));
     }
     if (corners > 0) { memcpy(q.was_corners.ptr, _katachi_corner_at(m, first_corner),
-          corners * sizeof(KatachiCorner)); }
-    if (p.faces > 0) { memcpy(q.was_faces.ptr, _katachi_face_at(m, p.first_face), p.faces * sizeof(KatachiFace)); }
+          corners * sizeof(_KatachiCorner)); }
+    if (p.faces > 0) { memcpy(q.was_faces.ptr, _katachi_face_at(m, p.first_face), p.faces * sizeof(_KatachiFace)); }
     q.first_vertex = p.first_vertex;
     q.first_corner = first_corner;
     return 1;
@@ -206,8 +207,8 @@ fn _katachi_show_sets(q: *KatachiShowPart): i64 {
     var room: *i64 = _katachi_i64s(_katachi_words(3 * n));
     if (room == 0) { return 0; }
     var faces = q.was_faces.len;
-    var face: *KatachiFace = _katachi_show_face_at(q, 0);
-    var corner: *KatachiCorner = _katachi_show_corner_at(q, 0);
+    var face: *_KatachiFace = _katachi_show_face_at(q, 0);
+    var corner: *_KatachiCorner = _katachi_show_corner_at(q, 0);
     var ok = _katachi_mates(face, faces, corner, q.first_vertex, q.was_vertices.len, room + n, room);
     if (ok == 1) {
         _katachi_afters(face, faces, room + 2 * n);
@@ -264,13 +265,13 @@ fn _katachi_show_apart(a: *f64, b: *f64): f64 {
 }
 
 fn _katachi_show_place(q: *KatachiShowPart, i): *f64 {
-    return q.was_vertices.ptr + (load64(q.was_corners.ptr + i * sizeof(KatachiCorner)) - q.first_vertex)
-    * sizeof(KatachiVertex);
+    return q.was_vertices.ptr + (load64(q.was_corners.ptr + i * sizeof(_KatachiCorner)) - q.first_vertex)
+    * sizeof(_KatachiVertex);
 }
 
 # Cuts face `f` with the corners `from` on, whose direction is `n`, into triangles at `to`. kept: 1 when what is there
 # is of a face with the same corners, and will do when it still fits.
-fn _katachi_show_cut(m: *KatachiMesh, q: *KatachiShowPart, f: *KatachiFace, from, n: *f64, kept, to: *i64): i64 {
+fn _katachi_show_cut(m: *KatachiMesh, q: *KatachiShowPart, f: *_KatachiFace, from, n: *f64, kept, to: *i64): i64 {
     if (f.count == 3) { return _katachi_triple(to, from, from + 1, from + 2); }
     if (f.count == 4) {
         var a: *f64 = _katachi_show_place(q, from);
@@ -313,7 +314,7 @@ fn _katachi_show_faces(m: *KatachiMesh, q: *KatachiShowPart, kept, sums: *f64): 
     var cut: *i64 = _katachi_i64s(q.cut.ptr);
     var at = 0;
     for (var k = 0; k < q.was_faces.len; k = k + 1) {
-        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var f: *_KatachiFace = _katachi_show_face_at(q, k);
         var from = f.first - q.first_corner;
         var end = from + f.count;
         var o: *f64 = _katachi_show_place(q, from);
@@ -366,7 +367,7 @@ fn _katachi_show_faces(m: *KatachiMesh, q: *KatachiShowPart, kept, sums: *f64): 
             var bx: f64 = o[0] - p[0];
             var by: f64 = o[1] - p[1];
             var bz: f64 = o[2] - p[2];
-            if (load64(q.was_corners.ptr + i * sizeof(KatachiCorner) + offsetof(KatachiCorner, quiet)) == 0) {
+            if (load64(q.was_corners.ptr + i * sizeof(_KatachiCorner) + offsetof(_KatachiCorner, quiet)) == 0) {
                 var x: f64 = by * az - bz * ay;
                 var y: f64 = bz * ax - bx * az;
                 var z: f64 = bx * ay - by * ax;
@@ -403,11 +404,11 @@ fn _katachi_show_corners(q: *KatachiShowPart, sums: *f64): i64 {
         s[2] = s[2] * long;
     }
     for (var k = 0; k < q.was_faces.len; k = k + 1) {
-        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var f: *_KatachiFace = _katachi_show_face_at(q, k);
         var i = f.first - q.first_corner;
         for (var end = i + f.count; i < end; i = i + 1) {
             var p: *f64 = _katachi_show_place(q, i);
-            var c: *KatachiCorner = _katachi_show_corner_at(q, i);
+            var c: *_KatachiCorner = _katachi_show_corner_at(q, i);
             var s: *f64 = sums + 3 * up[i];
             if (s[0] == 0.0 && s[1] == 0.0 && s[2] == 0.0) { s = _katachi_f64s(q.normals.ptr + 24 * k); }
             for (var j = 0; j < 3; j = j + 1) {
@@ -439,7 +440,7 @@ fn _katachi_show_order(q: *KatachiShowPart): i64 {
     var to = q.indices.ptr;
     var last = 0;                                    # the run of the face before
     for (var k = 0; k < q.was_faces.len; k = k + 1) {                # how much each material has
-        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var f: *_KatachiFace = _katachi_show_face_at(q, k);
         var r: *KatachiShowRun = katachi_show_run(q, last);
         if (r != 0) { if (r.material != f.material) { r = 0; } }
         if (r == 0) {
@@ -467,7 +468,7 @@ fn _katachi_show_order(q: *KatachiShowPart): i64 {
     }
     var at = 0;
     for (var k = 0; k < q.was_faces.len; k = k + 1) {
-        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var f: *_KatachiFace = _katachi_show_face_at(q, k);
         var r: *KatachiShowRun = katachi_show_run(q, where[k]);
         var i = r.first + r.count;
         where[k] = i;
@@ -484,12 +485,12 @@ fn _katachi_show_run_new(runs: *KatachiBuf): *KatachiShowRun {
 # Makes `q` what part `part` of the mesh looks like: 1 when it was made anew, 0 when it is as it was, and -1 when memory
 # is refused.
 fn _katachi_show_make(m: *KatachiMesh, part, q: *KatachiShowPart): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     var first = 0;
     var corners = 0;
     if (p.faces > 0) {
-        var f: *KatachiFace = _katachi_face_at(m, p.first_face);
-        var g: *KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face);
+        var g: *_KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
         first = f.first;
         corners = g.first + g.count - first;
     }

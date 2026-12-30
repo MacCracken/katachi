@@ -34,9 +34,9 @@ fn _katachi_say_value(x: f64, whole): i64 {
 
 # Prints `s` in quotes for JSON. Parameter names and help have been checked to be UTF-8.
 fn _katachi_say_quoted(s: cstring): i64 {
-    var g: KatachiGlb;
-    memset(&g, 0, sizeof(KatachiGlb));
-    var b: *KatachiBuf = _katachi_glb_buf(&g, offsetof(KatachiGlb, views));
+    var g: _KatachiGlb;
+    memset(&g, 0, sizeof(_KatachiGlb));
+    var b: *KatachiBuf = _katachi_glb_buf(&g, offsetof(_KatachiGlb, views));
     _katachi_put_name(&g, b, s);
     if (g.failed == 0) { print(b.ptr, b.len); }
     _katachi_glb_drop(&g);
@@ -96,9 +96,9 @@ fn _katachi_say_error(title: cstring, m: *KatachiMesh): i64 {
             _katachi_warn(&t);
         }
     }
-    if (katachi_error_image(m) != 0) {
+    if (katachi_error_about(m) != 0) {
         _katachi_warn(": ");
-        _katachi_warn(katachi_error_image(m));
+        _katachi_warn(katachi_error_about(m));
         if (katachi_error(m) == KATACHI_ERR_IMAGE) {
             _katachi_warn("\n--images FOLDER says from where the model's pictures are looked for");
         }
@@ -201,7 +201,7 @@ fn _katachi_say_problem(m: *KatachiMesh, p: *KatachiProblem, json): i64 {
         if (json == 1) { _katachi_say("]"); } else { _katachi_say(")"); }
     }
     var lost = 0;
-    if (p.error != KATACHI_ERR_NONE) { lost = katachi_error_image(m); }
+    if (p.error != KATACHI_ERR_NONE) { lost = katachi_error_about(m); }
     if (json == 1) {
         if (lost != 0) {
             if (p.error == KATACHI_ERR_IMAGE) { _katachi_say(",\"picture\":"); } else { _katachi_say(",\"about\":"); }
@@ -271,7 +271,7 @@ fn _katachi_say_report(title: cstring, m: *KatachiMesh, r: *KatachiReport, json)
     return all > 0;
 }
 
-enum KatachiCommand {
+enum _KatachiCommand {
     _KATACHI_NONE = 0;
     _KATACHI_PARAMS = 1;
     _KATACHI_CHECK = 2;

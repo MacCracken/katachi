@@ -51,13 +51,13 @@ fn promises(m: *KatachiMesh, bend: f64, stretch: f64): i64 {
 fn vase(m: *KatachiMesh, n) {
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 0.2, 0.0);
-    katachi_to(&o, 0.36, 0.3);
-    katachi_to(&o, 0.36, 0.55);
-    katachi_to(&o, 0.2, 0.85);
-    katachi_to(&o, 0.27, 1.0);
-    katachi_to(&o, 0.0, 1.0);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 0.2, 0.0);
+    katachi_path_to(&o, 0.36, 0.3);
+    katachi_path_to(&o, 0.36, 0.55);
+    katachi_path_to(&o, 0.2, 0.85);
+    katachi_path_to(&o, 0.27, 1.0);
+    katachi_path_to(&o, 0.0, 1.0);
     var part = katachi_lathe(m, "vase", &o, n);
     katachi_path_drop(&o);
     return part;
@@ -602,18 +602,18 @@ fn others(m: *KatachiMesh) {
     katachi_unwrap(m, &c, 1.2, 1.0, 0);
     katachi_choice_drop(&c);
     keep(m, &b);
-    var from = katachi_vertices(m) * sizeof(KatachiVertex);
+    var from = katachi_vertices(m) * sizeof(_KatachiVertex);
     var corners: *KatachiBuf = _katachi_corners(m);
-    var f: *KatachiFace = _katachi_face_of(m, 2, 0);
+    var f: *_KatachiFace = _katachi_face_of(m, 2, 0);
     var strange = a.len != b.len;
     var moved = 0;
     for (var i = 0; i < a.len; i = i + 8) {
         if (load64(a.ptr + i) == load64(b.ptr + i)) { continue; }
-        var at = (i - from) / sizeof(KatachiCorner);
-        var field = (i - from) % sizeof(KatachiCorner);
+        var at = (i - from) / sizeof(_KatachiCorner);
+        var field = (i - from) % sizeof(_KatachiCorner);
         moved = moved + 1;
         if (i < from || at >= f.first) { strange = strange + 1; }
-        if (field != offsetof(KatachiCorner, u) && field != offsetof(KatachiCorner, v)) { strange = strange + 1; }
+        if (field != offsetof(_KatachiCorner, u) && field != offsetof(_KatachiCorner, v)) { strange = strange + 1; }
     }
     assert(strange == 0 && moved > 100, "but the places of this part's corners in the texture");
     katachi_buf_drop(&a);

@@ -23,23 +23,23 @@ const _KATACHI_CALM = 0.7;                           # the cosine of 45 degrees:
 # edges, in a list for all vertices. cell: the one that it is in. moved: the round in which it was put back into the
 # middle. guest: 1 when it is in the cell beside that, which has no vertex of its own. used: at last its number in the
 # part, if a triangle has it.
-struct KatachiSpot {
+struct _KatachiSpot {
     x: f64; y: f64; z: f64; mx: f64; my: f64; mz: f64; ways: f64[9]; sheets: i64[3]; many; kind; first; all; cell;
     moved; guest; used;
 }
 
 # Spot `i`, from 0, how the surface looks on its sheet `j`, 3 f64, and the list of its sheets.
-fn _katachi_spot_at(w: *KatachiMesher, i): *KatachiSpot {
+fn _katachi_spot_at(w: *_KatachiMesher, i): *_KatachiSpot {
     var b: *KatachiBuf = _katachi_mesher_spots(w);
-    return b.ptr + i * sizeof(KatachiSpot);
+    return b.ptr + i * sizeof(_KatachiSpot);
 }
-fn _katachi_spot_way(s: *KatachiSpot, j): *f64 {
+fn _katachi_spot_way(s: *_KatachiSpot, j): *f64 {
     var p = s;
-    return p + offsetof(KatachiSpot, ways) + 24 * j;
+    return p + offsetof(_KatachiSpot, ways) + 24 * j;
 }
-fn _katachi_spot_sheets(s: *KatachiSpot): *i64 {
+fn _katachi_spot_sheets(s: *_KatachiSpot): *i64 {
     var p = s;
-    return p + offsetof(KatachiSpot, sheets);
+    return p + offsetof(_KatachiSpot, sheets);
 }
 
 # ── places on several sheets ────────────────────────────────────────────────────────────────────────────────────────
@@ -57,9 +57,9 @@ fn _katachi_left_over(v: *f64, base: *f64, n): f64 {
 
 # Chooses those of the `n` sheets at `from` that meet at an angle at the place `p`, at `out`, 3 at most: first the one
 # that comes first, and then the one that is the most apart from those before it. How many.
-fn _katachi_choose_sheets(w: *KatachiMesher, from: *i64, n, p: *f64, out: *i64): i64 {
+fn _katachi_choose_sheets(w: *_KatachiMesher, from: *i64, n, p: *f64, out: *i64): i64 {
     var base: f64[9];
-    var l: KatachiProbe;
+    var l: _KatachiProbe;
     var many = 0;
     while (many < 3) {
         var best = -1;
@@ -86,7 +86,7 @@ fn _katachi_choose_sheets(w: *KatachiMesher, from: *i64, n, p: *f64, out: *i64):
 
 # Moves the place `p` to where the `n` sheets at `sheets` meet, the shortest way, and along each axis for which `walls`
 # has something else than _KATACHI_ENDLESS, to there. 1, or 0 when that leads nowhere.
-fn _katachi_meet(w: *KatachiMesher, sheets: *i64, n, walls: *f64, p: *f64): i64 {
+fn _katachi_meet(w: *_KatachiMesher, sheets: *i64, n, walls: *f64, p: *f64): i64 {
     for (var round = 0; round < 24; round = round + 1) {
         var base: f64[9];
         var step: f64[3];                            # how far along each of them
@@ -96,7 +96,7 @@ fn _katachi_meet(w: *KatachiMesher, sheets: *i64, n, walls: *f64, p: *f64): i64 
             var v: f64[3];
             var d: f64 = 0.0;
             if (i < n) {
-                var l: KatachiProbe;
+                var l: _KatachiProbe;
                 _katachi_probe(_katachi_mesher_space(w), w.solid, p[0], p[1], p[2], sheets[i], &l);
                 hvec3d_set(&v, l.x, l.y, l.z);
                 d = l.d;
@@ -132,7 +132,7 @@ fn _katachi_meet(w: *KatachiMesher, sheets: *i64, n, walls: *f64, p: *f64): i64 
 
 # How far the place `p` is outside of cell `c` along axis k when `off` of a cell is taken from each side: less than 0 or
 # more than 0, and 0 within.
-fn _katachi_cell_out(w: *KatachiMesher, c: *KatachiCell, p: *f64, k, off: f64): f64 {
+fn _katachi_cell_out(w: *_KatachiMesher, c: *_KatachiCell, p: *f64, k, off: f64): f64 {
     var at = c.x;
     if (k == 1) { at = c.y; }
     if (k == 2) { at = c.z; }
@@ -144,15 +144,15 @@ fn _katachi_cell_out(w: *KatachiMesher, c: *KatachiCell, p: *f64, k, off: f64): 
 }
 
 # 1 when the place `p` is in cell `c`, `off` of a cell or more from its sides.
-fn _katachi_in_cell(w: *KatachiMesher, c: *KatachiCell, p: *f64, off: f64): i64 {
+fn _katachi_in_cell(w: *_KatachiMesher, c: *_KatachiCell, p: *f64, off: f64): i64 {
     for (var k = 0; k < 3; k = k + 1) { if (_katachi_cell_out(w, c, p, k, off) != 0.0) { return 0; } }
     return 1;
 }
 
 # 1 when the spot `s` may be at the place `p`: in its own cell, or in one beside it that has no vertex. take: 1 to note
 # that it is there now, for each such cell has room for one, and so has each place.
-fn _katachi_spot_may(w: *KatachiMesher, s: *KatachiSpot, p: *f64, take): i64 {
-    var c: *KatachiCell = _katachi_cell_at(w, s.cell);
+fn _katachi_spot_may(w: *_KatachiMesher, s: *_KatachiSpot, p: *f64, take): i64 {
+    var c: *_KatachiCell = _katachi_cell_at(w, s.cell);
     var at: i64[3];
     if (_katachi_in_cell(w, c, p, _KATACHI_CLOSE) == 1) { return 1; }
     # On the side of its cell another vertex could be at the same place: the first one keeps it.
@@ -186,8 +186,8 @@ fn _katachi_spot_may(w: *KatachiMesher, s: *KatachiSpot, p: *f64, take): i64 {
 # Looks for a place on the `n` sheets, 1 or 2, that is in cell `c`, `off` of a cell from its sides, when the place `p`
 # isn't: 1 and the place at `p`, or 0. A sheet or an edge that passes through the cell crosses its sides, so it is
 # looked for on each of the six, and the one that is the nearest to the middle of the piece is taken.
-fn _katachi_spot_inside(w: *KatachiMesher, s: *KatachiSpot, sheets: *i64, n, off: f64, p: *f64): i64 {
-    var c: *KatachiCell = _katachi_cell_at(w, s.cell);
+fn _katachi_spot_inside(w: *_KatachiMesher, s: *_KatachiSpot, sheets: *i64, n, off: f64, p: *f64): i64 {
+    var c: *_KatachiCell = _katachi_cell_at(w, s.cell);
     var m: f64[3];
     var best: f64 = _KATACHI_ENDLESS;
     hvec3d_set(&m, s.mx, s.my, s.mz);
@@ -217,10 +217,10 @@ fn _katachi_spot_inside(w: *KatachiMesher, s: *KatachiSpot, sheets: *i64, n, off
 # meet. A sheet goes on beyond its edges, so two can meet at a place where only one of them is there: on the line that
 # an edge would take if it didn't end. Asked is a hair away from `p`, within the sheet: from the other one to both
 # sides, and at a corner between the two others.
-fn _katachi_sheets_real(w: *KatachiMesher, sheets: *i64, n, p: *f64): i64 {
+fn _katachi_sheets_real(w: *_KatachiMesher, sheets: *i64, n, p: *f64): i64 {
     var hair: f64 = w.size * 0.0001;
     var ways: f64[9];
-    var l: KatachiProbe;
+    var l: _KatachiProbe;
     for (var i = 0; i < n; i = i + 1) {
         _katachi_probe(_katachi_mesher_space(w), w.solid, p[0], p[1], p[2], sheets[i], &l);
         ways[3 * i] = l.x;
@@ -271,11 +271,11 @@ fn _katachi_sheets_real(w: *KatachiMesher, sheets: *i64, n, p: *f64): i64 {
 # Puts the spot `s` where the `n` sheets at `sheets` meet, near the middle of its piece: 1 when that is in its cell and
 # on the solid. Else 0, and what else decides there goes to `other`, or -1. An edge has some room, and so has a sheet:
 # these stay a little away from the cell's sides, where the vertex of the next cell may be, or less when they have to.
-fn _katachi_spot_try(w: *KatachiMesher, s: *KatachiSpot, sheets: *i64, n, other: *i64): i64 {
-    var c: *KatachiCell = _katachi_cell_at(w, s.cell);
+fn _katachi_spot_try(w: *_KatachiMesher, s: *_KatachiSpot, sheets: *i64, n, other: *i64): i64 {
+    var c: *_KatachiCell = _katachi_cell_at(w, s.cell);
     var walls: f64[3];
     var p: f64[3];
-    var l: KatachiProbe;
+    var l: _KatachiProbe;
     other[0] = -1;
     hvec3d_set(&walls, _KATACHI_ENDLESS, _KATACHI_ENDLESS, _KATACHI_ENDLESS);
     hvec3d_set(&p, s.mx, s.my, s.mz);
@@ -309,7 +309,7 @@ fn _katachi_spot_try(w: *KatachiMesher, s: *KatachiSpot, sheets: *i64, n, other:
 }
 
 # Notes how the surface looks on sheet `i` of the spot.
-fn _katachi_spot_look(s: *KatachiSpot, i, x: f64, y: f64, z: f64): i64 {
+fn _katachi_spot_look(s: *_KatachiSpot, i, x: f64, y: f64, z: f64): i64 {
     var way: *f64 = _katachi_spot_way(s, i);
     hvec3d_set(way, x, y, z);
     return hvec3d_normalize_or_zero(way, way);
@@ -324,7 +324,7 @@ fn _katachi_sheet_in(of: *i64, n, sheet): i64 {
 # Finds the place of the spot `s`. The sheets that cross the edges of its piece are the first guess. When the solid's
 # surface isn't there, another sheet decides at that place, and it is added to them. A corner that isn't in the cell may
 # still have one of its edges there, and at last there is the surface alone.
-fn _katachi_spot_find(w: *KatachiMesher, s: *KatachiSpot): i64 {
+fn _katachi_spot_find(w: *_KatachiMesher, s: *_KatachiSpot): i64 {
     var list: *KatachiBuf = _katachi_mesher_sheets(w);
     var all: i64[16];
     var n = s.all;
@@ -355,9 +355,9 @@ fn _katachi_spot_find(w: *KatachiMesher, s: *KatachiSpot): i64 {
 }
 
 # Puts the spot onto the tip of `sheet`, when it has one that is in its cell and on the solid: 1 or 0.
-fn _katachi_spot_tip(w: *KatachiMesher, s: *KatachiSpot, sheet): i64 {
+fn _katachi_spot_tip(w: *_KatachiMesher, s: *_KatachiSpot, sheet): i64 {
     var p: f64[3];
-    var l: KatachiProbe;
+    var l: _KatachiProbe;
     if (_katachi_sheet_tip(_katachi_mesher_space(w), w.solid, sheet, &p) == 0) { return 0; }
     if (_katachi_spot_may(w, s, &p, 0) == 0) { return 0; }
     _katachi_probe(_katachi_mesher_space(w), w.solid, p[0], p[1], p[2], _KATACHI_NO_SHEET, &l);
@@ -372,11 +372,11 @@ fn _katachi_spot_tip(w: *KatachiMesher, s: *KatachiSpot, sheet): i64 {
 }
 
 # Puts the spot onto the solid's surface, straight there from the middle of its piece, or leaves it there.
-fn _katachi_spot_flat(w: *KatachiMesher, s: *KatachiSpot): i64 {
+fn _katachi_spot_flat(w: *_KatachiMesher, s: *_KatachiSpot): i64 {
     var p: f64[3];
     var one: i64[1];
     var other: i64[1];
-    var l: KatachiProbe;
+    var l: _KatachiProbe;
     hvec3d_set(&p, s.mx, s.my, s.mz);
     for (var round = 0; round < 3; round = round + 1) {
         _katachi_probe(_katachi_mesher_space(w), w.solid, p[0], p[1], p[2], -1, &l);
@@ -393,8 +393,8 @@ fn _katachi_spot_flat(w: *KatachiMesher, s: *KatachiSpot): i64 {
 # Puts the spot into the middle of its piece, where it looks as the piece does on the whole. When the surface passes
 # through a corner of the grid all edges there are crossed at that corner, and it would be the middle for every cell
 # around it. So the spot stays a little away from the sides of its cell.
-fn _katachi_spot_middle(w: *KatachiMesher, s: *KatachiSpot, way: *f64): i64 {
-    var c: *KatachiCell = _katachi_cell_at(w, s.cell);
+fn _katachi_spot_middle(w: *_KatachiMesher, s: *_KatachiSpot, way: *f64): i64 {
+    var c: *_KatachiCell = _katachi_cell_at(w, s.cell);
     var p: f64[3];
     hvec3d_set(&p, s.mx, s.my, s.mz);
     s.x = s.mx - _katachi_cell_out(w, c, &p, 0, _KATACHI_MARGIN);
@@ -410,22 +410,22 @@ fn _katachi_spot_middle(w: *KatachiMesher, s: *KatachiSpot, way: *f64): i64 {
 
 # Makes a spot for each piece of cell `i`: the middle of the places where the piece crosses the edges, how it looks
 # there on the whole, and which sheets it has.
-fn _katachi_cell_spots(w: *KatachiMesher, i): i64 {
-    var c: *KatachiCell = _katachi_cell_at(w, i);
+fn _katachi_cell_spots(w: *_KatachiMesher, i): i64 {
+    var c: *_KatachiCell = _katachi_cell_at(w, i);
     var had: *KatachiBuf = _katachi_mesher_spots(w);
     var list: *KatachiBuf = _katachi_mesher_sheets(w);
-    var q: KatachiPieces;
+    var q: _KatachiPieces;
     c.first = had.len;
     if (c.cuts != 0) { _katachi_pieces(&q, c); }
-    if (_katachi_buf_add(had, c.many, sizeof(KatachiSpot)) == 0) {
+    if (_katachi_buf_add(had, c.many, sizeof(_KatachiSpot)) == 0) {
         w.bad = KATACHI_ERR_MEMORY;
         return 0;
     }
     for (var k = 0; k < c.many; k = k + 1) {
-        var s: *KatachiSpot = _katachi_spot_at(w, c.first + k);
+        var s: *_KatachiSpot = _katachi_spot_at(w, c.first + k);
         var way: f64[3];
         var n = 0;
-        memset(s, 0, sizeof(KatachiSpot));
+        memset(s, 0, sizeof(_KatachiSpot));
         hvec3d_set(&way, 0.0, 0.0, 0.0);
         s.cell = i;
         s.first = list.len;
@@ -436,7 +436,7 @@ fn _katachi_cell_spots(w: *KatachiMesher, i): i64 {
             if (c.cuts == 0) { around[0] = _katachi_piece_at(c, e); }
             else { many = _katachi_pieces_around(&q, e, 0, &around); }
             if (_katachi_sheet_in(&around, many, k) < 0) { continue; }
-            var o: *KatachiCrossed = _katachi_cell_crossed(w, c, e);
+            var o: *_KatachiCrossed = _katachi_cell_crossed(w, c, e);
             s.mx = s.mx + o.px;
             s.my = s.my + o.py;
             s.mz = s.mz + o.pz;
@@ -464,10 +464,10 @@ fn _katachi_cell_spots(w: *KatachiMesher, i): i64 {
 # How well the triangle of the spots a, b and c lies on the surface: the cosine between the way it looks and the way
 # that the surface does, on the sheet that all three are on. When there is none, or one that they can't lie on, on the
 # sheet of any of them that fits best. -1 for a triangle without an area.
-fn _katachi_spots_well(w: *KatachiMesher, a, b, c): f64 {
-    var s: *KatachiSpot = _katachi_spot_at(w, a);
-    var t: *KatachiSpot = _katachi_spot_at(w, b);
-    var u: *KatachiSpot = _katachi_spot_at(w, c);
+fn _katachi_spots_well(w: *_KatachiMesher, a, b, c): f64 {
+    var s: *_KatachiSpot = _katachi_spot_at(w, a);
+    var t: *_KatachiSpot = _katachi_spot_at(w, b);
+    var u: *_KatachiSpot = _katachi_spot_at(w, c);
     var n: f64[3];
     if (_katachi_triangle_way(s, t, u, &n) == 0) { return -1.0; }
     var best: f64 = -2.0;
@@ -502,12 +502,12 @@ fn _katachi_triangle_way(p: *f64, q: *f64, r: *f64, n: *f64): i64 {
 
 # Puts vertices of the crossed edge `o` back into the middle: those on a sheet, and when there are none those on an
 # edge or a corner. How many. round: which one this is, from 1.
-fn _katachi_ring_back(w: *KatachiMesher, o: *KatachiCrossed, round): i64 {
+fn _katachi_ring_back(w: *_KatachiMesher, o: *_KatachiCrossed, round): i64 {
     var v: *i64 = _katachi_ring_of(w, o);
     var moved = 0;
     for (var kind = 1; kind < 4 && moved == 0; kind = kind + 2) {
         for (var j = 0; j < o.many; j = j + 1) {
-            var s: *KatachiSpot = _katachi_spot_at(w, v[j]);
+            var s: *_KatachiSpot = _katachi_spot_at(w, v[j]);
             if (s.kind == 0 || s.kind > kind) { continue; }
             var way: f64[3];
             hvec3d_set(&way, 0.0, 0.0, 0.0);
@@ -521,21 +521,21 @@ fn _katachi_ring_back(w: *KatachiMesher, o: *KatachiCrossed, round): i64 {
 }
 
 # 1 when a vertex of the crossed edge `o` was put back since the round before this one.
-fn _katachi_ring_moved(w: *KatachiMesher, o: *KatachiCrossed, round): i64 {
+fn _katachi_ring_moved(w: *_KatachiMesher, o: *_KatachiCrossed, round): i64 {
     var v: *i64 = _katachi_ring_of(w, o);
     for (var j = 0; j < o.many; j = j + 1) {
-        var s: *KatachiSpot = _katachi_spot_at(w, v[j]);
+        var s: *_KatachiSpot = _katachi_spot_at(w, v[j]);
         if (s.moved >= round - 1) { return 1; }
     }
     return 0;
 }
 
 # 1 when all vertices of the crossed edge `o` are on one sheet, which hardly bends between them.
-fn _katachi_ring_calm(w: *KatachiMesher, o: *KatachiCrossed): i64 {
+fn _katachi_ring_calm(w: *_KatachiMesher, o: *_KatachiCrossed): i64 {
     var v: *i64 = _katachi_ring_of(w, o);
-    var first: *KatachiSpot = _katachi_spot_at(w, v[0]);
+    var first: *_KatachiSpot = _katachi_spot_at(w, v[0]);
     for (var j = 0; j < o.many; j = j + 1) {
-        var s: *KatachiSpot = _katachi_spot_at(w, v[j]);
+        var s: *_KatachiSpot = _katachi_spot_at(w, v[j]);
         if (s.kind != 1 || s.sheets[0] != first.sheets[0]) { return 0; }
         if (_katachi_dot(_katachi_spot_way(s, 0), _katachi_spot_way(first, 0)) < _KATACHI_CALM) { return 0; }
     }
@@ -544,11 +544,11 @@ fn _katachi_ring_calm(w: *KatachiMesher, o: *KatachiCrossed): i64 {
 
 # Decides from where the face of each crossed edge is cut into triangles, and puts the vertices of those back that
 # can't be cut without one that turns away from the surface. How many.
-fn _katachi_spots_unfold(w: *KatachiMesher, round): i64 {
+fn _katachi_spots_unfold(w: *_KatachiMesher, round): i64 {
     var edges: *KatachiBuf = _katachi_mesher_edges(w);
     var moved = 0;
     for (var i = 0; i < edges.len; i = i + 1) {
-        var o: *KatachiCrossed = _katachi_crossed_at(w, i);
+        var o: *_KatachiCrossed = _katachi_crossed_at(w, i);
         var v: *i64 = _katachi_ring_of(w, o);
         var well: f64[1];
         if (_katachi_ring_moved(w, o, round) == 0) { continue; }
@@ -559,8 +559,8 @@ fn _katachi_spots_unfold(w: *KatachiMesher, round): i64 {
             moved = moved + _katachi_ring_back(w, o, round);
         }
         for (var j = 0; j < o.many && o.calm < 1; j = j + 1) {
-            var s: *KatachiSpot = _katachi_spot_at(w, v[j]);
-            var c: *KatachiCell = _katachi_cell_at(w, s.cell);
+            var s: *_KatachiSpot = _katachi_spot_at(w, v[j]);
+            var c: *_KatachiCell = _katachi_cell_at(w, s.cell);
             c.look = round;
         }
     }
@@ -569,18 +569,18 @@ fn _katachi_spots_unfold(w: *KatachiMesher, round): i64 {
 
 # The triangles in a cell, for comparing them: the vertices of each, 3 words, its crossed edge, and its plane, 4 f64:
 # the direction in which it looks, as long as twice its area, and how far along that it lies.
-struct KatachiTangle { corners: i64[1536]; edges: i64[512]; planes: f64[2048]; many; }
+struct _KatachiTangle { corners: i64[1536]; edges: i64[512]; planes: f64[2048]; many; }
 
 # Adds a triangle with the vertices a, b and c, which belongs to `edge`, as long as there is room.
-fn _katachi_tangle_put(w: *KatachiMesher, t: *KatachiTangle, a, b, c, edge): i64 {
+fn _katachi_tangle_put(w: *_KatachiMesher, t: *_KatachiTangle, a, b, c, edge): i64 {
     var k = t.many;
     if (k == 512) { return 0; }
     t.corners[3 * k] = a;
     t.corners[3 * k + 1] = b;
     t.corners[3 * k + 2] = c;
-    var p: *KatachiSpot = _katachi_spot_at(w, a);
-    var q: *KatachiSpot = _katachi_spot_at(w, b);
-    var r: *KatachiSpot = _katachi_spot_at(w, c);
+    var p: *_KatachiSpot = _katachi_spot_at(w, a);
+    var q: *_KatachiSpot = _katachi_spot_at(w, b);
+    var r: *_KatachiSpot = _katachi_spot_at(w, c);
     var ax: f64 = q.x - p.x;
     var ay: f64 = q.y - p.y;
     var az: f64 = q.z - p.z;
@@ -597,8 +597,8 @@ fn _katachi_tangle_put(w: *KatachiMesher, t: *KatachiTangle, a, b, c, edge): i64
 }
 
 # Adds the triangles of the crossed edge `i`.
-fn _katachi_tangle_add(w: *KatachiMesher, t: *KatachiTangle, i): i64 {
-    var o: *KatachiCrossed = _katachi_crossed_at(w, i);
+fn _katachi_tangle_add(w: *_KatachiMesher, t: *_KatachiTangle, i): i64 {
+    var o: *_KatachiCrossed = _katachi_crossed_at(w, i);
     var v: *i64 = _katachi_ring_of(w, o);
     for (var j = 1; j < o.many - 1; j = j + 1) {
         _katachi_tangle_put(w, t, v[o.fan], v[(o.fan + j) % o.many], v[(o.fan + j + 1) % o.many], i);
@@ -607,7 +607,7 @@ fn _katachi_tangle_add(w: *KatachiMesher, t: *KatachiTangle, i): i64 {
 }
 
 # How much space the line from x to y leaves on one side of the line from p to q: more than 0 or less than 0.
-fn _katachi_past(x: *KatachiSpot, y: *KatachiSpot, p: *KatachiSpot, q: *KatachiSpot): f64 {
+fn _katachi_past(x: *_KatachiSpot, y: *_KatachiSpot, p: *_KatachiSpot, q: *_KatachiSpot): f64 {
     var ax: f64 = p.x - x.x;
     var ay: f64 = p.y - x.y;
     var az: f64 = p.z - x.z;
@@ -618,7 +618,7 @@ fn _katachi_past(x: *KatachiSpot, y: *KatachiSpot, p: *KatachiSpot, q: *KatachiS
 }
 
 # 1 when the triangles `a` and `b` lie on each other in one plane, by the same measure as in src/walls.cyr.
-fn _katachi_tangle_flat(w: *KatachiMesher, t: *KatachiTangle, a, b): i64 {
+fn _katachi_tangle_flat(w: *_KatachiMesher, t: *_KatachiTangle, a, b): i64 {
     var p: f64[18];
     var n: f64[6];
     var at: f64[3];
@@ -636,7 +636,7 @@ fn _katachi_tangle_flat(w: *KatachiMesher, t: *KatachiTangle, a, b): i64 {
 
 # 1 when a side of triangle `a` goes through triangle `b`, or they lie on each other. A side that shares a vertex can't
 # go through.
-fn _katachi_tangled(w: *KatachiMesher, t: *KatachiTangle, a, b): i64 {
+fn _katachi_tangled(w: *_KatachiMesher, t: *_KatachiTangle, a, b): i64 {
     var least: f64 = w.size * w.size * w.size * _KATACHI_CLOSE;
     var far: f64[3];                                 # how far each corner of `a` is from the plane of `b`, scaled
     var up = 0;
@@ -645,7 +645,7 @@ fn _katachi_tangled(w: *KatachiMesher, t: *KatachiTangle, a, b): i64 {
         var v = t.corners[3 * a + i];
         far[i] = 0.0;
         if (v == t.corners[3 * b] || v == t.corners[3 * b + 1] || v == t.corners[3 * b + 2]) { continue; }
-        var x: *KatachiSpot = _katachi_spot_at(w, v);
+        var x: *_KatachiSpot = _katachi_spot_at(w, v);
         far[i] = t.planes[4 * b] * x.x + t.planes[4 * b + 1] * x.y + t.planes[4 * b + 2] * x.z - t.planes[4 * b + 3];
         if (far[i] > least) { up = 1; }
         elif (far[i] < -least) { down = 1; }
@@ -656,14 +656,14 @@ fn _katachi_tangled(w: *KatachiMesher, t: *KatachiTangle, a, b): i64 {
         return _katachi_tangle_flat(w, t, a, b);
     }
     if (up == 0 || down == 0) { return 0; }
-    var p: *KatachiSpot = _katachi_spot_at(w, t.corners[3 * b]);
-    var q: *KatachiSpot = _katachi_spot_at(w, t.corners[3 * b + 1]);
-    var r: *KatachiSpot = _katachi_spot_at(w, t.corners[3 * b + 2]);
+    var p: *_KatachiSpot = _katachi_spot_at(w, t.corners[3 * b]);
+    var q: *_KatachiSpot = _katachi_spot_at(w, t.corners[3 * b + 1]);
+    var r: *_KatachiSpot = _katachi_spot_at(w, t.corners[3 * b + 2]);
     for (var i = 0; i < 3; i = i + 1) {
         var j = (i + 1) % 3;
         if (far[i] * far[j] >= 0.0) { continue; }
-        var x: *KatachiSpot = _katachi_spot_at(w, t.corners[3 * a + i]);
-        var y: *KatachiSpot = _katachi_spot_at(w, t.corners[3 * a + j]);
+        var x: *_KatachiSpot = _katachi_spot_at(w, t.corners[3 * a + i]);
+        var y: *_KatachiSpot = _katachi_spot_at(w, t.corners[3 * a + j]);
         var c: f64 = _katachi_past(x, y, p, q);
         var d: f64 = _katachi_past(x, y, q, r);
         var e: f64 = _katachi_past(x, y, r, p);
@@ -673,7 +673,7 @@ fn _katachi_tangled(w: *KatachiMesher, t: *KatachiTangle, a, b): i64 {
 }
 
 # Adds the triangles of all crossed edges of cell `c`.
-fn _katachi_tangle_cell(w: *KatachiMesher, t: *KatachiTangle, c: *KatachiCell): i64 {
+fn _katachi_tangle_cell(w: *_KatachiMesher, t: *_KatachiTangle, c: *_KatachiCell): i64 {
     for (var e = 0; e < 12; e = e + 1) {
         if (_katachi_edge_crossed(c.inside, e) == 0) { continue; }
         _katachi_tangle_add(w, t, _katachi_index_get(_katachi_mesher_of_edge(w), _katachi_edge_key(c, e)));
@@ -682,7 +682,7 @@ fn _katachi_tangle_cell(w: *KatachiMesher, t: *KatachiTangle, c: *KatachiCell): 
 }
 
 # The cell so many further than `c` along each axis, or -1.
-fn _katachi_cell_near(w: *KatachiMesher, c: *KatachiCell, x, y, z): i64 {
+fn _katachi_cell_near(w: *_KatachiMesher, c: *_KatachiCell, x, y, z): i64 {
     if (c.x + x < 0 || c.y + y < 0 || c.z + z < 0) { return -1; }
     return _katachi_index_get(_katachi_mesher_of_cell(w), _katachi_grid_key(c.x + x, c.y + y, c.z + z));
 }
@@ -690,18 +690,18 @@ fn _katachi_cell_near(w: *KatachiMesher, c: *KatachiCell, x, y, z): i64 {
 # Puts vertices back where two faces go through each other. Each vertex is in its own cell, so each face is in the four
 # cells around its edge, and two that share none of them can't meet. Only a guest can bring its faces to others. How
 # many.
-fn _katachi_spots_untangle(w: *KatachiMesher, round): i64 {
+fn _katachi_spots_untangle(w: *_KatachiMesher, round): i64 {
     var cells: *KatachiBuf = _katachi_mesher_cells(w);
     var moved = 0;
     for (var i = 0; i < cells.len; i = i + 1) {
-        var c: *KatachiCell = _katachi_cell_at(w, i);
+        var c: *_KatachiCell = _katachi_cell_at(w, i);
         if (c.look < round) { continue; }            # all that is in it is calm, or has not changed
-        var t: KatachiTangle;
+        var t: _KatachiTangle;
         t.many = 0;
         _katachi_tangle_cell(w, &t, c);
         var own = t.many;                            # compared with each other, and with the rest when there is a guest
         for (var k = 0; k < c.many; k = k + 1) {
-            var s: *KatachiSpot = _katachi_spot_at(w, c.first + k);
+            var s: *_KatachiSpot = _katachi_spot_at(w, c.first + k);
             if (s.guest == 0 || s.kind == 0) { continue; }
             for (var j = 0; j < 125; j = j + 1) {    # it can be one cell away, and what it is joined with another one
                 var o = _katachi_cell_near(w, c, j % 5 - 2, j / 5 % 5 - 2, j / 25 - 2);
@@ -722,7 +722,7 @@ fn _katachi_spots_untangle(w: *KatachiMesher, round): i64 {
 }
 
 # Finds the places of all vertices.
-fn _katachi_spots(w: *KatachiMesher): i64 {
+fn _katachi_spots(w: *_KatachiMesher): i64 {
     var cells: *KatachiBuf = _katachi_mesher_cells(w);
     for (var i = 0; i < cells.len && w.bad == KATACHI_ERR_NONE; i = i + 1) { _katachi_cell_spots(w, i); }
     if (w.bad == KATACHI_ERR_NONE) { _katachi_rings(w); }
@@ -738,18 +738,18 @@ fn _katachi_spots(w: *KatachiMesher): i64 {
 # The triangles while lines between them are swapped. across: for each line, by its two ends in order, the triangle on
 # its left. begin, list: for each cell the triangles that have a vertex of it, in `list` from begin[cell] on. many: how
 # many there were then; those after them are new.
-struct KatachiSwaps { across: KatachiIndex; pool: KatachiPool; begin: *i64; list: *i64; many; }
+struct _KatachiSwaps { across: _KatachiIndex; pool: _KatachiPool; begin: *i64; list: *i64; many; }
 
-fn _katachi_swaps_across(x: *KatachiSwaps): *KatachiIndex { var p = x; return p + offsetof(KatachiSwaps, across); }
-fn _katachi_swaps_pool(x: *KatachiSwaps): *KatachiPool { var p = x; return p + offsetof(KatachiSwaps, pool); }
+fn _katachi_swaps_across(x: *_KatachiSwaps): *_KatachiIndex { var p = x; return p + offsetof(_KatachiSwaps, across); }
+fn _katachi_swaps_pool(x: *_KatachiSwaps): *_KatachiPool { var p = x; return p + offsetof(_KatachiSwaps, pool); }
 
 # Finds the triangles across from each other, and those near each cell: 1, or 0 when memory is refused.
-fn _katachi_swaps_begin(w: *KatachiMesher, x: *KatachiSwaps): i64 {
+fn _katachi_swaps_begin(w: *_KatachiMesher, x: *_KatachiSwaps): i64 {
     var triangles: *KatachiBuf = _katachi_mesher_triangles(w);
     var cells: *KatachiBuf = _katachi_mesher_cells(w);
-    var across: *KatachiIndex = _katachi_swaps_across(x);
-    var pool: *KatachiPool = _katachi_swaps_pool(x);
-    memset(x, 0, sizeof(KatachiSwaps));
+    var across: *_KatachiIndex = _katachi_swaps_across(x);
+    var pool: *_KatachiPool = _katachi_swaps_pool(x);
+    memset(x, 0, sizeof(_KatachiSwaps));
     _katachi_index(across);
     x.many = triangles.len;
     x.begin = _katachi_take(pool, cells.len + 2);
@@ -759,7 +759,7 @@ fn _katachi_swaps_begin(w: *KatachiMesher, x: *KatachiSwaps): i64 {
         for (var i = 0; i < triangles.len; i = i + 1) {
             var v: *i64 = _katachi_triangle_at(w, i);
             for (var j = 0; j < 3; j = j + 1) {
-                var s: *KatachiSpot = _katachi_spot_at(w, v[j]);
+                var s: *_KatachiSpot = _katachi_spot_at(w, v[j]);
                 if (turn == 0) {
                     _katachi_index_put(across, v[j] | (v[(j + 1) % 3] << 30), i);
                     x.begin[s.cell + 2] = x.begin[s.cell + 2] + 1;
@@ -775,10 +775,10 @@ fn _katachi_swaps_begin(w: *KatachiMesher, x: *KatachiSwaps): i64 {
 }
 
 # How well the triangle a, b, c lies on the surface, and 1 more when it lies on one of its sheets: all its corners do.
-fn _katachi_spots_lie(w: *KatachiMesher, a, b, c): f64 {
-    var s: *KatachiSpot = _katachi_spot_at(w, a);
-    var t: *KatachiSpot = _katachi_spot_at(w, b);
-    var u: *KatachiSpot = _katachi_spot_at(w, c);
+fn _katachi_spots_lie(w: *_KatachiMesher, a, b, c): f64 {
+    var s: *_KatachiSpot = _katachi_spot_at(w, a);
+    var t: *_KatachiSpot = _katachi_spot_at(w, b);
+    var u: *_KatachiSpot = _katachi_spot_at(w, c);
     var well: f64 = _katachi_spots_well(w, a, b, c);
     if (well < 0.5) { return well; }
     for (var i = 0; i < s.many; i = i + 1) {
@@ -789,7 +789,7 @@ fn _katachi_spots_lie(w: *KatachiMesher, a, b, c): f64 {
 }
 
 # 1 when the triangle at `v` is outside of the box from `low` to `high`.
-fn _katachi_triangle_off(w: *KatachiMesher, v: *i64, low: *f64, high: *f64): i64 {
+fn _katachi_triangle_off(w: *_KatachiMesher, v: *i64, low: *f64, high: *f64): i64 {
     var a: *f64 = _katachi_spot_at(w, v[0]);
     var b: *f64 = _katachi_spot_at(w, v[1]);
     var c: *f64 = _katachi_spot_at(w, v[2]);
@@ -802,9 +802,9 @@ fn _katachi_triangle_off(w: *KatachiMesher, v: *i64, low: *f64, high: *f64): i64
 
 # 1 when one of the triangles in `t` goes through another one that is near the spot `a`, but for the `m` ones at
 # `gone`, in whose place they are to come.
-fn _katachi_swap_tangles(w: *KatachiMesher, x: *KatachiSwaps, t: *KatachiTangle, a, gone: *i64, m): i64 {
-    var s: *KatachiSpot = _katachi_spot_at(w, a);
-    var from: *KatachiCell = _katachi_cell_at(w, s.cell);
+fn _katachi_swap_tangles(w: *_KatachiMesher, x: *_KatachiSwaps, t: *_KatachiTangle, a, gone: *i64, m): i64 {
+    var s: *_KatachiSpot = _katachi_spot_at(w, a);
+    var from: *_KatachiCell = _katachi_cell_at(w, s.cell);
     var n = t.many;
     var triangles: *KatachiBuf = _katachi_mesher_triangles(w);
     var low: f64[3];                                 # the box of those in `t`
@@ -844,9 +844,9 @@ fn _katachi_swap_tangles(w: *KatachiMesher, x: *KatachiSwaps, t: *KatachiTangle,
 
 # Swaps the line from corner `j` of triangle `i` to the next one for the line between the two corners across from it,
 # when the two triangles beside it lie on the surface better then: 1 or 0.
-fn _katachi_triangle_swap(w: *KatachiMesher, x: *KatachiSwaps, i, j): i64 {
-    var joined: *KatachiIndex = _katachi_mesher_joined(w);
-    var across: *KatachiIndex = _katachi_swaps_across(x);
+fn _katachi_triangle_swap(w: *_KatachiMesher, x: *_KatachiSwaps, i, j): i64 {
+    var joined: *_KatachiIndex = _katachi_mesher_joined(w);
+    var across: *_KatachiIndex = _katachi_swaps_across(x);
     var v: *i64 = _katachi_triangle_at(w, i);
     var a = v[j];
     var b = v[(j + 1) % 3];
@@ -861,7 +861,7 @@ fn _katachi_triangle_swap(w: *KatachiMesher, x: *KatachiSwaps, i, j): i64 {
     var one: f64 = _katachi_spots_lie(w, c, a, d);
     var two: f64 = _katachi_spots_lie(w, d, b, c);
     if (one < 0.5 || two < 0.5 || one + two < now + 0.5) { return 0; }
-    var t: KatachiTangle;
+    var t: _KatachiTangle;
     t.many = 0;
     _katachi_tangle_put(w, &t, c, a, d, -1);
     _katachi_tangle_put(w, &t, d, b, c, -1);
@@ -887,7 +887,7 @@ fn _katachi_triangle_swap(w: *KatachiMesher, x: *KatachiSwaps, i, j): i64 {
 }
 
 # The sheet that the spots `s` and `t` have in common, when that is exactly one, or -1.
-fn _katachi_spots_one(s: *KatachiSpot, t: *KatachiSpot): i64 {
+fn _katachi_spots_one(s: *_KatachiSpot, t: *_KatachiSpot): i64 {
     var found = -1;
     for (var i = 0; i < s.many; i = i + 1) {
         if (s.sheets[i] < 0 || _katachi_sheet_in(_katachi_spot_sheets(t), t.many, s.sheets[i]) < 0) { continue; }
@@ -900,16 +900,16 @@ fn _katachi_spots_one(s: *KatachiSpot, t: *KatachiSpot): i64 {
 # A corner can be in a cell that doesn't know all of its sheets, and then no vertex goes there. But the triangle over it
 # shows it: each of its three vertices is on another edge of the corner, so each two have one sheet in common, and all
 # three none. When triangle `i` is like that it gets a vertex at the corner, and becomes three.
-fn _katachi_triangle_corner(w: *KatachiMesher, x: *KatachiSwaps, i): i64 {
+fn _katachi_triangle_corner(w: *_KatachiMesher, x: *_KatachiSwaps, i): i64 {
     var v: *i64 = _katachi_triangle_at(w, i);
-    var a: *KatachiSpot = _katachi_spot_at(w, v[0]);
-    var b: *KatachiSpot = _katachi_spot_at(w, v[1]);
-    var c: *KatachiSpot = _katachi_spot_at(w, v[2]);
+    var a: *_KatachiSpot = _katachi_spot_at(w, v[0]);
+    var b: *_KatachiSpot = _katachi_spot_at(w, v[1]);
+    var c: *_KatachiSpot = _katachi_spot_at(w, v[2]);
     var sheets: i64[3];
     var walls: f64[3];
     var p: f64[3];
     var way: f64[3];
-    var l: KatachiProbe;
+    var l: _KatachiProbe;
     sheets[0] = _katachi_spots_one(a, b);
     sheets[1] = _katachi_spots_one(b, c);
     sheets[2] = _katachi_spots_one(c, a);
@@ -925,7 +925,7 @@ fn _katachi_triangle_corner(w: *KatachiMesher, x: *KatachiSwaps, i): i64 {
     var cell = a.cell;
     var made = _katachi_spot_new(w, &p, &way);
     if (made < 0) { return 0; }
-    var s: *KatachiSpot = _katachi_spot_at(w, made);
+    var s: *_KatachiSpot = _katachi_spot_at(w, made);
     s.kind = 3;
     s.many = 3;
     s.cell = cell;
@@ -943,8 +943,8 @@ fn _katachi_triangle_corner(w: *KatachiMesher, x: *KatachiSwaps, i): i64 {
 # Puts the spot `made` among the triangles, in place of triangle `i` and those beside it that it lies beyond (as Bowyer
 # and Watson 1981 add a point to a triangulation): these go away, and it is joined with the ring around them. 1, or 0
 # when the new ones wouldn't lie on its sheets, or would go through others.
-fn _katachi_corner_put(w: *KatachiMesher, x: *KatachiSwaps, i, made): i64 {
-    var across: *KatachiIndex = _katachi_swaps_across(x);
+fn _katachi_corner_put(w: *_KatachiMesher, x: *_KatachiSwaps, i, made): i64 {
+    var across: *_KatachiIndex = _katachi_swaps_across(x);
     var gone: i64[12];                               # the triangles that go away
     var ring: i64[64];                               # the sides around them, 2 words each
     var n = 1;
@@ -977,7 +977,7 @@ fn _katachi_corner_put(w: *KatachiMesher, x: *KatachiSwaps, i, made): i64 {
     for (var k = 0; k < sides; k = k + 1) {          # a ring that touches itself would give a line four faces
         for (var q = k + 1; q < sides; q = q + 1) { if (ring[2 * k] == ring[2 * q]) { return 0; } }
     }
-    var t: KatachiTangle;
+    var t: _KatachiTangle;
     t.many = 0;
     for (var k = 0; k < sides; k = k + 1) { _katachi_tangle_put(w, &t, made, ring[2 * k], ring[2 * k + 1], -1); }
     var first: *i64 = _katachi_triangle_at(w, i);
@@ -1004,9 +1004,9 @@ fn _katachi_corner_put(w: *KatachiMesher, x: *KatachiSwaps, i, made): i64 {
 # Swaps lines between triangles as long as more of them come to lie on a sheet by it. A line can lead from one side of
 # an edge to the other through the solid, though both ends of the edge itself are there. This puts the edge in its
 # place (Kobbelt, Botsch, Schwanecke, Seidel 2001, Feature sensitive surface extraction from volume data).
-fn _katachi_triangles_swap(w: *KatachiMesher): i64 {
+fn _katachi_triangles_swap(w: *_KatachiMesher): i64 {
     var triangles: *KatachiBuf = _katachi_mesher_triangles(w);
-    var x: KatachiSwaps;
+    var x: _KatachiSwaps;
     var odd = 0;                                     # how many don't lie on a sheet
     for (var i = 0; i < triangles.len; i = i + 1) { odd = odd + _katachi_triangle_odd(w, i); }
     if (odd == 0) { return 0; }
@@ -1025,29 +1025,29 @@ fn _katachi_triangles_swap(w: *KatachiMesher): i64 {
     for (var i = 0; i < n && w.bad == KATACHI_ERR_NONE; i = i + 1) {
         if (_katachi_triangle_odd(w, i) == 1) { _katachi_triangle_corner(w, &x, i); }
     }
-    var across: *KatachiIndex = _katachi_swaps_across(&x);
+    var across: *_KatachiIndex = _katachi_swaps_across(&x);
     if (across.bad == 1) { w.bad = KATACHI_ERR_MEMORY; }
     _katachi_index_drop(across);
     return _katachi_pool_drop(_katachi_swaps_pool(&x));
 }
 
 # 1 when triangle `i` is there, touches an edge, and doesn't lie on a sheet.
-fn _katachi_triangle_odd(w: *KatachiMesher, i): i64 {
+fn _katachi_triangle_odd(w: *_KatachiMesher, i): i64 {
     var v: *i64 = _katachi_triangle_at(w, i);
     if (v[0] < 0) { return 0; }
-    var a: *KatachiSpot = _katachi_spot_at(w, v[0]);
-    var b: *KatachiSpot = _katachi_spot_at(w, v[1]);
-    var c: *KatachiSpot = _katachi_spot_at(w, v[2]);
+    var a: *_KatachiSpot = _katachi_spot_at(w, v[0]);
+    var b: *_KatachiSpot = _katachi_spot_at(w, v[1]);
+    var c: *_KatachiSpot = _katachi_spot_at(w, v[2]);
     if (a.kind < 2 && b.kind < 2 && c.kind < 2) { return 0; }        # no edge is near
     return _katachi_spots_lie(w, v[0], v[1], v[2]) < 1.5;
 }
 
 # The sheet that triangle `i` lies on, of those that all its corners are on the one that it fits best, or -1.
-fn _katachi_triangle_sheet(w: *KatachiMesher, i): i64 {
+fn _katachi_triangle_sheet(w: *_KatachiMesher, i): i64 {
     var v: *i64 = _katachi_triangle_at(w, i);
-    var a: *KatachiSpot = _katachi_spot_at(w, v[0]);
-    var b: *KatachiSpot = _katachi_spot_at(w, v[1]);
-    var c: *KatachiSpot = _katachi_spot_at(w, v[2]);
+    var a: *_KatachiSpot = _katachi_spot_at(w, v[0]);
+    var b: *_KatachiSpot = _katachi_spot_at(w, v[1]);
+    var c: *_KatachiSpot = _katachi_spot_at(w, v[2]);
     var n: f64[3];
     var best: f64 = 0.0;
     var found = -1;
@@ -1066,7 +1066,7 @@ fn _katachi_triangle_sheet(w: *KatachiMesher, i): i64 {
 
 # Notes for each line between two spots on edges the sheet of the triangle on its left: at `across`, by its two ends in
 # order.
-fn _katachi_lines_sheets(w: *KatachiMesher, across: *KatachiIndex): i64 {
+fn _katachi_lines_sheets(w: *_KatachiMesher, across: *_KatachiIndex): i64 {
     var triangles: *KatachiBuf = _katachi_mesher_triangles(w);
     _katachi_index(across);
     for (var i = 0; i < triangles.len; i = i + 1) {
@@ -1074,8 +1074,8 @@ fn _katachi_lines_sheets(w: *KatachiMesher, across: *KatachiIndex): i64 {
         if (v[0] < 0) { continue; }
         var sheet = -2;                              # not looked for yet
         for (var j = 0; j < 3; j = j + 1) {
-            var a: *KatachiSpot = _katachi_spot_at(w, v[j]);
-            var b: *KatachiSpot = _katachi_spot_at(w, v[(j + 1) % 3]);
+            var a: *_KatachiSpot = _katachi_spot_at(w, v[j]);
+            var b: *_KatachiSpot = _katachi_spot_at(w, v[(j + 1) % 3]);
             if (a.kind < 2 || b.kind < 2) { continue; }
             if (sheet == -2) { sheet = _katachi_triangle_sheet(w, i); }
             if (sheet >= 0) { _katachi_index_put(across, v[j] | (v[(j + 1) % 3] << 30), sheet); }
@@ -1086,9 +1086,9 @@ fn _katachi_lines_sheets(w: *KatachiMesher, across: *KatachiIndex): i64 {
 
 # 1 when the light breaks at the line from a to b: the triangles on its two sides lie on two sheets, and these meet at
 # more than 30 degrees there.
-fn _katachi_line_sharp(w: *KatachiMesher, across: *KatachiIndex, a, b): i64 {
-    var s: *KatachiSpot = _katachi_spot_at(w, a);
-    var t: *KatachiSpot = _katachi_spot_at(w, b);
+fn _katachi_line_sharp(w: *_KatachiMesher, across: *_KatachiIndex, a, b): i64 {
+    var s: *_KatachiSpot = _katachi_spot_at(w, a);
+    var t: *_KatachiSpot = _katachi_spot_at(w, b);
     if (s.kind < 2 || t.kind < 2) { return 0; }
     var one = _katachi_index_get(across, a | (b << 30));
     var two = _katachi_index_get(across, b | (a << 30));

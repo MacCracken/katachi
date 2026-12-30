@@ -59,12 +59,12 @@ fn wrong_numbers(m: *KatachiMesh): i64 {
     _katachi_cut(m, normals.faces, cut);
     var done = _katachi_words(katachi_materials(m) + 1);
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
-        var p: *KatachiPart = _katachi_part_at(m, i);
+        var p: *_KatachiPart = _katachi_part_at(m, i);
         var list = _sr_jg(_sr_gl_item(SR_GL_C_MESHES, i - 1), "primitives");
         var primitive = 0;
         memset(done, 0, 8 * (katachi_materials(m) + 1));
         for (var from = p.first_face; from < p.first_face + p.faces; from = from + 1) {
-            var begin: *KatachiFace = _katachi_face_at(m, from);
+            var begin: *_KatachiFace = _katachi_face_at(m, from);
             if (load64(done + 8 * begin.material) == 1) { continue; }
             store64(done + 8 * begin.material, 1);
             var one = _sr_jat(list, primitive);
@@ -79,7 +79,7 @@ fn wrong_numbers(m: *KatachiMesh): i64 {
             var fours = _sr_gl_rd;
             var at = 0;
             for (var k = from; k < p.first_face + p.faces; k = k + 1) {
-                var f: *KatachiFace = _katachi_face_at(m, k);
+                var f: *_KatachiFace = _katachi_face_at(m, k);
                 if (f.material != begin.material) { continue; }
                 for (var j = 0; j < 3 * (f.count - 2); j = j + 1) {
                     var v = _katachi_corner_vertex(m, cut[3 * _katachi_first_triangle(f, k) + j]);
@@ -137,7 +137,7 @@ fn main() {
     test_group("two materials in one part");
     var red = katachi_material(&m, "red", 0xFF0000, 0.0, 0.5);
     katachi_box(&m, "box", 1.0, 1.0, 1.0);
-    var f: *KatachiFace = _katachi_face_at(&m, 1);
+    var f: *_KatachiFace = _katachi_face_at(&m, 1);
     f.material = red;
     f = _katachi_face_at(&m, 4);
     f.material = red;

@@ -125,10 +125,10 @@ fn sky(m: *KatachiMesh) {
 # Turns every face of the first part around.
 fn turn_inside_out(m: *KatachiMesh) {
     for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
-        var f: *KatachiFace = _katachi_face_of(m, 1, k);
+        var f: *_KatachiFace = _katachi_face_of(m, 1, k);
         for (var i = 0; i < f.count / 2; i = i + 1) {
-            var a: *KatachiCorner = _katachi_corner_at(m, f.first + i);
-            var b: *KatachiCorner = _katachi_corner_at(m, f.first + f.count - 1 - i);
+            var a: *_KatachiCorner = _katachi_corner_at(m, f.first + i);
+            var b: *_KatachiCorner = _katachi_corner_at(m, f.first + f.count - 1 - i);
             var v = a.vertex;
             a.vertex = b.vertex;
             b.vertex = v;
@@ -188,7 +188,7 @@ fn sun(m: *KatachiMesh) {
             var next = (there + 1) % katachi_face_corners(m, 1, other);
             var a: f64 = katachi_face_light(m, 1, k, i);
             var b: f64 = katachi_face_light(m, 1, other, next);
-            if (katachi_edge_sharp(m, &l, 1, k, i) == 1) { apart = apart + (a != b); } else { same = same + (a == b); }
+            if (katachi_edge_sharp(m, &l, k, i) == 1) { apart = apart + (a != b); } else { same = same + (a == b); }
         }
     }
     katachi_links_drop(&l);
@@ -199,7 +199,7 @@ fn sun(m: *KatachiMesh) {
 # The tree against looking at everything.
 fn tree(m: *KatachiMesh) {
     var normals: KatachiNormals;
-    var t: KatachiTree;
+    var t: _KatachiTree;
     test_group("what a ray meets first");
     katachi_drop(m);
     katachi_torus(m, "ring", 1.0, 0.3, 24, 12);

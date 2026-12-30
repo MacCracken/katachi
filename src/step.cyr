@@ -27,7 +27,7 @@ struct KatachiStep { call; off; note; args; }
 # first step that has changed since the list was played last (src/live.cyr).
 struct KatachiSteps { steps: KatachiBuf; sliders: KatachiParams; title; error; at; key; line; about; why; stale; }
 
-const KATACHI_MAX_LISTED = 65536;
+const KATACHI_MAX_LIST_STEPS = 65536;
 
 fn _katachi_steps_buf(s: *KatachiSteps): *KatachiBuf { var p = s; return p + offsetof(KatachiSteps, steps); }
 
@@ -273,7 +273,7 @@ fn katachi_steps_step(s: *KatachiSteps, i): *KatachiStep {
 fn katachi_steps_add(s: *KatachiSteps, a: *KatachiStep): i64 {
     var bad = KATACHI_ERR_NONE;
     if (a.args == 0) { bad = KATACHI_ERR_STEP; }
-    if (katachi_steps_count(s) >= KATACHI_MAX_LISTED) { bad = KATACHI_ERR_COUNT; }
+    if (katachi_steps_count(s) >= KATACHI_MAX_LIST_STEPS) { bad = KATACHI_ERR_COUNT; }
     var to = 0;
     if (bad == KATACHI_ERR_NONE) {
         to = _katachi_buf_add(_katachi_steps_buf(s), 1, sizeof(KatachiStep));
@@ -313,13 +313,13 @@ fn _katachi_slider_name_ok(name): i64 {
     return _katachi_formula_name_ok(name);
 }
 
-# Adds a slider at the end: `value` is where it stands, from `least` to `most`, `whole` is 1 for one that has only whole
+# Adds a slider at the end: `value` is where it stands, from `low` to `high`, `whole` is 1 for one that has only whole
 # numbers, and `help` says what it is for, or is 0. The texts are copied. An error code: KATACHI_ERR_NAME for a name
 # that formulas can't have, and KATACHI_ERR_PARAM_TWICE for one that is there, or a value outside its range.
-fn katachi_slider(s: *KatachiSteps, name: cstring, value: f64, least: f64, most: f64, whole, help: cstring): i64 {
+fn katachi_slider(s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64, whole, help: cstring): i64 {
     if (_katachi_slider_name_ok(name) == 0) { return KATACHI_ERR_NAME; }
     if (whole == 1) {
-        if (_katachi_whole(value) == 0 || _katachi_whole(least) == 0 || _katachi_whole(most) == 0) {
+        if (_katachi_whole(value) == 0 || _katachi_whole(low) == 0 || _katachi_whole(high) == 0) {
             return KATACHI_ERR_PARAM_VALUE;
         }
     }
@@ -329,7 +329,7 @@ fn katachi_slider(s: *KatachiSteps, name: cstring, value: f64, least: f64, most:
     var own = _katachi_copy_text(name);
     var say = _katachi_copy_text(text);
     var bad = KATACHI_ERR_MEMORY;
-    if (own != 0 && say != 0) { bad = _katachi_declare(p, own, value + 0.0, least + 0.0, most + 0.0, say, whole == 1); }
+    if (own != 0 && say != 0) { bad = _katachi_declare(p, own, value + 0.0, low + 0.0, high + 0.0, say, whole == 1); }
     p.error = KATACHI_ERR_NONE;                      # the list is as it was
     if (bad == KATACHI_ERR_NONE) { return bad; }
     if (own != 0) { fl_free(own); }
@@ -415,11 +415,16 @@ fn _katachi_explain_about(s: *KatachiSteps, out: *KatachiBuf): i64 {
 }
 
 # Says at the end of `out` what went wrong and where, such as "step 4, bevel_chosen, width: the formula can't be worked
-# out: widht (there is no slider with this name)". Steps are counted from 1 there. 1, or 0 when memory is refused.
+# out: widht (there is no slider with this name)". Steps are counted from 1 there. After the
+# text there is a 0 that `out` doesn't count, so that out.ptr can be used as it is. An error code: only
+# KATACHI_ERR_MEMORY can happen.
 fn katachi_steps_explain(s: *KatachiSteps, out: *KatachiBuf): i64 {
     var ok = _katachi_explain_where(s, out) * _katachi_add_text(out, katachi_error_text(s.error));
     if (s.about != 0) { ok = ok * _katachi_add_text(out, ": "); }
-    return ok * _katachi_explain_about(s, out);
+    ok = ok * _katachi_explain_about(s, out);
+    if (ok == 0 || _katachi_buf_bytes(out, "\0", 1) == 0) { return KATACHI_ERR_MEMORY; }
+    out.len = out.len - 1;
+    return KATACHI_ERR_NONE;
 }
 
 # Notes the error of the list in the mesh, and what it is about: `file` before it, unless that is 0.

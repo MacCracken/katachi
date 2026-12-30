@@ -22,7 +22,7 @@ const KATACHI_MAX_LEVELS = 8;
 # the edge that starts there. The rest are 4 f64 for each vertex: middles, the sum of the middles of its faces, and how
 # many; along, that of its edges; creases, the sum of the other ends of its sharp ones. On each edge: ends, the sum of
 # its ends and of the middles of its faces, and how many faces; sharp, a word, 1 when it is.
-struct KatachiLevel { memory; edges; middles; along; creases; ends; sharp; many; }
+struct _KatachiLevel { memory; edges; middles; along; creases; ends; sharp; many; }
 
 fn _katachi_level_at(rows, i): *f64 { return rows + 32 * i; }
 
@@ -37,15 +37,15 @@ fn _katachi_level_add(rows, i, x: *f64): i64 {
 # Numbers the edges of `part` from 0, in the order in which its corners first come to them, into a word for each corner
 # at `ids`. How many there are, or -1 when memory is refused.
 fn _katachi_edge_numbers(m: *KatachiMesh, part, n, ids: *i64): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
-    var begin: *KatachiFace = _katachi_face_at(m, p.first_face);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    var begin: *_KatachiFace = _katachi_face_at(m, p.first_face);
     var keys: *i64 = _katachi_i64s(_katachi_words(n));
     var order: *i64 = _katachi_i64s(_katachi_words(n));
     var spare = _katachi_words(n);
     var many = -1;
     if (keys != 0 && order != 0 && spare != 0) {
         for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
-            var f: *KatachiFace = _katachi_face_at(m, k);
+            var f: *_KatachiFace = _katachi_face_at(m, k);
             for (var i = f.first; i < f.first + f.count; i = i + 1) {
                 var a = _katachi_corner_vertex(m, i);
                 var b = _katachi_corner_vertex(m, _katachi_next(f, i));
@@ -77,8 +77,8 @@ fn _katachi_edge_numbers(m: *KatachiMesh, part, n, ids: *i64): i64 {
 
 # Gathers what is around the vertices and edges of part 1 of `m`, whose faces have `n` corners. An error code, and the
 # face at `which`.
-fn _katachi_level_gather(m: *KatachiMesh, l: *KatachiLevel, n, which: *i64): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, 1);
+fn _katachi_level_gather(m: *KatachiMesh, l: *_KatachiLevel, n, which: *i64): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, 1);
     # Not more edges than corners.
     l.memory = _katachi_words(2 * n + 4 * n + 12 * p.vertices);
     if (l.memory == 0) { return KATACHI_ERR_MEMORY; }
@@ -98,12 +98,12 @@ fn _katachi_level_gather(m: *KatachiMesh, l: *KatachiLevel, n, which: *i64): i64
     var half: f64[3];
     var before: f64[3];
     for (var k = 0; k < p.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         which[0] = k;
         katachi_face_middle(m, 1, k, &middle);
         if (_katachi_face_normal(m, f, &normal) == 0) { return KATACHI_ERR_FLAT; }
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
-            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var c: *_KatachiCorner = _katachi_corner_at(m, i);
             var v: *f64 = _katachi_vertex_at(m, c.vertex);
             var w: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, _katachi_next(f, i)));
             var u: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, _katachi_before(f, i)));
@@ -126,7 +126,7 @@ fn _katachi_level_gather(m: *KatachiMesh, l: *KatachiLevel, n, which: *i64): i64
     # Once for each edge, by the corner that has it first.
     var next = 0;
     for (var k = 0; k < p.faces; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
             if (ids[i] != next) { continue; }
             var a = _katachi_corner_vertex(m, i);
@@ -150,8 +150,8 @@ fn _katachi_level_gather(m: *KatachiMesh, l: *KatachiLevel, n, which: *i64): i64
 }
 
 # Where vertex `v` goes, at `out`.
-fn _katachi_level_vertex(m: *KatachiMesh, l: *KatachiLevel, v, out: *f64): i64 {
-    var at: *KatachiVertex = _katachi_vertex_at(m, v);
+fn _katachi_level_vertex(m: *KatachiMesh, l: *_KatachiLevel, v, out: *f64): i64 {
+    var at: *_KatachiVertex = _katachi_vertex_at(m, v);
     var p: *f64 = _katachi_vertex_at(m, v);
     var q: *f64 = _katachi_level_at(l.middles, v);
     var r: *f64 = _katachi_level_at(l.along, v);
@@ -167,17 +167,17 @@ fn _katachi_level_vertex(m: *KatachiMesh, l: *KatachiLevel, v, out: *f64): i64 {
 
 # Makes the next level of part 1 of `m`, its only one, in place. An error code, and the face at `which`.
 fn _katachi_level(m: *KatachiMesh, which: *i64): i64 {
-    var l: KatachiLevel;
-    var d: KatachiDraft;
+    var l: _KatachiLevel;
+    var d: _KatachiDraft;
     var x: f64[3];
-    memset(&l, 0, sizeof(KatachiLevel));
-    memset(&d, 0, sizeof(KatachiDraft));
-    var p: *KatachiPart = _katachi_part_at(m, 1);
+    memset(&l, 0, sizeof(_KatachiLevel));
+    memset(&d, 0, sizeof(_KatachiDraft));
+    var p: *_KatachiPart = _katachi_part_at(m, 1);
     var corners: *KatachiBuf = _katachi_corners(m);
     var old = p.vertices;
     var bad = _katachi_level_gather(m, &l, corners.len, which);
     for (var v = 0; v < old && bad == KATACHI_ERR_NONE; v = v + 1) {
-        var at: *KatachiVertex = _katachi_vertex_at(m, v);
+        var at: *_KatachiVertex = _katachi_vertex_at(m, v);
         _katachi_level_vertex(m, &l, v, &x);
         _katachi_draft_vertex(&d, x[0], x[1], x[2], at.peak);
         bad = d.bad;
@@ -194,21 +194,21 @@ fn _katachi_level(m: *KatachiMesh, which: *i64): i64 {
     }
     var ids: *i64 = _katachi_i64s(l.edges);
     for (var k = 0; k < p.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
+        var f: *_KatachiFace = _katachi_face_at(m, k);
         var u: f64 = 0.0;
         var v: f64 = 0.0;
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
-            var c: *KatachiCorner = _katachi_corner_at(m, i);
+            var c: *_KatachiCorner = _katachi_corner_at(m, i);
             u = u + c.u;
             v = v + c.v;
         }
         u = u / f64_from(f.count);
         v = v / f64_from(f.count);
         for (var i = f.first; i < f.first + f.count && bad == KATACHI_ERR_NONE; i = i + 1) {
-            var c: *KatachiCorner = _katachi_corner_at(m, i);
-            var next: *KatachiCorner = _katachi_corner_at(m, _katachi_next(f, i));
+            var c: *_KatachiCorner = _katachi_corner_at(m, i);
+            var next: *_KatachiCorner = _katachi_corner_at(m, _katachi_next(f, i));
             var before = _katachi_before(f, i);
-            var last: *KatachiCorner = _katachi_corner_at(m, before);
+            var last: *_KatachiCorner = _katachi_corner_at(m, before);
             _katachi_draft_face(&d, f.material);
             _katachi_draft_corner(&d, c.vertex, c.sharp, c.u, c.v);
             _katachi_draft_corner(&d, old + ids[i], 0, (c.u + next.u) / 2.0, (c.v + next.v) / 2.0);
@@ -247,11 +247,11 @@ fn katachi_subdivide(m: *KatachiMesh, part, levels): i64 {
     if (katachi_part_faces(m, part) == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, part, -1); }
     # The levels are made in a mesh of their own, so that the last one can fail and nothing has happened.
     var own: KatachiMesh;
-    var d: KatachiDraft;
+    var d: _KatachiDraft;
     var which: i64[1];
     which[0] = -1;
     katachi_init(&own);
-    memset(&d, 0, sizeof(KatachiDraft));
+    memset(&d, 0, sizeof(_KatachiDraft));
     if (katachi_part(&own, "levels") == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
     var bad = KATACHI_ERR_MEMORY;
     if (_katachi_draft_old_vertices(m, part, &d) == 1) {

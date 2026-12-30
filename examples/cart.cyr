@@ -38,13 +38,13 @@ fn tub(m: *KatachiMesh, half: f64, rim: f64, bed: f64, long: f64) {
     var o: KatachiPath;
     katachi_path_init(&o);
     var r: f64 = f64_sqrt(2.0);                      # a corner of a square is this much further out than a side
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 0.83 * r, 0.0);
-    katachi_to(&o, 0.83 * r, 0.44);
-    katachi_to(&o, 0.86 * r, 0.44);
-    katachi_to(&o, r, rim);
-    katachi_to(&o, 0.78 * r, bed);
-    katachi_to(&o, 0.0, bed);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 0.83 * r, 0.0);
+    katachi_path_to(&o, 0.83 * r, 0.44);
+    katachi_path_to(&o, 0.86 * r, 0.44);
+    katachi_path_to(&o, r, rim);
+    katachi_path_to(&o, 0.78 * r, bed);
+    katachi_path_to(&o, 0.0, bed);
     var part = katachi_lathe(m, "tub", &o, 4);
     katachi_path_drop(&o);
     katachi_turn(m, part, KATACHI_Y, 45.0);
@@ -82,10 +82,10 @@ fn rider(m: *KatachiMesh, name: cstring, low: f64, chest: f64, top: f64) {
         outlines[i] = &forms + i * sizeof(KatachiPath);
         katachi_path_init(outlines[i]);
     }
-    katachi_rectangle(outlines[0], 0.0, 0.0, 0.52, 0.36);
-    katachi_rectangle(outlines[1], 0.0, 0.0, 0.84, 0.44);
-    katachi_rectangle(outlines[2], 0.0, 0.0, 0.44, 0.4);
-    katachi_rectangle(outlines[3], 0.0, 0.0, 0.4, 0.36);
+    katachi_path_rectangle(outlines[0], 0.0, 0.0, 0.52, 0.36);
+    katachi_path_rectangle(outlines[1], 0.0, 0.0, 0.84, 0.44);
+    katachi_path_rectangle(outlines[2], 0.0, 0.0, 0.44, 0.4);
+    katachi_path_rectangle(outlines[3], 0.0, 0.0, 0.4, 0.36);
     at[0] = low;
     at[1] = chest;
     at[2] = chest + 0.12;

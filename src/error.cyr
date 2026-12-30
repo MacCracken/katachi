@@ -34,7 +34,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_ROOM = 25;           # a picture with too few texels for its pieces and the gaps between them
     KATACHI_ERR_SOLID = 26;          # no such solid, one that is part of another, or one with nothing left
     KATACHI_ERR_STEP = 27;           # no such call, or a step without what it needs, or with what it can't have
-    KATACHI_ERR_KNOWN = 28;          # nothing with that name, or two things with it
+    KATACHI_ERR_UNKNOWN = 28;          # nothing with that name, or two things with it
     KATACHI_ERR_FORMULA = 29;        # a formula that can't be worked out
     KATACHI_ERR_STEPS_FILE = 30;     # a file of steps that isn't one
     KATACHI_ERR_READ = 31;           # a file that can't be read
@@ -87,7 +87,7 @@ fn katachi_error_text(code): cstring {
     if (code == KATACHI_ERR_STEP) {
         return "there is no such call, or it needs something that isn't there, or doesn't take this";
     }
-    if (code == KATACHI_ERR_KNOWN) { return "there is nothing with this name, or something else has it already"; }
+    if (code == KATACHI_ERR_UNKNOWN) { return "there is nothing with this name, or something else has it already"; }
     if (code == KATACHI_ERR_FORMULA) { return "the formula can't be worked out"; }
     if (code == KATACHI_ERR_STEPS_FILE) { return "this is no list of steps in CYML or TOML"; }
     if (code == KATACHI_ERR_READ) { return "the file can't be read"; }

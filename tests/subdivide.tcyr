@@ -64,7 +64,7 @@ fn rest(m: *KatachiMesh, l: *KatachiLinks, v, out: *f64): i64 {
             katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, (i + 1) % 4), &p);
             hvec3d_add(&e, &e, &p);
             var last = katachi_edge_faces(l, k, (i + 3) % 4) == 1;   # at a rim one more edge arrives here
-            if (katachi_edge_sharp(m, l, 1, k, i) == 1 || katachi_edge_faces(l, k, i) != 2) {
+            if (katachi_edge_sharp(m, l, k, i) == 1 || katachi_edge_faces(l, k, i) != 2) {
                 creases = creases + 1;
                 hvec3d_add(&s, &s, &p);
             }
@@ -193,7 +193,7 @@ fn made(m: *KatachiMesh, c: *KatachiChoice) {
     var uv: f64[2];
     var sharp = 0;
     for (var k = 0; k < 96; k = k + 1) {
-        for (var i = 0; i < 4; i = i + 1) { sharp = sharp + katachi_edge_sharp(m, 0, 1, k, i); }
+        for (var i = 0; i < 4; i = i + 1) { sharp = sharp + marked_here(m, 1, k, i); }
         if (k >= 16) { continue; }                   # the front
         for (var i = 0; i < 4; i = i + 1) {
             katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
@@ -332,7 +332,7 @@ fn refuse(m: *KatachiMesh, c: *KatachiChoice) {
     assert_eq(katachi_soften_chosen(m, c), KATACHI_ERR_NONE, "the upper rim of a box");
     var sharp = 0;
     for (var k = 0; k < 6; k = k + 1) {
-        for (var i = 0; i < 4; i = i + 1) { sharp = sharp + katachi_edge_sharp(m, 0, 1, k, i); }
+        for (var i = 0; i < 4; i = i + 1) { sharp = sharp + marked_here(m, 1, k, i); }
     }
     assert_eq(sharp, 16, "...is soft from both sides, and nothing else is");
     look(m, c, 0.0, 1.0, 0.0);

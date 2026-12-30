@@ -33,12 +33,12 @@ A sketch of the source; [examples/](../../examples/) has models to run:
 fn cup(m, p) {
     var o: KatachiPath;                                  # half the wall's cross-section, inside and outside
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 0.030, 0.0);
-    katachi_to(&o, 0.034, katachi_param(p, "height"));
-    katachi_to(&o, 0.031, katachi_param(p, "height"));
-    katachi_to(&o, 0.027, 0.004);
-    katachi_to(&o, 0.0, 0.004);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 0.030, 0.0);
+    katachi_path_to(&o, 0.034, katachi_param(p, "height"));
+    katachi_path_to(&o, 0.031, katachi_param(p, "height"));
+    katachi_path_to(&o, 0.027, 0.004);
+    katachi_path_to(&o, 0.0, 0.004);
     katachi_lathe(m, "cup", &o, 48);
     return katachi_path_drop(&o);
 }
