@@ -1,0 +1,703 @@
+# bevel.tcyr — taking edges off. What is left has a volume that can be worked out, and what is round lies on a cylinder
+# or a ball.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# A new mesh in `m` with a box of 2 by 1 by 3, and all of its edges in `c`.
+fn box(m: *KatachiMesh, c: *KatachiChoice) {
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    return katachi_choose_edges(m, 1, c);
+}
+
+# The volume of the first part; or 0 when it isn't closed.
+fn volume(m: *KatachiMesh): f64 {
+    var now: Measure;
+    measure(m, 1, 1, &now);
+    if (now.open != 0 || now.twice != 0) { return 0.0; }
+    return now.volume;
+}
+
+# What `steps` steps of width 1 take from a square corner: its area at `out`, and that times its middle's distance from
+# one of the two sides. The corner is at the origin, the arc's middle at (1, 1).
+fn taken(steps, out: *f64): i64 {
+    var area: f64 = 0.0;
+    var moment: f64 = 0.0;
+    var x: f64 = 0.0;
+    var y: f64 = 1.0;
+    for (var j = 1; j <= steps; j = j + 1) {         # triangles from the corner to each piece of the arc
+        var turn: f64 = 1.5707963267948966 * f64_from(j) / f64_from(steps);
+        var u: f64 = 1.0 - ganita_f64_cos_cr(turn);
+        var v: f64 = 1.0 - ganita_f64_sin_cr(turn);
+        var t: f64 = (y * u - x * v) / 2.0;
+        area = area + t;
+        moment = moment + t * (x + u) / 3.0;
+        x = u;
+        y = v;
+    }
+    out[0] = area;
+    out[1] = moment;
+    return 0;
+}
+
+# Asks for a bevel that is refused with `code`, which has to change nothing and give an empty choice.
+fn refused(m: *KatachiMesh, c: *KatachiChoice, width: f64, steps, code, what: cstring) {
+    var k: KatachiBuf;
+    var made: KatachiChoice;
+    var had = katachi_chosen(c);
+    keep(m, &k);
+    assert_eq(katachi_bevel_chosen(m, c, width, steps, &made), code, what);
+    assert(unchanged(m, &k) == 1 && katachi_chosen(&made) == 0 && katachi_chosen(c) == had, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&made);
+    return katachi_buf_drop(&k);
+}
+
+# How far the vertices of a box of 2 by 1 by 3, rounded by 0.25, are off the surface that is 0.25 away from a box of
+# 1.5 by 0.5 by 2.5.
+fn rounded(m: *KatachiMesh): f64 {
+    var off: f64 = 0.0;
+    var p: f64[3];
+    for (var v = 0; v < katachi_part_vertices(m, 1); v = v + 1) {
+        katachi_vertex_place(m, 1, v, &p);
+        var x: f64 = f64_abs(p[0]) - 0.75;
+        var y: f64 = f64_abs(p[1]) - 0.25;
+        var z: f64 = f64_abs(p[2]) - 1.25;
+        var far: f64 = f64_abs(f64_sqrt(x * x + y * y + z * z) - 0.25);
+        if (x < -0.000000001 || y < -0.000000001 || z < -0.000000001) { far = 1.0; }
+        if (far > off) { off = far; }
+    }
+    return off;
+}
+
+# How many vertices of the first part lie outside of the plane of one of its faces: 0 for a convex body.
+fn hollow(m: *KatachiMesh): i64 {
+    var n = 0;
+    var p: f64[3];
+    var o: f64[3];
+    var q: f64[3];
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        katachi_face_looks(m, 1, k, &p);
+        katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, 0), &o);
+        for (var v = 0; v < katachi_part_vertices(m, 1); v = v + 1) {
+            katachi_vertex_place(m, 1, v, &q);
+            var far: f64 = (q[0] - o[0]) * p[0] + (q[1] - o[1]) * p[1] + (q[2] - o[2]) * p[2];
+            if (far > 0.000000001) { n = n + 1; }
+        }
+    }
+    return n;
+}
+
+# Boxes: corners of three edges, ends, and mitres.
+fn boxes(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var cut: f64[2];
+    var p: f64[3];
+    test_group("all edges of a box, flat");
+    box(m, c);
+    assert_eq(katachi_bevel_chosen(m, c, 0.25, 1, w), KATACHI_ERR_NONE, "a chamfer of 0.25");
+    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 2426, "6 + 12 + 8 faces");
+    # Each edge loses a prism of w²/2 between the corners, where a cube of w keeps the sixth part beyond x + y + z =
+    # 2·w.
+    assert_close(volume(m), 6.0 - 0.03125 * (24.0 - 24.0 * 0.25) - 8.0 * 5.0 / 6.0 * 0.015625, 10, "its volume");
+    assert_eq(katachi_chosen(w) * 100 + katachi_chosen_face(w, 0), 2006, "twenty new faces, behind the old ones");
+    assert_eq(found(m, KATACHI_ALL) + hollow(m), 0, "check finds nothing, and it is convex");
+    var same = 1;
+    for (var k = 0; k < 6; k = k + 1) {
+        katachi_face_middle(m, 1, k, &p);
+        var far: f64 = f64_abs(p[0]) + f64_abs(p[1]) + f64_abs(p[2]);
+        if (katachi_face_corners(m, 1, k) != 4 || (far != 1.0 && far != 0.5 && far != 1.5)) { same = 0; }
+    }
+    assert_eq(same, 1, "the six sides keep their numbers and their middles");
+    # The triangles at the corners have no fourth edge, which counts -1.
+    var all = marks(m, w, 0) + marks(m, w, 1) + marks(m, w, 2) + marks(m, w, 3);
+    assert_eq(all, 12 * 4 + 8 * 3 - 8, "all edges are sharp");
+    katachi_choice_drop(w);
+
+    test_group("all edges of a box, round");
+    box(m, c);
+    katachi_turn(m, 1, KATACHI_Y, 30.0);
+    assert_eq(katachi_bevel_chosen(m, c, 0.25, 4, w), KATACHI_ERR_NONE, "in four steps");
+    assert_eq(katachi_part_vertices(m, 1), 8 * 15, "fifteen vertices for each corner");
+    assert_eq(katachi_chosen(w), 12 * 4 + 8 * 16, "four faces along each edge, sixteen triangles at each corner");
+    assert_eq(found(m, KATACHI_ALL) + hollow(m), 0, "check finds nothing, and it is convex");
+    katachi_turn(m, 1, KATACHI_Y, -30.0);
+    assert(rounded(m) < 0.000000000000001, "every vertex lies on the ball that touches three sides");
+    var n: KatachiNormals;
+    var worst: f64 = 0.0;
+    katachi_normals(m, &n);
+    for (var i = 0; i < 24; i = i + 1) {             # the corners of the six sides
+        var d: *f64 = _katachi_f64s(n.corners + 24 * i);
+        var own: *f64 = _katachi_f64s(n.faces + 24 * (i / 4));
+        for (var k = 0; k < 3; k = k + 1) { if (f64_abs(d[k] - own[k]) > worst) { worst = f64_abs(d[k] - own[k]); } }
+    }
+    katachi_normals_drop(&n);
+    assert(worst < 0.000000000000001, "its sides are lit as flat as they are");
+    katachi_choice_drop(w);
+    box(m, c);                                       # a room has only inner edges: the same box, turned inside out
+    _katachi_flip(m, 1);
+    assert_eq(katachi_bevel_chosen(m, c, 0.25, 4, w), KATACHI_ERR_NONE, "all edges of a room");
+    assert(rounded(m) < 0.000000000000001, "...are round in the same way");
+    katachi_choice_drop(w);
+    box(m, c);
+    katachi_bevel_chosen(m, c, 0.25, 24, 0);
+    taken(24, &cut);
+    var ball: f64 = 4.0 / 3.0 * 3.141592653589793 * 0.015625;
+    var most: f64 = 6.0 - 0.0625 * cut[0] * (24.0 - 24.0 * 0.25) - 0.125 + ball;
+    var got: f64 = volume(m);
+    assert(got < most && most - got < 0.0003, "in 24 steps its corners are a ball, but for a third of a thousandth");
+
+    test_group("the upright edges, which end at the lids");
+    for (var steps = 1; steps < 6; steps = steps + 2) {
+        box(m, c);
+        katachi_keep_running(m, c, 0.0, 1.0, 0.0, 1.0);
+        katachi_bevel_chosen(m, c, 0.25, steps, w);
+        taken(steps, &cut);
+        assert_close(volume(m), 6.0 - 4.0 * 0.0625 * cut[0], 10, "a prism, by its formula");
+        assert_eq(katachi_part_faces(m, 1), 6 + 4 * steps, "with this many faces");
+        assert_eq(katachi_part_vertices(m, 1), 8 + 8 * steps, "...and vertices");
+        assert_eq(katachi_face_corners(m, 1, 4), 4 + 4 * steps, "the lid has the corners in its outline");
+        assert_eq(found(m, KATACHI_ALL) + hollow(m), 0, "nothing wrong, and convex");
+        assert_eq(marks(m, w, 1) + marks(m, w, 3), 8 * steps, "the lids are as sharp as they were");
+        katachi_choice_drop(w);
+    }
+
+    test_group("the rim of the top, with mitres");
+    for (var steps = 1; steps < 6; steps = steps + 2) {
+        for (var frame = 0; frame < 2; frame = frame + 1) {
+            box(m, c);
+            if (frame == 1) {                        # with a frame in the top, two flat neighbours meet at each corner
+                look(m, w, 0.0, 1.0, 0.0);
+                katachi_inset_chosen(m, w, KATACHI_COAT, 0.375, 0);
+                katachi_choice_drop(w);
+            }
+            katachi_choice_drop(c);
+            katachi_choose_edges(m, 1, c);
+            katachi_keep_bent(m, c, 80.0, 100.0);
+            katachi_keep_farthest(m, c, 0.0, 1.0, 0.0);
+            assert_eq(katachi_chosen(c), 4, "the four upper edges");
+            assert_eq(katachi_bevel_chosen(m, c, 0.25, steps, w), KATACHI_ERR_NONE, "...are taken off");
+            taken(steps, &cut);
+            # At the depth x a strip is shorter by twice x: 10 m of edges, and eight ends.
+            assert_close(volume(m), 6.0 - 0.0625 * cut[0] * 10.0 + 8.0 * 0.015625 * cut[1], 10, "by the formula");
+            assert_eq(katachi_chosen(w), 4 * steps, "four strips, and nothing at the corners");
+            assert_eq(found(m, KATACHI_ALL), 0, "nothing wrong");
+            assert_eq(marks(m, w, 1), 4 * steps, "the mitres go on from the upright edges, which are sharp");
+            katachi_choice_drop(w);
+        }
+    }
+    return 0;
+}
+
+# Round rims, inner edges, and angles that aren't right.
+fn others(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var cut: f64[2];
+    var p: f64[3];
+    var pi: f64 = 3.141592653589793;
+    test_group("the rims of a cylinder");
+    for (var sides = 8; sides < 25; sides = sides + 16) {
+        katachi_choice_drop(c);
+        katachi_drop(m);
+        katachi_cylinder(m, "log", 1.0, 1.0, sides);
+        katachi_choose_edges(m, 1, c);
+        katachi_keep_bent(m, c, 80.0, 100.0);
+        assert_eq(katachi_bevel_chosen(m, c, 0.125, 3, w), KATACHI_ERR_NONE, "both rims of a cylinder");
+        var want: f64 = frustum(sides, 1.0, 1.0, 0.75);
+        for (var j = 0; j < 3; j = j + 1) {          # from ring to ring; its sides draw back by x, its corners by more
+            var a: f64 = pi / 6.0 * f64_from(j);
+            var b: f64 = pi / 6.0 * f64_from(j + 1);
+            var r: f64 = 1.0 - 0.125 * (1.0 - ganita_f64_cos_cr(a)) / ganita_f64_cos_cr(pi / f64_from(sides));
+            var s: f64 = 1.0 - 0.125 * (1.0 - ganita_f64_cos_cr(b)) / ganita_f64_cos_cr(pi / f64_from(sides));
+            want = want + 2.0 * frustum(sides, r, s, 0.125 * (ganita_f64_sin_cr(b) - ganita_f64_sin_cr(a)));
+        }
+        assert_close(volume(m), want, 100, "ring by ring, by the formula");
+        assert_eq(marks(m, w, 0) + marks(m, w, 1) + marks(m, w, 2) + marks(m, w, 3), 0, "it is round all over");
+        assert_eq(found(m, KATACHI_ALL) + hollow(m), 0, "nothing wrong, and convex");
+        # The light: the lids look up all over, and the sides straight away from the axis, as if nothing had happened.
+        var n: KatachiNormals;
+        var worst: f64 = 0.0;
+        katachi_normals(m, &n);
+        for (var k = 0; k < sides + 2; k = k + 1) {
+            var f: *KatachiFace = _katachi_face_of(m, 1, k);
+            for (var i = f.first; i < f.first + f.count; i = i + 1) {
+                var v: *KatachiVertex = _katachi_vertex_at(m, _katachi_corner_vertex(m, i));
+                var d: *f64 = _katachi_f64s(n.corners + 24 * i);
+                var off: f64 = f64_abs(f64_abs(d[1]) - 1.0);
+                if (k < sides) { off = f64_abs(d[0] - v.x) + f64_abs(d[1]) + f64_abs(d[2] - v.z); }
+                if (off > worst) { worst = off; }
+            }
+        }
+        assert(worst < 0.00000000000001, "the light on its lids and sides is what it was");
+        # And a strip has the same at the edge where it touches them.
+        worst = 0.0;
+        for (var i = 0; i < katachi_chosen(w); i = i + 3) {
+            var f: *KatachiFace = _katachi_face_of(m, 1, katachi_chosen_face(w, i));
+            var d: *f64 = _katachi_f64s(n.corners + 24 * f.first);
+            var v: *KatachiVertex = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first));
+            var off: f64 = f64_abs(d[0] - v.x) + f64_abs(d[1]) + f64_abs(d[2] - v.z);
+            if (off > worst) { worst = off; }
+        }
+        assert(worst < 0.00000000000001, "...and the round edge begins with it");
+        katachi_normals_drop(&n);
+        katachi_choice_drop(w);
+    }
+
+    test_group("inner edges");
+    for (var steps = 1; steps < 5; steps = steps + 3) {
+        katachi_choice_drop(c);
+        katachi_drop(m);
+        angle(m);
+        katachi_choose_edges(m, 1, c);
+        katachi_keep_bent(m, c, -100.0, -80.0);
+        assert_eq(katachi_chosen(c), 1, "the inner edge of an L");
+        assert_eq(katachi_bevel_chosen(m, c, 0.25, steps, w), KATACHI_ERR_NONE, "...is filled");
+        taken(steps, &cut);
+        assert_close(volume(m), 3.0 + 0.0625 * cut[0], 10, "...by what an outer one would lose");
+        assert_eq(found(m, KATACHI_ALL), 0, "nothing wrong");
+        katachi_choice_drop(w);
+        # All its edges at once. At the two ends of the inner one it meets two outer ones.
+        katachi_choice_drop(c);
+        katachi_drop(m);
+        angle(m);
+        katachi_choose_edges(m, 1, c);
+        assert_eq(katachi_bevel_chosen(m, c, 0.125, steps, w), KATACHI_ERR_NONE, "all 18 edges of an L");
+        assert(volume(m) > 2.5 && volume(m) < 3.0, "...it is closed, and a little less");
+        assert_eq(found(m, KATACHI_ALL), 0, "nothing wrong");
+        assert_eq(katachi_chosen(w), 18 * steps + 12 * steps * steps, "18 strips and 12 corners");
+        katachi_choice_drop(w);
+    }
+
+    test_group("an edge that isn't square");
+    # A wedge of 50 degrees, 2 long: its thin edge gets a round one. All points of its profile are as far from the
+    # middle of the circle that touches both sides.
+    var at: f64[6];
+    var tip: f64 = 50.0 * pi / 180.0;
+    at[0] = 0.0;
+    at[1] = 0.0;
+    at[2] = 2.0;
+    at[3] = 0.0;
+    at[4] = 2.0 * ganita_f64_cos_cr(tip);
+    at[5] = 2.0 * ganita_f64_sin_cr(tip);
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    plate(m, &at, 3);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_running(m, c, 0.0, 0.0, 1.0, 1.0);
+    katachi_keep_farthest(m, c, -1.0, 0.0, 0.0);
+    katachi_keep_farthest(m, c, 0.0, -1.0, 0.0);
+    assert_eq(katachi_bevel_chosen(m, c, 0.5, 5, w), KATACHI_ERR_NONE, "a wedge, five steps on its thin edge");
+    var r: f64 = 0.5 * ganita_f64_tan_cr(tip / 2.0);
+    var worst: f64 = 0.0;
+    var chord: f64 = 2.0 * r * ganita_f64_sin_cr((pi - tip) / 10.0);
+    for (var i = 0; i < 5; i = i + 1) {
+        var q: f64[3];
+        for (var j = 1; j < 3; j = j + 1) {
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, katachi_chosen_face(w, i), j), &p);
+            var far: f64 = f64_sqrt((p[0] - 0.5) * (p[0] - 0.5) + (p[1] - r) * (p[1] - r));
+            if (f64_abs(far - r) > worst) { worst = f64_abs(far - r); }
+            if (j == 1) { memcpy(&q, &p, 24); }
+        }
+        var long: f64 = f64_sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]));
+        if (f64_abs(long - chord) > worst) { worst = f64_abs(long - chord); }
+    }
+    assert(worst < 0.000000000000001, "its profile is a circle in five even steps, and touches both sides");
+    assert_eq(found(m, KATACHI_ALL) + hollow(m), 0, "nothing wrong, and convex");
+    katachi_choice_drop(w);
+    # A flat edge, where nothing bends: the strip lies in the face.
+    box(m, c);
+    katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 0.0, 0);
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_bent(m, c, 0.0, 1.0);
+    katachi_bevel_chosen(m, c, 0.25, 3, w);
+    assert_close(volume(m), 6.0, 1, "a line around a box becomes a band of three");
+    assert_eq(katachi_chosen(w) * 10 + found(m, KATACHI_ALL), 120, "...on each side, and nothing wrong");
+    var evenly = 1;
+    for (var i = 0; i < 12; i = i + 1) {
+        katachi_face_middle(m, 1, katachi_chosen_face(w, i), &p);
+        if (f64_abs(f64_abs(p[0]) - 0.5 / 3.0) > 0.000000000000001 && f64_abs(p[0]) > 0.000000000000001) { evenly = 0; }
+    }
+    assert_eq(evenly, 1, "...with even lines");
+    katachi_choice_drop(w);
+    # The thin edge of the wedge again, and all edges of a needle, in two steps that bend by more than 30 degrees each.
+    # The light flows over them all the same.
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    plate(m, &at, 3);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_running(m, c, 0.0, 0.0, 1.0, 1.0);
+    katachi_bevel_chosen(m, c, 0.25, 2, w);
+    assert_eq(marks(m, w, 0) + marks(m, w, 2), 0, "round is round, also in two steps");
+    katachi_choice_drop(w);
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_cone(m, "needle", 0.25, 0.0, 1.0, 3);
+    katachi_choose_edges(m, 1, c);
+    assert_eq(katachi_bevel_chosen(m, c, 0.02, 2, w), KATACHI_ERR_NONE, "all six edges of a needle");
+    assert_eq(marks(m, w, 0) + marks(m, w, 1) + marks(m, w, 2), 0, "...and no edge breaks the light");
+    assert_eq(found(m, KATACHI_ALL), 0, "nothing wrong");
+    katachi_choice_drop(w);
+    # A round rim, pushed out as a coat: what has left the faces beside it no longer leaves the light to them.
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_cylinder(m, "log", 1.0, 1.0, 24);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_farthest(m, c, 0.0, 1.0, 0.0);
+    katachi_bevel_chosen(m, c, 0.125, 3, w);
+    katachi_extrude_chosen(m, w, KATACHI_COAT, 0.0625, 0);
+    var n: KatachiNormals;
+    var l: KatachiLinks;
+    var together = 1;
+    katachi_normals(m, &n);
+    katachi_links(m, 1, &l);
+    for (var i = 0; i < 72; i = i + 3) {
+        var k = katachi_chosen_face(w, i);
+        var over, corner = katachi_across(&l, k, 1);
+        var f: *KatachiFace = _katachi_face_of(m, 1, k);
+        var g: *KatachiFace = _katachi_face_of(m, 1, over);
+        var x: *f64 = _katachi_f64s(n.corners + 24 * (f.first + 1));
+        var y: *f64 = _katachi_f64s(n.corners + 24 * (g.first + (corner + 1) % 4));
+        for (var j = 0; j < 3; j = j + 1) { if (f64_abs(x[j] - y[j]) > 0.000000000001) { together = 0; } }
+    }
+    katachi_links_drop(&l);
+    katachi_normals_drop(&n);
+    assert_eq(together, 1, "its neighbours share the light at its rim");
+    return katachi_choice_drop(w);
+}
+
+# Material and texture.
+fn dress(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var uv: f64[2];
+    var p: f64[3];
+    test_group("material and texture");
+    box(m, c);
+    var oak = katachi_material(m, "oak", 0x8B5A2B, 0.0, 0.7);
+    var steel = katachi_material(m, "steel", 0x808080, 1.0, 0.4);
+    katachi_paint(m, 1, oak);
+    look(m, w, 0.0, 0.0, 1.0);
+    katachi_paint_chosen(m, w, steel);               # the front, face 0, names its four edges first
+    katachi_choice_drop(w);
+    katachi_uv_box(m, 1, 0.5);
+    katachi_bevel_chosen(m, c, 0.25, 3, w);
+    var steels = 0;
+    for (var i = 0; i < 36; i = i + 1) {
+        steels = steels + (katachi_face_material(m, 1, katachi_chosen_face(w, i)) == steel);
+    }
+    assert_eq(steels, 12, "the strips around the front are of steel, as it is");
+    var stays = 1;
+    for (var i = 0; i < 4; i = i + 1) {
+        katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, 0, i), &p);
+        katachi_face_uv(m, 1, 0, i, &uv);
+        if (f64_abs(uv[0] - p[0] / 0.5) + f64_abs(uv[1] + p[1] / 0.5) > 0.00000000000001) { stays = 0; }
+    }
+    assert_eq(stays, 1, "the picture on the front is where it was");
+    # A strip is bent, not stretched: it takes as much of the picture as it is large, and never a mirrored piece.
+    var right = 1;
+    var one: KatachiChoice;
+    for (var i = 0; i < 36; i = i + 1) {
+        memset(&one, 0, sizeof(KatachiChoice));
+        one.part = 1;
+        _katachi_choose(m, &one, katachi_chosen_face(w, i), 0);
+        var part: f64 = _katachi_uv_sum(m, katachi_chosen_face(w, i));
+        if (close(-part / 2.0, area(m, &one) / 0.25, 1000) == 0) { right = 0; }
+        katachi_choice_drop(&one);
+    }
+    assert_eq(right, 1, "it goes on over the strips at its own scale");
+    right = 1;
+    for (var i = 36; i < katachi_chosen(w); i = i + 1) {
+        if (!(_katachi_uv_sum(m, katachi_chosen_face(w, i)) < 0.0)) { right = 0; }
+    }
+    assert_eq(right, 1, "...and over the corners, the right way around");
+    var taken: f64 = 0.0;
+    memset(&one, 0, sizeof(KatachiChoice));
+    one.part = 1;
+    for (var i = 36; i < katachi_chosen(w); i = i + 1) {
+        taken = taken - _katachi_uv_sum(m, katachi_chosen_face(w, i)) / 2.0;
+        _katachi_choose(m, &one, katachi_chosen_face(w, i), 0);
+    }
+    var share: f64 = taken / (area(m, &one) / 0.25);
+    katachi_choice_drop(&one);
+    assert(share > 0.9 && share < 1.4, "...at about its own scale: a ball can't be laid flat");
+    var l: KatachiLinks;
+    katachi_links(m, 1, &l);
+    for (var i = 0; i < 12; i = i + 1) {             # the first step of each strip, where it hangs from its face
+        var k = katachi_chosen_face(w, 3 * i);
+        var over, at = katachi_across(&l, k, 0);
+        for (var j = 0; j < 2; j = j + 1) {
+            katachi_face_uv(m, 1, k, j, &uv);
+            katachi_face_uv(m, 1, over, (at + 1 - j) % katachi_face_corners(m, 1, over), &p);
+            if (uv[0] != p[0] || uv[1] != p[1]) { right = 0; }
+        }
+    }
+    katachi_links_drop(&l);
+    assert_eq(right, 1, "without a seam between a face and its strip");
+    return katachi_choice_drop(w);
+}
+
+# Random outlines with their front rim taken off, up to the last bit of room, and random tetrahedra.
+fn random(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var at: f64[64];
+    test_group("random outlines");
+    var wide = 0;
+    var short = 0;
+    var sizes = 0;
+    var wrong = 0;
+    var tried = 0;
+    for (var round = 0; round < 60; round = round + 1) {
+        var n = 3 + round % 12;
+        for (var i = 0; i < n; i = i + 1) {
+            var turn: f64 = 6.283185307179586 * (f64_from(i) + between(-0.3, 0.3)) / f64_from(n);
+            var long: f64 = between(0.3, 0.9);
+            at[2 * i] = long * ganita_f64_cos_cr(turn);
+            at[2 * i + 1] = long * ganita_f64_sin_cr(turn);
+        }
+        katachi_choice_drop(c);
+        katachi_drop(m);
+        if (plate(m, &at, n) == 0) { continue; }
+        tried = tried + 1;
+        var most: f64 = room(&at, n);
+        var was: f64 = volume(m);
+        # When the outline draws back by u it loses P·u - K·u²: P is how long it is, and K the sum of the tangents of
+        # half the angles at its corners. A flat chamfer loses that at every depth from 0 to its width.
+        var long: f64 = 0.0;
+        var turns: f64 = 0.0;
+        for (var i = 0; i < n; i = i + 1) {
+            var a = 2 * ((i + n - 1) % n);
+            var b = 2 * ((i + 1) % n);
+            var ux: f64 = at[2 * i] - at[a];
+            var uy: f64 = at[2 * i + 1] - at[a + 1];
+            var vx: f64 = at[b] - at[2 * i];
+            var vy: f64 = at[b + 1] - at[2 * i + 1];
+            var u: f64 = f64_sqrt(ux * ux + uy * uy);
+            var v: f64 = f64_sqrt(vx * vx + vy * vy);
+            long = long + u;
+            turns = turns + (ux * vy - uy * vx) / (u * v + ux * vx + uy * vy);
+        }
+        katachi_turn(m, 1, KATACHI_Y, between(-1.0, 1.0) * 20.0);
+        katachi_choose_edges(m, 1, c);
+        katachi_keep_bent(m, c, 89.0, 91.0);
+        for (var i = 0; i < 2; i = i + 1) {          # the rims of the front only
+            var face: KatachiChoice;
+            memset(&face, 0, sizeof(KatachiChoice));
+            face.part = 1;
+            _katachi_choose(m, &face, n, 0);
+            katachi_choice_drop(c);
+            katachi_choose_border(m, &face, c);
+            katachi_choice_drop(&face);
+        }
+        if (katachi_chosen(c) != n) { wrong = wrong + 1; }
+        if (most < 0.9) {
+            if (katachi_bevel_chosen(m, c, 1.0001 * most, 1 + round % 4, 0) != KATACHI_ERR_FOLD) { wide = wide + 1; }
+            m.error = KATACHI_ERR_NONE;
+        }
+        var width: f64 = 0.9999 * most;
+        if (width > 0.9) { width = 0.9; }
+        if (katachi_bevel_chosen(m, c, width, 1, w) != KATACHI_ERR_NONE) {
+            short = short + 1;
+            continue;
+        }
+        var want: f64 = was - long * width * width / 2.0 + turns * width * width * width / 3.0;
+        if (close(volume(m), want, 100000) == 0) { sizes = sizes + 1; }
+        if (found(m, KATACHI_ALL) != 0 || katachi_chosen(w) != n) { wrong = wrong + 1; }
+        katachi_choice_drop(w);
+    }
+    assert(tried > 55, "sixty of them");
+    assert_eq(wide, 0, "a chamfer that is a ten-thousandth too wide is refused");
+    assert_eq(short, 0, "...and one that is a ten-thousandth narrower is made");
+    assert_eq(sizes, 0, "it takes away what the formula says");
+    assert_eq(wrong, 0, "and leaves nothing wrong");
+
+    test_group("random tetrahedra");
+    wrong = 0;
+    var bent = 0;
+    tried = 0;
+    for (var round = 0; round < 80; round = round + 1) {
+        katachi_choice_drop(c);
+        katachi_drop(m);
+        katachi_part(m, "tetrahedron");
+        for (var i = 0; i < 4; i = i + 1) {
+            katachi_vertex(m, between(-1.0, 1.0), between(-1.0, 1.0), between(-1.0, 1.0));
+        }
+        _katachi_small(m, 0, 1, 2, -1);
+        _katachi_small(m, 0, 2, 3, -1);
+        _katachi_small(m, 0, 3, 1, -1);
+        _katachi_small(m, 1, 3, 2, -1);
+        var was: f64 = volume(m);
+        if (was < 0.0) { _katachi_flip(m, 1); was = -was; }
+        if (was < 0.05) { continue; }
+        # The faces have room up to the radius of their inner circles. This is well below.
+        katachi_choose_edges(m, 1, c);
+        var steps = 1 + round % 5;
+        if (katachi_bevel_chosen(m, c, 0.03, steps, w) != KATACHI_ERR_NONE) { wrong = wrong + 1; continue; }
+        tried = tried + 1;
+        var now: f64 = volume(m);
+        if (!(now > 0.0 && now < was) || found(m, KATACHI_ALL) != 0) { wrong = wrong + 1; }
+        if (katachi_chosen(w) != 6 * steps + 4 * steps * steps) { wrong = wrong + 1; }
+        if (steps == 1 && hollow(m) != 0) { bent = bent + 1; }
+        katachi_choice_drop(w);
+    }
+    assert(tried > 40, "more than forty, with all edges taken off in up to five steps");
+    assert_eq(wrong, 0, "each is closed and sound");
+    return assert_eq(bent, 0, "...and convex, where it is flat");
+}
+
+# What is refused, and that nothing changes then.
+fn refuse(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    var zero: f64 = 0.0;
+    test_group("what is refused");
+    box(m, c);
+    refused(m, c, 0.0, 1, KATACHI_ERR_SIZE, "no width");
+    refused(m, c, -0.1, 1, KATACHI_ERR_SIZE, "...or less");
+    refused(m, c, zero / zero, 1, KATACHI_ERR_SIZE, "...or no number");
+    refused(m, c, 0.1, 0, KATACHI_ERR_COUNT, "no steps");
+    refused(m, c, 0.1, 65, KATACHI_ERR_COUNT, "too many");
+    refused(m, c, 0.5, 1, KATACHI_ERR_FOLD, "half as wide as the box is high");
+    assert_eq(katachi_bevel_chosen(m, c, 0.1, 1, c), KATACHI_ERR_CHOICE, "one record for both choices");
+    m.error = KATACHI_ERR_NONE;
+    look(m, w, 0.0, 1.0, 0.0);
+    refused(m, w, 0.1, 1, KATACHI_ERR_CHOICE, "faces have no edge to take off");
+    katachi_choice_drop(w);
+    katachi_keep_running(m, c, 1.0, 1.0, 1.0, 1.0);
+    assert_eq(katachi_bevel_chosen(m, c, 0.1, 3, w), KATACHI_ERR_NONE, "nothing chosen is no error");
+    assert_eq(katachi_part_faces(m, 1) * 10 + katachi_chosen(w), 60, "...and nothing happens");
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_plane(m, "plane", 1.0, 1.0);
+    katachi_choose_edges(m, 1, c);
+    refused(m, c, 0.1, 1, KATACHI_ERR_FOLD, "the rim of a sheet");
+    box(m, c);
+    katachi_cut(m, 1, KATACHI_CUT_OPEN, 0.0, 1.0, 0.0, 0.25, 0);
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_running(m, c, 0.0, 1.0, 0.0, 1.0);
+    refused(m, c, 0.1, 1, KATACHI_ERR_FOLD, "edges that end at an opening");
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_cone(m, "tent", 1.0, 0.0, 1.0, 4);
+    katachi_choose_edges(m, 1, c);
+    refused(m, c, 0.1, 1, KATACHI_ERR_FOLD, "four edges that meet in a tip");
+    katachi_keep_farthest(m, c, 0.0, -1.0, 0.0);
+    assert_eq(katachi_bevel_chosen(m, c, 0.1, 2, w), KATACHI_ERR_NONE, "...but not those around its bottom");
+    assert_eq(found(m, KATACHI_ALL), 0, "...which leave nothing wrong");
+    katachi_choice_drop(w);
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 8, 5);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_farthest(m, c, 1.0, 0.0, 0.0);
+    katachi_keep_running(m, c, 0.0, 1.0, 0.0, 1.0);
+    refused(m, c, 0.05, 1, KATACHI_ERR_FOLD, "an edge that ends where four faces meet");
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    angle(m);
+    katachi_choose_edges(m, 1, c);
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&low, 1.5, 1.0, 0.5);
+    hvec3d_set(&high, 1.5, 1.0, 0.5);
+    katachi_keep_within(m, c, &low, &high);
+    assert_eq(katachi_chosen(c), 1, "an edge of an L that runs into its inner corner");
+    refused(m, c, 0.1, 1, KATACHI_ERR_FOLD, "...would have to end in the face it belongs to");
+    # A block that leans: its upright edges make 60 degrees with one side of the top and 120 with the other. So the
+    # walls draw back evenly from both, and yet the top bends by another angle at each.
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_part(m, "block");
+    for (var i = 0; i < 8; i = i + 1) {
+        var x: f64 = f64_from(i % 2) * 2.0;
+        var y: f64 = f64_from(i / 2 % 2) * 2.0;
+        var down: f64 = f64_from(i / 4) * 2.0;
+        katachi_vertex(m, x + down * 0.5, y - down * 0.5, -(down * f64_sqrt(0.5)));
+    }
+    _katachi_small(m, 0, 1, 3, 2);
+    _katachi_small(m, 5, 4, 6, 7);
+    _katachi_small(m, 1, 5, 7, 3);
+    _katachi_small(m, 4, 0, 2, 6);
+    _katachi_small(m, 2, 3, 7, 6);
+    _katachi_small(m, 4, 5, 1, 0);
+    assert(volume(m) > 0.0, "a block that leans");
+    katachi_choose_edges(m, 1, c);
+    katachi_choose_edges(m, 1, w);
+    hvec3d_set(&low, 1.0, 0.0, 0.0);
+    hvec3d_set(&high, 1.0, 0.0, 0.0);
+    katachi_keep_within(m, c, &low, &high);
+    hvec3d_set(&low, 0.0, 1.0, 0.0);
+    hvec3d_set(&high, 0.0, 1.0, 0.0);
+    katachi_keep_within(m, w, &low, &high);
+    katachi_choice_with(m, c, w);
+    katachi_choice_drop(w);
+    assert_eq(katachi_chosen(c), 2, "two edges of its top that meet");
+    refused(m, c, 0.1, 3, KATACHI_ERR_FOLD, "...have no round mitre");
+    assert_eq(katachi_bevel_chosen(m, c, 0.1, 1, 0), KATACHI_ERR_NONE, "a flat one is fine");
+    assert_eq(found(m, KATACHI_ALL) + hollow(m), 0, "...and leaves nothing wrong");
+    katachi_choice_drop(c);
+    katachi_drop(m);
+    katachi_part(m, "turned over");                  # two halves of a square that disagree about the outside
+    for (var i = 0; i < 16; i = i + 1) { katachi_vertex(m, f64_from(i % 4), 0.0, -f64_from(i / 4)); }
+    for (var i = 0; i < 9; i = i + 1) {
+        var v = i % 3 + 4 * (i / 3);
+        if (i == 4) { _katachi_small(m, v, v + 4, v + 5, v + 1); } else { _katachi_small(m, v, v + 1, v + 5, v + 4); }
+    }
+    katachi_choose_edges(m, 1, c);
+    hvec3d_set(&low, 1.5, 0.0, -1.0);
+    hvec3d_set(&high, 1.5, 0.0, -1.0);
+    katachi_keep_within(m, c, &low, &high);
+    assert_eq(katachi_chosen(c), 1, "an edge between two faces that disagree about the outside");
+    return refused(m, c, 0.1, 1, KATACHI_ERR_FOLD, "...has none that could be taken off");
+}
+
+# Every allocation refused in turn: the error, the mesh as it was, and nothing left behind.
+fn starve(m: *KatachiMesh, c: *KatachiChoice) {
+    var steps = 0;
+    var clean = 1;
+    var made: KatachiChoice;
+    while (steps < 400) {
+        box(m, c);
+        katachi_box(m, "behind", 1.0, 1.0, 1.0);
+        var k: KatachiBuf;
+        keep(m, &k);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var code = katachi_bevel_chosen(m, c, 0.1, 2, &made);
+        fl_fail_after(-1);
+        if (code != KATACHI_ERR_NONE) {
+            if (code != KATACHI_ERR_MEMORY || unchanged(m, &k) == 0 || katachi_chosen(&made) != 0) { clean = 0; }
+        }
+        katachi_choice_drop(&made);
+        if (fl_live_count() != held) { clean = 0; }
+        katachi_buf_drop(&k);
+        if (code == KATACHI_ERR_NONE) { break; }
+        steps = steps + 1;
+    }
+    assert(steps > 30 && steps < 400, "refused at some steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    var w: KatachiChoice;
+    katachi_init(&m);
+    memset(&c, 0, sizeof(KatachiChoice));
+    memset(&w, 0, sizeof(KatachiChoice));
+    boxes(&m, &c, &w);
+    others(&m, &c, &w);
+    dress(&m, &c, &w);
+    random(&m, &c, &w);
+    refuse(&m, &c, &w);
+    test_group("memory refused at every step");
+    starve(&m, &c);
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&w);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

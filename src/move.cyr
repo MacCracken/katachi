@@ -59,7 +59,7 @@ fn _katachi_flip(m: *KatachiMesh, part): i64 {
         while (a < b) {
             var p: *KatachiCorner = _katachi_corner_at(m, f.first + a);
             var q: *KatachiCorner = _katachi_corner_at(m, f.first + b);
-            var t: u8[32];
+            var t: u8[40];
             memcpy(&t, p, sizeof(KatachiCorner));
             memcpy(p, q, sizeof(KatachiCorner));
             memcpy(q, &t, sizeof(KatachiCorner));

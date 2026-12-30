@@ -33,6 +33,7 @@ modules = [
     "src/draft.cyr",
     "src/cut.cyr",
     "src/bridge.cyr",
+    "src/bevel.cyr",
     "src/triangles.cyr",
     "src/tangent.cyr",
     "src/glb.cyr",

@@ -11,7 +11,7 @@
 | **0.1.0** | First models | M0 to M3 | released 2026-12-27 |
 | **0.1.1** | What others needed first | 5.3, and numbers at the vertices | released 2026-12-28 |
 | **0.1.2** | Reading and choosing | 4.1, and moving one vertex | 2026-12-29 |
-| **0.2.0** | Editing | M4 | 4.1 to 4.3 done, next is 4.4 |
+| **0.2.0** | Editing | M4 | 4.1 to 4.4 done, next is 4.5 |
 | **0.3.0** | For games | M5 | |
 | **0.4.0** | Solids | M6 | |
 | **0.5.0** | Ready for the frontend | M7, katachi's half | |
@@ -46,7 +46,8 @@
       one in each ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)).
 - [x] **4.3 Cut and bridge** (2026-12-29). A cut along a plane, which only divides, or takes the other side away with or without a lid; a bridge between two openings, so that a tunnel through a box is
       one call ([ADR 0016](../adr/0016-cuts-and-bridges.md)).
-- [ ] **4.4 Bevel.** Edges where two or three faces meet. Others are refused with an error.
+- [x] **4.4 Bevel** (2026-12-29). Edges are taken off flat or round, and meet in corners of three, in mitres, or end at a third face. Others are refused with an error. Round edges leave the light on the
+      faces beside them as it was ([ADR 0017](../adr/0017-round-edges-leave-flat-faces-flat.md)).
 - [ ] **4.5 Subdivision** after Catmull and Clark, with sharp edges.
 - [ ] **Release 0.2.0**
 

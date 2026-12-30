@@ -3,7 +3,8 @@
 # A corner's normal is the sum of the normals of the faces around its vertex, each weighted by the face's angle there
 # (Thürmer, Wüthrich 1998, "Computing vertex normals from polygonal facets", Journal of Graphics Tools 3(1)). The sum
 # stops at sharp edges, at open edges, at edges of more than two faces, and where two faces disagree about the outside.
-# At a vertex marked as a peak, each face keeps its own.
+# At a vertex marked as a peak, each face keeps its own. A quiet corner gets the sum and adds nothing to it: a round
+# edge begins with the light of the face that it touches, and that face stays as flat as it looks.
 #
 # Two corners belong to one sum when a chain of smooth edges joins them, which a union-find over the corners tells.
 
@@ -234,6 +235,8 @@ fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
             var f: *KatachiFace = _katachi_face_at(m, k);
             var normal: *f64 = _katachi_f64s(out.faces + k * 24);
             for (var i = f.first; i < f.first + f.count; i = i + 1) {
+                var c: *KatachiCorner = _katachi_corner_at(m, i);
+                if (c.quiet == 1) { continue; }
                 var angle: f64 = _katachi_angle(m, f, i, normal);
                 var r = 3 * _katachi_root(up, i);
                 sums[r] = sums[r] + angle * normal[0];

@@ -399,6 +399,21 @@ fn sections(m: *KatachiMesh, c: *KatachiChoice) {
     for (var i = 0; i < 5; i = i + 1) { ids[i] = i; }
     katachi_face(m, &ids, 5);
     refused(m, 1, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, 0.0, KATACHI_ERR_OUTLINE, "...unless its pieces make no sense");
+    # A face so twisted that the whole can still be cut into triangles for a file, but not what is left when its tip is
+    # cut off. The fuzzer found it between two faces of a ring.
+    katachi_drop(m);
+    katachi_part(m, "twisted");
+    katachi_vertex(m, 1.737, 0.0, 0.0);
+    katachi_vertex(m, -1.3685, 0.0, 2.3703115301580087);
+    katachi_vertex(m, -1.2952766952966368, -0.3535533905932738, 2.243485046113687);
+    katachi_vertex(m, -1.3014824674128451, -0.3235892721773802, 2.221800830657153);
+    for (var i = 0; i < 4; i = i + 1) { ids[i] = i; }
+    katachi_face(m, &ids, 4);
+    var lid: KatachiBuf;
+    katachi_buf_init(&lid);
+    assert_eq(katachi_glb(m, &lid, 0), KATACHI_ERR_NONE, "a twisted face that can be written");
+    katachi_buf_drop(&lid);
+    refused(m, 1, KATACHI_CUT_DIVIDE, 1.0, -0.38, 0.0, 1.5374, KATACHI_ERR_FOLD, "...but not without its tip");
     katachi_drop(m);
     katachi_part(m, "empty");
     refused(m, 1, 0, 0.0, 1.0, 0.0, 0.0, KATACHI_ERR_EMPTY, "a part without faces");

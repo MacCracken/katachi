@@ -148,6 +148,24 @@ picture is where it was. Edges are sharp where they bend by more than 30 degrees
 
 An open surface stays open: a plane that is pushed up is a box without an underside. Whether a wall runs into something further away is not checked.
 
+## Taking edges off
+
+Few real things have perfectly sharp edges. `katachi_bevel_chosen` takes chosen edges off, flat or round:
+
+```cyrius
+var edges: KatachiChoice;
+katachi_choose_edges(m, box, &edges);
+katachi_keep_bent(m, &edges, 60.0, 180.0);                   # the outer edges, not the flat ones
+katachi_bevel_chosen(m, &edges, 0.01, 4, 0);                 # 1 cm, in four steps
+katachi_choice_drop(&edges);
+```
+
+The width is how far the faces on both sides draw back. With one step you get a flat chamfer, with more a round edge: 2 or 3 steps are enough for small ones, 4 to 8 for those that are seen up close. The
+light runs around a round edge, and the faces beside it stay flat. The last argument names the new faces.
+
+Three chosen edges meet in a rounded corner, two in a mitre, and one can end where exactly three faces meet. So take all edges of a corner off in one call. `KATACHI_ERR_FOLD` means that an edge ends in
+another way, that it is open, or that the faces have no room. Inset and push first, or bevel first, as it suits: both work, as long as the corners stay as simple as that.
+
 ## Cutting a part, and joining openings
 
 `katachi_cut` cuts a part along a plane. The plane is square to a direction and stands so many metres from the origin along it: `0.0, 1.0, 0.0, 0.4` is level, at a height of 0.4.

@@ -759,59 +759,6 @@ fn refuse(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
     return katachi_choice_drop(w);
 }
 
-# The width at which the outline of `n` points at `at`, counter-clockwise, first has no room for a frame. Its sides
-# move inward together. Either one of them gets shorter until nothing is left, or a corner that turns inward runs into
-# another side. (The first event of a straight skeleton: Aichholzer, Aurenhammer 1996, "Straight skeletons for general
-# polygonal figures in the plane".)
-fn room(at: *f64, n): f64 {
-    var least: f64 = 1000000.0;
-    var ways: f64[64];                               # how each corner moves when the sides move by 1
-    var turns: f64[32];
-    var units: f64[64];
-    var lengths: f64[32];
-    for (var i = 0; i < n; i = i + 1) {
-        var j = (i + 1) % n;
-        var x: f64 = at[2 * j] - at[2 * i];
-        var y: f64 = at[2 * j + 1] - at[2 * i + 1];
-        lengths[i] = f64_sqrt(x * x + y * y);
-        units[2 * i] = x / lengths[i];
-        units[2 * i + 1] = y / lengths[i];
-    }
-    for (var i = 0; i < n; i = i + 1) {
-        var b = (i + n - 1) % n;                     # inward from a side is (-y, x)
-        var by: f64 = 1.0 + units[2 * i] * units[2 * b] + units[2 * i + 1] * units[2 * b + 1];
-        turns[i] = units[2 * b] * units[2 * i + 1] - units[2 * b + 1] * units[2 * i];
-        ways[2 * i] = -(units[2 * i + 1] + units[2 * b + 1]) / by;
-        ways[2 * i + 1] = (units[2 * i] + units[2 * b]) / by;
-    }
-    for (var i = 0; i < n; i = i + 1) {
-        var j = (i + 1) % n;
-        var closing: f64 = (ways[2 * i] - ways[2 * j]) * units[2 * i]
-        + (ways[2 * i + 1] - ways[2 * j + 1]) * units[2 * i + 1];
-        if (closing > 0.0) { if (lengths[i] / closing < least) { least = lengths[i] / closing; } }
-    }
-    for (var v = 0; v < n; v = v + 1) {
-        if (turns[v] >= 0.0) { continue; }
-        for (var i = 0; i < n; i = i + 1) {
-            var j = (i + 1) % n;
-            if (i == v || j == v) { continue; }
-            var off: f64 = (at[2 * v + 1] - at[2 * i + 1]) * units[2 * i] - (at[2 * v] - at[2 * i]) * units[2 * i + 1];
-            var by: f64 = 1.0 - (ways[2 * v + 1] * units[2 * i] - ways[2 * v] * units[2 * i + 1]);
-            if (off < 0.0 || by <= 0.0) { continue; }
-            var w: f64 = off / by;
-            # Where the corner is then, along that side, and where the side's ends are.
-            var x: f64 = at[2 * v] + w * ways[2 * v];
-            var y: f64 = at[2 * v + 1] + w * ways[2 * v + 1];
-            var a: f64 = (x - at[2 * i] - w * ways[2 * i]) * units[2 * i]
-            + (y - at[2 * i + 1] - w * ways[2 * i + 1]) * units[2 * i + 1];
-            var b: f64 = (at[2 * j] + w * ways[2 * j] - x) * units[2 * i]
-            + (at[2 * j + 1] + w * ways[2 * j + 1] - y) * units[2 * i + 1];
-            if (a >= 0.0 && b >= 0.0 && w < least) { least = w; }
-        }
-    }
-    return least;
-}
-
 # Random shapes, whose limits and sizes a formula knows.
 fn random(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
     test_group("frames in random outlines");

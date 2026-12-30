@@ -107,6 +107,15 @@ fn _katachi_draft_corner(d: *KatachiDraft, vertex, sharp, u: f64, v: f64): i64 {
     return f.count - 1;
 }
 
+# Makes the corner that was added last quiet, when `quiet` is 1.
+fn _katachi_draft_quiet(d: *KatachiDraft, quiet): i64 {
+    var b: *KatachiBuf = _katachi_draft_corners(d);
+    if (d.bad != KATACHI_ERR_NONE || quiet == 0) { return d.bad; }
+    var c: *KatachiCorner = _katachi_draft_corner_at(d, b.len - 1);
+    c.quiet = 1;
+    return d.bad;
+}
+
 # Takes over face `face` of `part` as it is: its number in the draft, or -1.
 fn _katachi_draft_old_face(m: *KatachiMesh, part, face, d: *KatachiDraft): i64 {
     var p: *KatachiPart = _katachi_part_at(m, part);
@@ -115,6 +124,7 @@ fn _katachi_draft_old_face(m: *KatachiMesh, part, face, d: *KatachiDraft): i64 {
     for (var i = f.first; i < f.first + f.count; i = i + 1) {
         var c: *KatachiCorner = _katachi_corner_at(m, i);
         _katachi_draft_corner(d, c.vertex - p.first_vertex, c.sharp, c.u, c.v);
+        _katachi_draft_quiet(d, c.quiet);
     }
     return made;
 }
@@ -128,6 +138,7 @@ fn _katachi_draft_join(d: *KatachiDraft, from: *KatachiDraft): i64 {
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
             var c: *KatachiCorner = _katachi_draft_corner_at(from, i);
             _katachi_draft_corner(d, c.vertex, c.sharp, c.u, c.v);
+            _katachi_draft_quiet(d, c.quiet);
         }
     }
     return d.bad;
@@ -175,6 +186,66 @@ fn _katachi_draft_sum(d: *KatachiDraft, k, sum: *f64): f64 {
         memcpy(&a, &b, 24);
     }
     return reach;
+}
+
+# 1 when face `k` of the draft, whose vertices are in `vertices`, can be cut into triangles for a file. A flat one can.
+# One that is twisted may not, and then an edit must not make it. 0 when not, and -1 when memory is refused.
+fn _katachi_draft_sound(d: *KatachiDraft, vertices: *KatachiBuf, k): i64 {
+    var m: KatachiMesh;                              # the draft's own arrays, seen as a mesh of one part
+    var normal: f64[3];
+    var a: f64[3];
+    katachi_init(&m);
+    memcpy(_katachi_vertices(&m), vertices, sizeof(KatachiBuf));
+    memcpy(_katachi_corners(&m), _katachi_draft_corners(d), sizeof(KatachiBuf));
+    memcpy(_katachi_faces(&m), _katachi_draft_faces(d), sizeof(KatachiBuf));
+    var f: *KatachiFace = _katachi_face_at(&m, k);
+    if (f.count == 3) { return 1; }
+    if (_katachi_face_normal(&m, f, &normal) == 0) { return 0; }
+    var off: f64 = 0.0;
+    var size: f64 = 0.0;
+    for (var i = f.first + 1; i < f.first + f.count; i = i + 1) {
+        _katachi_between(&m, _katachi_corner_vertex(&m, f.first), _katachi_corner_vertex(&m, i), &a);
+        var up: f64 = f64_abs(_katachi_dot(&a, &normal));
+        var far: f64 = hvec3d_length(&a);
+        if (up > off) { off = up; }
+        if (far > size) { size = far; }
+    }
+    if (off <= size * 0.000001) { return 1; }
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * (f.count - 2)));
+    if (cut == 0) { return -1; }
+    var bad = _katachi_cut_one(&m, f, &normal, cut);
+    fl_free(cut);
+    if (bad == KATACHI_ERR_MEMORY) { return -1; }
+    return bad == KATACHI_ERR_NONE;
+}
+
+# 1 when face `k` of the draft, which looks to `looks`, is a sound one: seen from there it goes around
+# counter-clockwise, has an area, and doesn't cross or touch itself. 0 when not, and -1 when memory is refused.
+fn _katachi_draft_flat(d: *KatachiDraft, k, looks: *f64): i64 {
+    var f: *KatachiFace = _katachi_draft_face_at(d, k);
+    var right, up = _katachi_flat_axes(looks);
+    var sum: f64[3];
+    var flat: KatachiPath;
+    var reach: f64 = _katachi_draft_sum(d, k, &sum);
+    if (!(_katachi_dot(&sum, looks) > reach * 0.000000000001)) { return 0; }
+    katachi_path_init(&flat);
+    var ok = _katachi_buf_add(_katachi_loops(&flat), 1, 8) != 0;
+    if (ok == 1) { ok = _katachi_buf_add(_katachi_points(&flat), f.count, sizeof(KatachiPoint)) != 0; }
+    if (ok == 0) {
+        katachi_path_drop(&flat);
+        return -1;
+    }
+    for (var i = 0; i < f.count; i = i + 1) {
+        var c: *KatachiCorner = _katachi_draft_corner_at(d, f.first + i);
+        var v: *f64 = _katachi_draft_vertex_at(d, c.vertex);
+        var p: *KatachiPoint = _katachi_point_at(&flat, i);
+        p.x = v[right];
+        p.y = v[up];
+    }
+    ok = _katachi_outline_ok(&flat) == 1 && _katachi_leftward(&flat, 0) == 1;
+    katachi_path_drop(&flat);
+    if (ok == 1) { ok = _katachi_draft_sound(d, _katachi_draft_vertices(d), k); }
+    return ok;
 }
 
 # Moves what lies behind `old` elements from `at` on so that `now` fit there. The buffer has room.

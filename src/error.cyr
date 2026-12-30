@@ -73,7 +73,7 @@ fn katachi_error_text(code): cstring {
         return "faces were chosen where edges are needed, or edges for faces, or the part has other faces now";
     }
     if (code == KATACHI_ERR_FOLD) {
-        return "a push or an inset goes too far or not evenly: a face would turn over, vanish or lie on its neighbour";
+        return "an edit goes too far or not evenly: a face would turn over, vanish, be twisted or lie on another";
     }
     return "unknown error";
 }

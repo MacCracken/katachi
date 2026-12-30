@@ -19,7 +19,7 @@ enum KatachiCut {
 
 # One place on the ring of a face. side: -1 below the plane, 1 beyond it, 0 in it. sharp: the mark of the edge that
 # starts here. along: how far it lies along the line of the cut, and rank its place among those in the plane.
-struct KatachiRingItem { vertex; side; sharp; u: f64; v: f64; along: f64; rank; }
+struct KatachiRingItem { vertex; side; sharp; u: f64; v: f64; along: f64; rank; quiet; }
 
 # A run on one side: its first and last item, the items in the plane before and after it, and the run that follows it in
 # the piece they belong to.
@@ -151,13 +151,14 @@ fn _katachi_cut_begin(m: *KatachiMesh, e: *KatachiCutter, far: f64): i64 {
 # ── one face ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # Adds the item to the ring: 1, or 0 when memory is refused.
-fn _katachi_ring_add(e: *KatachiCutter, vertex, side, sharp, u: f64, v: f64): i64 {
+fn _katachi_ring_add(e: *KatachiCutter, vertex, side, sharp, u: f64, v: f64, quiet): i64 {
     var b: *KatachiBuf = _katachi_cut_ring(e);
     if (_katachi_buf_add(b, 1, sizeof(KatachiRingItem)) == 0) { return 0; }
     var r: *KatachiRingItem = _katachi_ring_at(e, b.len - 1);
     r.vertex = vertex;
     r.side = side;
     r.sharp = sharp;
+    r.quiet = quiet;
     r.u = u;
     r.v = v;
     return 1;
@@ -181,12 +182,12 @@ fn _katachi_cut_lay(m: *KatachiMesh, e: *KatachiCutter, f: *KatachiFace, looks: 
         var d: *KatachiCorner = _katachi_corner_at(m, _katachi_next(f, i));
         var a = c.vertex - p.first_vertex;
         var b = d.vertex - p.first_vertex;
-        if (_katachi_ring_add(e, a, sides[a], c.sharp, c.u, c.v) == 0) { return 0; }
+        if (_katachi_ring_add(e, a, sides[a], c.sharp, c.u, c.v, c.quiet) == 0) { return 0; }
         if (crossed[i - e.base] < 0) { continue; }
         var t: f64 = heights[a] / (heights[a] - heights[b]);
-        if (_katachi_ring_add(e, crossed[i - e.base], 0, c.sharp, c.u + t * (d.u - c.u), c.v + t * (d.v - c.v)) == 0) {
-            return 0;
-        }
+        var u: f64 = c.u + t * (d.u - c.u);
+        var v: f64 = c.v + t * (d.v - c.v);
+        if (_katachi_ring_add(e, crossed[i - e.base], 0, c.sharp, u, v, c.quiet & d.quiet) == 0) { return 0; }
     }
     for (var i = 0; i < ring.len; i = i + 1) {
         var r: *KatachiRingItem = _katachi_ring_at(e, i);
@@ -302,6 +303,7 @@ fn _katachi_cut_piece(e: *KatachiCutter, first, d: *KatachiDraft, material): i64
         while (1) {
             var r: *KatachiRingItem = _katachi_ring_at(e, i);
             _katachi_draft_corner(d, r.vertex, r.sharp, r.u, r.v);
+            _katachi_draft_quiet(d, r.quiet);
             i = (i + 1) % ring.len;
             if (i == run.arrive) { break; }          # which can be where it left
         }
@@ -318,6 +320,7 @@ fn _katachi_cut_piece(e: *KatachiCutter, first, d: *KatachiDraft, material): i64
             var sharp = 0;
             if ((on + 1) % ring.len == order[k]) { sharp = r.sharp; }
             _katachi_draft_corner(d, r.vertex, sharp, r.u, r.v);
+            _katachi_draft_quiet(d, r.quiet);
         }
         at = run.next;
         if (at == first) { break; }
@@ -359,6 +362,12 @@ fn _katachi_cut_face(m: *KatachiMesh, e: *KatachiCutter, k): i64 {
         if (kept == 1) { to = _katachi_cut_rest(e); }
         if (e.how != KATACHI_CUT_DIVIDE && run.side > 0) { to = _katachi_cut_gone(e); } else { kept = 1; }
         bad = _katachi_cut_piece(e, i, to, f.material);
+        if (bad != KATACHI_ERR_NONE || to == _katachi_cut_gone(e)) { continue; }
+        # A piece of a twisted face can turn over on the way, though the whole face doesn't.
+        var vertices: *KatachiBuf = _katachi_draft_vertices(_katachi_cut_kept(e));
+        var sound = _katachi_draft_sound(to, vertices, _katachi_draft_count(to) - 1);
+        if (sound == 0) { bad = KATACHI_ERR_FOLD; }
+        if (sound < 0) { bad = KATACHI_ERR_MEMORY; }
     }
     return bad;
 }
@@ -702,8 +711,9 @@ fn _katachi_cut_vertices(e: *KatachiCutter): i64 {
 # the texture and the marks of their face. A lid is one face, or triangles when it has holes; the outline's own
 # rectangle fills the texture, and its material is that of a face at its edge.
 #
-# KATACHI_ERR_EMPTY when nothing would be left, and KATACHI_ERR_OUTLINE when a face crosses itself, or an opening can't
-# be closed: a lid needs an edge all around. An error code.
+# KATACHI_ERR_EMPTY when nothing would be left; KATACHI_ERR_OUTLINE when a face crosses itself, or an opening can't be
+# closed: a lid needs an edge all around; and KATACHI_ERR_FOLD when a face is so twisted that a piece of it would turn
+# over. An error code.
 fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, far: f64, made: *KatachiChoice): i64 {
     var e: KatachiCutter;
     var way: f64[3];

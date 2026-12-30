@@ -11,11 +11,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **cut** — a part is cut along a plane with `katachi_cut`: it is only divided there, or what lies beyond goes away, and a lid closes it if you like. Faces that turn inward and sections with holes are
   no matter ([ADR 0016](docs/adr/0016-cuts-and-bridges.md)).
 - **bridge** — `katachi_bridge` joins two openings of a part with walls: a tunnel, or a bar between two bodies. An opening is given by its edges, or by the faces that close it.
+- **bevel** — chosen edges are taken off with `katachi_bevel_chosen`: a flat chamfer, or a round edge of up to 64 steps. Three of them meet in a rounded corner and two in a mitre. A round edge begins
+  with the light of the face beside it, which stays flat ([ADR 0017](docs/adr/0017-round-edges-leave-flat-faces-flat.md)).
 - `examples/edits.cyr`: a crate, a gear, an acorn and a post, each made from one simple shape by these calls.
 
 ### Changed
 - There is a new error, `KATACHI_ERR_FOLD`, for a push or an inset that goes too far or can't be done evenly.
 - The fuzzer edits its models, cuts and bridges them, too: an edit may open nothing, leave nothing that can't be written, and change nothing when it is refused.
+
+- A corner of the mesh has a new field, `quiet`. Programs that read a mesh with the public functions don't see it.
 
 ### Fixed
 - **fill** — a face with corners almost on a line could be refused as crossing itself when the file was written, because one of its triangles had no area left. Such triangles are avoided now.

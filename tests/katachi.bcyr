@@ -154,6 +154,28 @@ fn cut(name: cstring, what, segments, rings, rounds) {
     return 0;
 }
 
+# Times `rounds` bevels: 0 all edges of a box in `steps` steps, 1 both rims of a cylinder of 1,024 sides.
+fn bevel(name: cstring, what, steps, rounds) {
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        katachi_drop(&m);
+        if (what == 0) { katachi_box(&m, "box", 1.0, 1.0, 1.0); } else { katachi_cylinder(&m, "log", 1.0, 1.0, 1024); }
+        katachi_choose_edges(&m, 1, &c);
+        katachi_keep_bent(&m, &c, 80.0, 100.0);
+        bench_start(b);
+        katachi_bevel_chosen(&m, &c, 0.1, steps, 0);
+        bench_stop(b);
+        katachi_choice_drop(&c);
+    }
+    if (katachi_error(&m) != KATACHI_ERR_NONE) { println("a bevel was refused"); }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -183,6 +205,8 @@ fn main(): i64 {
     cut("ball_1k_cut", 0, 32, 32, 50);
     cut("ball_65k_cut", 0, 256, 256, 3);
     cut("plate_9_holes_cut", 1, 0, 0, 20);
+    bevel("box_round_4", 0, 4, 100);
+    bevel("disc_1k_round_4", 1, 4, 5);
     return 0;
 }
 
