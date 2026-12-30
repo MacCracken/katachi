@@ -8,6 +8,7 @@ cyrius = "6.7.24"
 [build]
 entry = "src/main.cyr"
 output = "build/MODELNAME"
+dce = true
 
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",

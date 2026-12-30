@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **the tool `katachi`** — a project from `katachi new` leaves out the code that it doesn't use: its program is 0.4 MB large instead of 2.6.
+
 ## [0.5.0] - 2026-12-30
 
 What a frontend needs: a model as a list of steps that can be saved, changed and taken back, triangles that keep up with a slider, and what is under the mouse. And a tool, `katachi`. Models that 0.4.0 made have
