@@ -1,0 +1,379 @@
+# live.cyr — a list of steps whose mesh is kept up to date: after a change only the steps from there on are run again.
+#
+#     var l: KatachiLive;
+#     katachi_live_init(&l, &s);
+#     ...
+#     katachi_change_apply(&c, &s);                    # or katachi_set(katachi_steps_sliders(&s), "width=0.1")
+#     katachi_live_update(&l);
+#     katachi_show(katachi_live_mesh(&l), &w);         # src/show.cyr
+#
+# It keeps how things stood before some of the steps. When a slider is moved, that is the first step that uses it, so
+# that each further move begins there. Besides, it keeps a few near the end of the list, where changes are taken back:
+# before the last step, the last two, four, eight and so on.
+#
+# The mesh is always the one that a run of the whole list gives, to the last byte.
+
+# How things stood before step `at`: the mesh and what the steps had named.
+struct KatachiState { at; mesh: KatachiMesh; stage: KatachiStage; }
+
+# steps: the list. now: how things stand, now.at being the first step that isn't in it, or -1 when the last run failed
+# and it can't be gone on from. kept: KatachiState, with growing `at`. sliders: where they stood at the last update, by
+# name. from: where the last update began.
+struct KatachiLive { steps: *KatachiSteps; now: KatachiState; kept: KatachiBuf; sliders: KatachiParams; from; folder; }
+
+const _KATACHI_STATES_MOST = 16;                     # so many are kept, and no more than fit into this many bytes
+const _KATACHI_STATES_BYTES = 1073741824;
+
+fn _katachi_live_now(l: *KatachiLive): *KatachiState { var p = l; return p + offsetof(KatachiLive, now); }
+fn _katachi_live_kept(l: *KatachiLive): *KatachiBuf { var p = l; return p + offsetof(KatachiLive, kept); }
+fn _katachi_live_sliders(l: *KatachiLive): *KatachiParams { var p = l; return p + offsetof(KatachiLive, sliders); }
+fn _katachi_live_state(l: *KatachiLive, i): *KatachiState { return l.kept.ptr + i * sizeof(KatachiState); }
+fn _katachi_state_mesh(a: *KatachiState): *KatachiMesh { var p = a; return p + offsetof(KatachiState, mesh); }
+fn _katachi_state_stage(a: *KatachiState): *KatachiStage { var p = a; return p + offsetof(KatachiState, stage); }
+
+# ── copies ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Makes `to`, which has the record of `from` in it, a buffer of its own with the same in it: 1, or 0 and an empty one
+# when memory is refused.
+fn _katachi_buf_twin(from: *KatachiBuf, to: *KatachiBuf, size): i64 {
+    katachi_buf_init(to);
+    if (from.len == 0) { return 1; }
+    if (_katachi_buf_room(to, from.len, size) == 0) { return 0; }
+    memcpy(to.ptr, from.ptr, from.len * size);
+    to.len = from.len;
+    return 1;
+}
+
+# Makes the new record `to` a mesh like `from`, which has no error: 1, or 0 and an empty one when memory is refused.
+fn _katachi_mesh_twin(from: *KatachiMesh, to: *KatachiMesh): i64 {
+    memcpy(to, from, sizeof(KatachiMesh));
+    to.lost = 0;
+    var ok = _katachi_buf_twin(_katachi_vertices(from), _katachi_vertices(to), sizeof(KatachiVertex));
+    ok = ok * _katachi_buf_twin(_katachi_corners(from), _katachi_corners(to), sizeof(KatachiCorner));
+    ok = ok * _katachi_buf_twin(_katachi_faces(from), _katachi_faces(to), sizeof(KatachiFace));
+    var parts = _katachi_buf_twin(_katachi_parts(from), _katachi_parts(to), sizeof(KatachiPart));
+    var materials = _katachi_buf_twin(_katachi_materials(from), _katachi_materials(to), sizeof(KatachiMaterial));
+    var images = _katachi_buf_twin(_katachi_images(from), _katachi_images(to), sizeof(KatachiImage));
+    # Each has a name of its own, and pictures are shared.
+    for (var i = 1; i <= katachi_parts(to); i = i + 1) {
+        var p: *KatachiPart = _katachi_part_at(to, i);
+        p.name = _katachi_copy_text(p.name);
+        ok = ok * (p.name != 0);
+    }
+    for (var i = 1; i <= katachi_materials(to); i = i + 1) {
+        var a: *KatachiMaterial = _katachi_material_at(to, i);
+        a.name = _katachi_copy_text(a.name);
+        ok = ok * (a.name != 0);
+    }
+    _katachi_images_share(to);
+    if (ok * parts * materials * images == 1) { return 1; }
+    katachi_drop(to);
+    return 0;
+}
+
+# Makes the new record `to` a stage like `from`: 1, or 0 and an empty one when memory is refused.
+fn _katachi_stage_twin(from: *KatachiStage, to: *KatachiStage): i64 {
+    memcpy(to, from, sizeof(KatachiStage));
+    var a: *KatachiSolid = _katachi_stage_solids(from);
+    var b: *KatachiSolid = _katachi_stage_solids(to);
+    var ok = _katachi_buf_twin(_katachi_solid_nodes(a), _katachi_solid_nodes(b), sizeof(KatachiNode));
+    ok = ok * _katachi_buf_twin(_katachi_solid_frames(a), _katachi_solid_frames(b), _KATACHI_FRAME * 8);
+    ok = ok * _katachi_buf_twin(_katachi_solid_lines(a), _katachi_solid_lines(b), sizeof(KatachiLine));
+    ok = ok * _katachi_buf_twin(_katachi_stage_names(from), _katachi_stage_names(to), sizeof(KatachiNamed));
+    var names: *KatachiBuf = _katachi_stage_names(to);
+    for (var i = 0; i < names.len; i = i + 1) {
+        var n: *KatachiNamed = _katachi_named(to, i);
+        n.name = _katachi_copy_text(n.name);
+        var record = _katachi_record_twin(n.kind, n.value);
+        ok = ok * (n.name != 0) * (record >= 0);
+        if (record < 0) { n.value = 0; } else { n.value = record; }
+    }
+    if (ok == 1) { return 1; }
+    _katachi_stage_drop(to);
+    return 0;
+}
+
+# A record like the one that a name stands for, or the number itself. -1 when memory is refused.
+fn _katachi_record_twin(kind, value): i64 {
+    if (value == 0) { return 0; }
+    if (kind == KATACHI_ARG_CHOICE) {
+        var c: *KatachiChoice = _katachi_choice_new_record();
+        if (c == 0) { return -1; }
+        memcpy(c, value, sizeof(KatachiChoice));
+        if (_katachi_buf_twin(_katachi_chosen(value), _katachi_chosen(c), 8) == 1) { return c; }
+        fl_free(c);
+        return -1;
+    }
+    if (kind == KATACHI_ARG_PATH) {
+        var p: *KatachiPath = _katachi_path_new_record();
+        if (p == 0) { return -1; }
+        memcpy(p, value, sizeof(KatachiPath));
+        var ok = _katachi_buf_twin(_katachi_points(value), _katachi_points(p), sizeof(KatachiPoint));
+        ok = ok * _katachi_buf_twin(_katachi_loops(value), _katachi_loops(p), 8);
+        if (ok == 1) { return p; }
+        katachi_path_drop(p);
+        fl_free(p);
+        return -1;
+    }
+    return value;
+}
+fn _katachi_choice_new_record(): *KatachiChoice { return fl_alloc(sizeof(KatachiChoice)); }
+fn _katachi_path_new_record(): *KatachiPath { return fl_alloc(sizeof(KatachiPath)); }
+
+fn _katachi_state_drop(a: *KatachiState): i64 {
+    katachi_drop(_katachi_state_mesh(a));
+    _katachi_stage_drop(_katachi_state_stage(a));
+    a.at = 0;
+    return 0;
+}
+
+# Makes the new record `to` a state like `from`: 1, or 0 and an empty one when memory is refused.
+fn _katachi_state_twin(from: *KatachiState, to: *KatachiState): i64 {
+    memset(to, 0, sizeof(KatachiState));
+    if (_katachi_mesh_twin(_katachi_state_mesh(from), _katachi_state_mesh(to)) == 0) { return 0; }
+    if (_katachi_stage_twin(_katachi_state_stage(from), _katachi_state_stage(to)) == 0) {
+        katachi_drop(_katachi_state_mesh(to));
+        return 0;
+    }
+    to.at = from.at;
+    return 1;
+}
+
+# ── the list ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Makes the new record `l` follow the list `s`, which has to stay as long as it does. Nothing is run before
+# katachi_live_update.
+fn katachi_live_init(l: *KatachiLive, s: *KatachiSteps): i64 {
+    memset(l, 0, sizeof(KatachiLive));
+    l.steps = s;
+    l.from = -1;
+    s.stale = 0;
+    return 0;
+}
+
+# Frees what `l` holds, its mesh included. The list stays.
+fn katachi_live_drop(l: *KatachiLive): i64 {
+    _katachi_state_drop(_katachi_live_now(l));
+    for (var i = 0; i < l.kept.len; i = i + 1) { _katachi_state_drop(_katachi_live_state(l, i)); }
+    katachi_buf_drop(_katachi_live_kept(l));
+    _katachi_live_forget_sliders(l);
+    return memset(l, 0, sizeof(KatachiLive));
+}
+
+# The mesh as of the last update. It belongs to `l`: it may be read, shown and written, and not changed.
+#must_use
+fn katachi_live_mesh(l: *KatachiLive): *KatachiMesh { return _katachi_state_mesh(_katachi_live_now(l)); }
+
+# Says from which folder pictures are looked for, as katachi_images_in does. The text has to stay.
+fn katachi_live_images_in(l: *KatachiLive, folder: cstring): i64 {
+    l.folder = folder;
+    var s: *KatachiSteps = l.steps;
+    s.stale = 0;
+    return 0;
+}
+
+fn _katachi_live_forget_sliders(l: *KatachiLive): i64 {
+    var p: *KatachiParams = _katachi_live_sliders(l);
+    for (var i = 0; i < katachi_params_count(p); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(p, i);
+        if (a.name != 0) { fl_free(a.name); }
+    }
+    return katachi_params_drop(p);
+}
+
+# 1 when the text at `p` has the name `name` in it, as a word of its own.
+fn _katachi_mentions(p, name): i64 {
+    var i = 0;
+    while (load8(p + i) != 0) {
+        if (_katachi_in_word(load8(p + i)) == 0) {
+            i = i + 1;
+            continue;
+        }
+        var n = 0;                                   # a word goes on to here
+        while (_katachi_in_word(load8(p + i + n)) == 1) { n = n + 1; }
+        # A number can stand before a name, as in 2width. So any end of the word will do.
+        for (var from = i; from < i + n; from = from + 1) {
+            if (strlen(name) == i + n - from) { if (memeq(p + from, name, i + n - from) == 1) { return 1; } }
+        }
+        i = i + n;
+    }
+    return 0;
+}
+
+# 1 for a letter, a digit or _.
+fn _katachi_in_word(c): i64 {
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+}
+
+# The first step that uses the slider `name`, or how many there are.
+fn _katachi_first_use(s: *KatachiSteps, name): i64 {
+    var arg: KatachiArg;
+    for (var i = 0; i < katachi_steps_count(s); i = i + 1) {
+        var a: *KatachiStep = katachi_steps_step(s, i);
+        if (a.off != 0) { if (_katachi_mentions(a.off, name) == 1) { return i; } }
+        var k = 0;
+        var p = _katachi_arg_next(_katachi_call_takes(a.call), &arg);
+        while (p != 0) {
+            if (arg.kind < _KATACHI_ARG_MESH) {
+                var slot: *i64 = _katachi_step_slot(a, k);
+                k = k + 1;
+                var number = arg.kind <= KATACHI_ARG_COLOR || arg.kind == KATACHI_ARG_NUMBERS
+                || arg.kind == KATACHI_ARG_WHOLES;
+                if (number == 1 && slot[0] != 0) { if (_katachi_mentions(slot[0], name) == 1) { return i; } }
+            }
+            p = _katachi_arg_next(p, &arg);
+        }
+    }
+    return katachi_steps_count(s);
+}
+
+# The first step from which on the list has to be run again.
+fn _katachi_live_stale(l: *KatachiLive): i64 {
+    var s: *KatachiSteps = l.steps;
+    var from = s.stale;
+    if (from > katachi_steps_count(s)) { from = katachi_steps_count(s); }
+    var was: *KatachiParams = _katachi_live_sliders(l);
+    var is: *KatachiParams = katachi_steps_sliders(s);
+    for (var round = 0; round < 2; round = round + 1) {      # those that moved or are new, and those that are gone
+        var a: *KatachiParams = is;
+        var b: *KatachiParams = was;
+        if (round == 1) {
+            a = was;
+            b = is;
+        }
+        for (var i = 0; i < katachi_params_count(a); i = i + 1) {
+            var x: *KatachiParam = _katachi_param_at(a, i);
+            var k = _katachi_param_find(b, x.name, strlen(x.name));
+            if (k >= 0) {
+                var y: *KatachiParam = _katachi_param_at(b, k);
+                if (x.value == y.value) { continue; }
+            }
+            var first = _katachi_first_use(s, x.name);
+            if (first < from) { from = first; }
+        }
+    }
+    return from;
+}
+
+# Notes where the sliders stand. When memory is refused it notes nothing, and the next update runs the whole list.
+fn _katachi_live_note_sliders(l: *KatachiLive): i64 {
+    _katachi_live_forget_sliders(l);
+    var s: *KatachiSteps = l.steps;
+    var is: *KatachiParams = katachi_steps_sliders(s);
+    var was: *KatachiParams = _katachi_live_sliders(l);
+    for (var i = 0; i < katachi_params_count(is); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(is, i);
+        var name = _katachi_copy_text(a.name);
+        var b: *KatachiParam = _katachi_live_new_slider(was);
+        if (name == 0 || b == 0) {
+            if (name != 0) { fl_free(name); }
+            if (b != 0) { b.name = _katachi_copy_text(""); }
+            s.stale = 0;
+            return 0;
+        }
+        b.name = name;
+        b.value = a.value;
+    }
+    return 1;
+}
+fn _katachi_live_new_slider(p: *KatachiParams): *KatachiParam {
+    return _katachi_buf_add(_katachi_params_list(p), 1, sizeof(KatachiParam));
+}
+
+# About how many bytes a state takes.
+fn _katachi_state_size(a: *KatachiState): i64 {
+    var m: *KatachiMesh = _katachi_state_mesh(a);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    return katachi_vertices(m) * sizeof(KatachiVertex) + corners.len * sizeof(KatachiCorner)
+    + katachi_faces(m) * sizeof(KatachiFace) + 1024;
+}
+
+# Forgets the kept state whose neighbours are nearest to each other, `end` being the one after the last.
+fn _katachi_live_forget(l: *KatachiLive, end): i64 {
+    var b: *KatachiBuf = _katachi_live_kept(l);
+    var which = 0;
+    var least = 0;
+    for (var i = 0; i < b.len; i = i + 1) {
+        var before = 0;
+        var after = end;
+        if (i > 0) { before = load64(_katachi_live_state(l, i - 1)); }
+        if (i + 1 < b.len) { after = load64(_katachi_live_state(l, i + 1)); }
+        if (i == 0 || after - before < least) {
+            least = after - before;
+            which = i;
+        }
+    }
+    var at = _katachi_live_state(l, which);
+    var from = b.ptr + (which + 1) * sizeof(KatachiState);
+    _katachi_state_drop(at);
+    memmove(at, from, (b.len - which - 1) * sizeof(KatachiState));
+    b.len = b.len - 1;
+    return 0;
+}
+
+# Keeps how things stand now, before the step now.at. It is no error when memory is refused: then later updates take
+# longer.
+fn _katachi_live_keep(l: *KatachiLive): i64 {
+    var b: *KatachiBuf = _katachi_live_kept(l);
+    var now: *KatachiState = _katachi_live_now(l);
+    if (b.len > 0) { if (load64(_katachi_live_state(l, b.len - 1)) >= now.at) { return 0; } }
+    var size = _katachi_state_size(now);
+    if (size > _KATACHI_STATES_BYTES) { return 0; }
+    for (var i = 0; i < b.len; i = i + 1) { size = size + _katachi_state_size(_katachi_live_state(l, i)); }
+    while (b.len > 0 && (b.len >= _KATACHI_STATES_MOST || size > _KATACHI_STATES_BYTES)) {
+        _katachi_live_forget(l, now.at);
+        size = _katachi_state_size(now);
+        for (var i = 0; i < b.len; i = i + 1) { size = size + _katachi_state_size(_katachi_live_state(l, i)); }
+    }
+    if (_katachi_buf_room(b, b.len + 1, sizeof(KatachiState)) == 0) { return 0; }
+    b.len = b.len + _katachi_state_twin(now, b.ptr + b.len * sizeof(KatachiState));
+    return 0;
+}
+
+# Runs what has to be run again after changes of the list or its sliders. An error code: the list then explains what is
+# wrong with which step, as after katachi_steps_run, and the mesh is what the steps before that have made.
+fn katachi_live_update(l: *KatachiLive): i64 {
+    var s: *KatachiSteps = l.steps;
+    var now: *KatachiState = _katachi_live_now(l);
+    var count = katachi_steps_count(s);
+    var from = _katachi_live_stale(l);
+    if (from == count && now.at == count && l.from >= 0) {
+        _katachi_live_note_sliders(l);
+        return s.error;
+    }
+    _katachi_steps_begin(s);
+    # What was kept from a later place isn't true any more.
+    while (l.kept.len > 0) {
+        var last: *KatachiState = _katachi_live_state(l, l.kept.len - 1);
+        if (last.at <= from) { break; }
+        _katachi_state_drop(last);
+        l.kept.len = l.kept.len - 1;
+    }
+    if (now.at < 0 || now.at > from) {
+        _katachi_state_drop(now);
+        if (l.kept.len > 0) {
+            if (_katachi_state_twin(_katachi_live_state(l, l.kept.len - 1), now) == 0) {
+                memset(now, 0, sizeof(KatachiState));
+            }
+        }
+    }
+    katachi_images_in(_katachi_state_mesh(now), l.folder);
+    var again = from == l.from;                      # the same slider goes on moving
+    var bad = _katachi_formula_begin(0, katachi_steps_sliders(s));
+    if (bad != KATACHI_ERR_NONE) { _katachi_steps_fail(s, bad, -1, -1, 0); }
+    while (now.at < count && s.error == KATACHI_ERR_NONE) {
+        var left = count - now.at;
+        if (now.at > 0 && (now.at == from || (again == 0 && (left & (left - 1)) == 0))) { _katachi_live_keep(l); }
+        if (_katachi_play_step(s, now.at, _katachi_state_mesh(now), _katachi_state_stage(now)) == KATACHI_ERR_NONE) {
+            now.at = now.at + 1;
+        }
+    }
+    s.stale = count;
+    if (s.error != KATACHI_ERR_NONE) {
+        s.stale = now.at;                            # it is tried again, whatever changes
+        now.at = -1;
+    }
+    l.from = from;
+    _katachi_live_note_sliders(l);
+    return s.error;
+}

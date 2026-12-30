@@ -817,18 +817,18 @@ fn carries(m: *KatachiMesh, out: *KatachiBuf, a): i64 {
 
 var looks = 0;
 
-# Looks at the model from three random places, for its faces, edges and vertices. What the tree of boxes finds has to be
-# what looking at every triangle finds: 1, or 0.
+# Shows the model and looks at it from three random places, for its faces, edges and vertices. What the boxes lead to
+# has to be what looking at every triangle finds: 1, or 0.
 fn picked(m: *KatachiMesh): i64 {
-    var p: KatachiPicker;
+    var w: KatachiShow;
     var s: KatachiSight;
     var hit: KatachiHit;
     var best: KatachiHit;
     var eye: f64[3];
     var way: f64[3];
-    if (katachi_picker(m, &p) != KATACHI_ERR_NONE) { return 0; }
-    var tree: *KatachiTree = _katachi_picker_tree(&p);
-    var right = 1;
+    katachi_show_init(&w);
+    if (katachi_show(m, &w) != KATACHI_ERR_NONE) { return 0; }
+    var right = shown(m, &w);
     for (var i = 0; i < 3 && right == 1; i = i + 1) {
         for (var k = 0; k < 3; k = k + 1) {
             eye[k] = size() - size();
@@ -837,30 +837,59 @@ fn picked(m: *KatachiMesh): i64 {
         if (katachi_sight(&s, &eye, &way, size() / 10.0, size() / 30.0) == 0) { continue; }
         looks = looks + 1;
         for (var what = KATACHI_FACE; what <= KATACHI_VERTEX; what = what + 1) {
-            var got = katachi_pick(&p, &s, what, &hit);
+            var got = katachi_pick(&w, &s, what, &hit);
             memset(&best, 0, sizeof(KatachiHit));
             best.face = -1;
             best.off = 2.0;
-            for (var t = 0; t < tree.triangles; t = t + 1) {
-                if (what != KATACHI_FACE) {
-                    _katachi_try(&p, &s, what, t, &best);
-                    continue;
+            for (var part = 1; part <= katachi_show_parts(&w); part = part + 1) {
+                var q: *KatachiShowPart = katachi_show_part(&w, part);
+                for (var t = 0; t < q.cut.len / 3; t = t + 1) {
+                    if (what != KATACHI_FACE) {
+                        _katachi_try(&w, &s, what, part, t, &best);
+                        continue;
+                    }
+                    var p: *f64 = _katachi_picked_place(q, t);
+                    var here: f64 = _katachi_meets(p, &eye, _katachi_gaze(&s));
+                    if (here < 0.0 || (best.face >= 0 && here >= best.far)) { continue; }
+                    if (_katachi_sine(p, _katachi_gaze(&s)) < _KATACHI_EDGE_ON) { continue; }
+                    best.part = part;
+                    best.face = load64(q.owner.ptr + 8 * t);
+                    best.far = here;
                 }
-                var here: f64 = _katachi_meets(tree.place + 9 * t, &eye, _katachi_gaze(&s));
-                if (here < 0.0 || (best.face >= 0 && here >= best.far)) { continue; }
-                if (_katachi_sine(tree.place + 9 * t, _katachi_gaze(&s)) < tree.flat) { continue; }
-                best.face = tree.face[t];
-                best.far = here;
             }
             if (got != (best.face >= 0)) { right = 0; }
             if (got == 1 && right == 1) {
-                right = f64_eq(hit.far, best.far) && katachi_face_corners(m, hit.part, hit.face) > hit.corner;
-                if (what != KATACHI_FACE) { right = right && f64_eq(hit.off, best.off) && hit.off <= 1.0; }
+                right = f64_eq(hit.far, best.far) && hit.part == best.part && hit.face == best.face
+                && katachi_face_corners(m, hit.part, hit.face) > hit.corner;
+                if (what != KATACHI_FACE) {
+                    right = right && f64_eq(hit.off, best.off) && hit.off <= 1.0 && hit.corner == best.corner;
+                }
             }
         }
     }
-    katachi_picker_drop(&p);
+    katachi_show_drop(&w);
     return right;
+}
+
+# 1 when what is shown fits the mesh: every face's triangles have its corners, look its way and are as large as it is.
+fn shown(m: *KatachiMesh, w: *KatachiShow): i64 {
+    if (katachi_show_parts(w) != katachi_parts(m)) { return 0; }
+    for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, part);
+        if (katachi_show_indices(q) != 3 * katachi_triangles(m, part)) { return 0; }
+        var from = 0;                                # the first corner of the face
+        for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+            var n = katachi_face_corners(m, part, k);
+            var first, count = katachi_show_face(w, part, k);
+            if (count != 3 * (n - 2)) { return 0; }
+            for (var i = first; i < first + count; i = i + 1) {
+                var c = load32(q.indices.ptr + 4 * i);
+                if (c < from || c >= from + n) { return 0; }
+            }
+            from = from + n;
+        }
+    }
+    return 1;
 }
 
 # Runs the rounds: 0, or 1 at the first broken promise.

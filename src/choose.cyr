@@ -327,6 +327,56 @@ fn _katachi_angle_ok(m: *KatachiMesh, degrees: f64): i64 {
     return 0;
 }
 
+# An angle between two directions is compared with a limit here, and not needed itself. Plain arithmetic does that in a
+# fraction of the time, and is sure unless the angle is within a hair of the limit. There the exact one decides, so
+# that the choice is the one that exact arithmetic makes.
+
+# The normal of face `f`, not of length 1, at `out`, by plain arithmetic. Returns by how many degrees it may be off, or
+# 1000 for a face that hardly has an area.
+fn _katachi_quick_normal(m: *KatachiMesh, f: *KatachiFace, out: *f64): f64 {
+    var o: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first));
+    var p: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first + 1));
+    var ax: f64 = p[0] - o[0];
+    var ay: f64 = p[1] - o[1];
+    var az: f64 = p[2] - o[2];
+    var all: f64 = 0.0;                              # what the parts of the sum add up to without their signs
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    for (var i = 2; i < f.count; i = i + 1) {
+        p = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first + i));
+        var bx: f64 = p[0] - o[0];
+        var by: f64 = p[1] - o[1];
+        var bz: f64 = p[2] - o[2];
+        x = x + (ay * bz - az * by);
+        y = y + (az * bx - ax * bz);
+        z = z + (ax * by - ay * bx);
+        all = all + (f64_abs(ax) + f64_abs(ay) + f64_abs(az)) * (f64_abs(bx) + f64_abs(by) + f64_abs(bz));
+        ax = bx;
+        ay = by;
+        az = bz;
+    }
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+    var long: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (!(long > all * 0.0000000001)) { return 1000.0; }
+    # Each step is off by 2^-53 of what it adds at most, and there are fewer than 8 for each corner.
+    return 57.3 * f64_from(8 * f.count) * 0.00000000000000012 * all / long;
+}
+
+# The angle between the directions at a and b, of any length, in degrees, to a hundred-millionth.
+fn _katachi_quick_degrees(a: *f64, b: *f64): f64 {
+    var x: f64 = a[1] * b[2] - a[2] * b[1];
+    var y: f64 = a[2] * b[0] - a[0] * b[2];
+    var z: f64 = a[0] * b[1] - a[1] * b[0];
+    var r: f64 = _katachi_show_angle(f64_sqrt(x * x + y * y + z * z), a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+    return r * 57.29577951308232;
+}
+
+const _KATACHI_SOME = 0.00000000000000000001;        # more than 0
+const _KATACHI_QUICK = 0.00001;                      # degrees: nearer to a limit than this, the exact angle decides
+
 # Keeps the faces that look in the direction (x, y, z), or off it by `degrees` at most. Faces without an area look
 # nowhere, so they go. An error code.
 fn katachi_keep_looking(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64, degrees: f64): i64 {
@@ -336,8 +386,15 @@ fn katachi_keep_looking(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f
     if (_katachi_way(m, x, y, z, &way) == 0) { return m.error; }
     var n = 0;
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
-        if (katachi_face_looks(m, c.part, katachi_chosen_face(c, i), &here) == 0) { continue; }
-        if (_katachi_degrees(&way, &here) <= degrees + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
+        var face = katachi_chosen_face(c, i);
+        var off: f64 = _katachi_quick_normal(m, _katachi_face_of(m, c.part, face), &here);
+        var angle: f64 = 0.0;
+        if (off < 1.0) { angle = _katachi_quick_degrees(&way, &here); }
+        if (off >= 1.0 || f64_abs(angle - degrees) <= off + _KATACHI_QUICK) {
+            if (katachi_face_looks(m, c.part, face, &here) == 0) { continue; }
+            angle = _katachi_degrees(&way, &here);
+        }
+        if (angle <= degrees + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
     }
     return _katachi_kept(c, n);
 }
@@ -368,14 +425,69 @@ fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, from: f64, to: f64): i6
     if (_katachi_choice_ok(m, c, 1) == 0) { return m.error; }
     if (!(from >= -180.0 && to <= 180.0 && from <= to)) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
+    # A face with many edges is asked for with each of them, so its direction is kept: 3 f64, and by how much it may be
+    # off, or 0 when it wasn't worked out yet.
+    var looks: *f64 = _katachi_f64s(_katachi_words(4 * l.faces));
+    if (looks == 0) {
+        katachi_links_drop(&l);
+        return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+    }
     var n = 0;
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var face = katachi_chosen_face(c, i);
-        if (katachi_edge_bend(m, &l, c.part, face, katachi_chosen_corner(c, i), &bend) == 0) { continue; }
+        var corner = katachi_chosen_corner(c, i);
+        var near = 1;                                # 1 when the exact angle has to decide
+        var other, at = katachi_across(&l, face, corner);
+        if (other < 0) { continue; }
+        for (var k = 0; k < 2; k = k + 1) {
+            var which = face;
+            if (k == 1) { which = other; }
+            var a: *f64 = looks + 4 * which;
+            if (a[3] == 0.0) { a[3] = _KATACHI_SOME + _katachi_quick_normal(m, _katachi_face_of(m, c.part, which), a); }
+        }
+        var off: f64 = looks[4 * face + 3] + looks[4 * other + 3];
+        if (off < 1.0) {
+            near = _katachi_quick_bend(m, c.part, face, corner, other, at, looks, &bend);
+            # Of an angle near 0 the sign isn't sure, but it only matters when a limit is there as well.
+            if (off < 0.001 && f64_abs(bend[0]) < 0.001 && f64_abs(from) > 0.01 && f64_abs(to) > 0.01) { near = 0; }
+            if (f64_abs(bend[0] - from) <= off + _KATACHI_QUICK || f64_abs(bend[0] - to) <= off + _KATACHI_QUICK) {
+                near = 1;
+            }
+        }
+        if (near == 1) { if (katachi_edge_bend(m, &l, c.part, face, corner, &bend) == 0) { continue; } }
         if (bend[0] >= from - _KATACHI_HAIR && bend[0] <= to + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
     }
+    fl_free(looks);
     katachi_links_drop(&l);
     return _katachi_kept(c, n);
+}
+
+# The angle of katachi_edge_bend by plain arithmetic, at `out`, with the faces' directions at `looks`: 0, or 1 when its
+# sign isn't sure: the edge is flat, or folded back.
+fn _katachi_quick_bend(m: *KatachiMesh, part, face, corner, other, at, looks: *f64, out: *f64): i64 {
+    var f: *KatachiFace = _katachi_face_of(m, part, face);
+    var g: *KatachiFace = _katachi_face_of(m, part, other);
+    var from = _katachi_corner_vertex(m, f.first + corner);
+    var p: *f64 = _katachi_vertex_at(m, from);
+    var q: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, _katachi_next(f, f.first + corner)));
+    var a: *f64 = looks + 4 * face;
+    var c: *f64 = looks + 4 * other;
+    var b: f64[3];
+    var sign: f64 = 1.0;
+    # A neighbour that runs along the edge the same way looks to the wrong side.
+    if (_katachi_corner_vertex(m, g.first + at) == from) { sign = -1.0; }
+    for (var k = 0; k < 3; k = k + 1) { b[k] = sign * c[k]; }
+    out[0] = _katachi_quick_degrees(a, &b);
+    if (out[0] < 0.001 || out[0] > 179.999) { return 1; }
+    var x: f64 = a[1] * b[2] - a[2] * b[1];
+    var y: f64 = a[2] * b[0] - a[0] * b[2];
+    var z: f64 = a[0] * b[1] - a[1] * b[0];
+    var side: f64 = x * (q[0] - p[0]) + y * (q[1] - p[1]) + z * (q[2] - p[2]);
+    var long: f64 = f64_sqrt((x * x + y * y + z * z)
+      * ((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2])));
+    if (f64_abs(side) < 0.01 * long) { return 1; }   # faces that are far from flat meet at an odd angle
+    if (side < 0.0) { out[0] = -out[0]; }
+    return 0;
 }
 
 # Keeps the edges that only one face has: the rims of holes. An error code.

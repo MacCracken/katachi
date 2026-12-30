@@ -203,45 +203,21 @@ fn katachi_links(m: *KatachiMesh, part, l: *KatachiLinks): i64 {
     var last: *KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
     var from = begin.first;
     var n = last.first + last.count - from;
-    var keys: *i64 = _katachi_i64s(_katachi_words(n));
-    var order: *i64 = _katachi_i64s(_katachi_words(n));
-    var spare = _katachi_words(n);
     l.first = _katachi_words(p.faces + 1);
     l.other = _katachi_words(n);
     l.many = _katachi_words(n);
-    var ok = keys != 0 && order != 0 && spare != 0 && l.first != 0 && l.other != 0 && l.many != 0;
+    var ok = l.first != 0 && l.other != 0 && l.many != 0;
     if (ok == 1) {
         l.faces = p.faces;
         l.corners = n;
         for (var k = 0; k < p.faces; k = k + 1) {
             var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
             store64(l.first + 8 * k, f.first - from);
-            for (var i = f.first; i < f.first + f.count; i = i + 1) {
-                var a = _katachi_corner_vertex(m, i);
-                var b = _katachi_corner_vertex(m, _katachi_next(f, i));
-                if (a > b) { keys[i - from] = b * 0x80000000 + a; } else { keys[i - from] = a * 0x80000000 + b; }
-                order[i - from] = i - from;
-            }
         }
         store64(l.first + 8 * p.faces, n);
-        sort_stable_words(order, n, spare, &_katachi_edge_order, keys);
-        var other: *i64 = _katachi_i64s(l.other);
-        var many: *i64 = _katachi_i64s(l.many);
-        var i = 0;
-        while (i < n) {
-            var end = i + 1;
-            while (end < n && keys[order[end]] == keys[order[i]]) { end = end + 1; }
-            for (var j = i; j < end; j = j + 1) {
-                many[order[j]] = end - i;
-                other[order[j]] = -1;
-                if (end - i == 2) { other[order[j]] = order[i + end - 1 - j]; }
-            }
-            i = end;
-        }
+        ok = _katachi_mates(begin, p.faces, _katachi_corner_at(m, from), p.first_vertex, p.vertices,
+          _katachi_i64s(l.other), _katachi_i64s(l.many));
     }
-    if (keys != 0) { fl_free(keys); }
-    if (order != 0) { fl_free(order); }
-    if (spare != 0) { fl_free(spare); }
     if (ok == 1) { return KATACHI_ERR_NONE; }
     katachi_links_drop(l);
     return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);

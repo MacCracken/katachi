@@ -454,6 +454,64 @@ fn files() {
     return katachi_steps_drop(&s);
 }
 
+# Reads a list, runs it, follows it with a mesh, writes it as a file and as a program: 1 when all of it went through.
+fn everything(text: cstring): i64 {
+    var s: KatachiSteps;
+    var m: KatachiMesh;
+    var l: KatachiLive;
+    var out: KatachiBuf;
+    katachi_steps_init(&s);
+    katachi_init(&m);
+    katachi_buf_init(&out);
+    var ok = cyml(&s, text) == 0;
+    ok = ok && katachi_steps_run(&s, &m, 0) == 0;
+    ok = ok && katachi_steps_write(&s, KATACHI_TOML, &out) == 0;
+    ok = ok && katachi_steps_program(&s, &out) == 0;
+    katachi_live_init(&l, &s);
+    ok = ok && katachi_live_update(&l) == 0;
+    slide(&s, "thick=0.15");
+    ok = ok && katachi_live_update(&l) == 0;
+    var c: KatachiChange;
+    if (ok == 1) {
+        ok = katachi_change_move(&c, &s, 5, 4) == 0;
+        if (ok == 1) {
+            ok = katachi_change_apply(&c, &s) == 0 && katachi_live_update(&l) == 0;
+            ok = katachi_change_reverse(&c, &s) == 0 && ok;
+            katachi_change_drop(&c);
+        }
+    }
+    # A state that couldn't be kept is no error, and the mesh is right all the same.
+    if (ok == 1) { ok = katachi_live_update(&l) == 0 && katachi_parts(katachi_live_mesh(&l)) == 4; }
+    katachi_live_drop(&l);
+    katachi_buf_drop(&out);
+    katachi_drop(&m);
+    katachi_steps_drop(&s);
+    return ok;
+}
+
+# Moves a slider.
+fn slide(s: *KatachiSteps, text: cstring): i64 { return katachi_set(katachi_steps_sliders(s), text); }
+
+# Memory is refused once, at every place there is.
+fn without_memory() {
+    test_group("memory refused at every step");
+    var held = fl_live_count();
+    assert_eq(everything(LEGS), 1, "with memory all of it works");
+    var clean = 1;
+    var steps = 0;
+    var last = 0;                                    # the last place at which something failed
+    while (steps < last + 40 && steps < 4000) {
+        fl_fail_after(steps);
+        if (everything(LEGS) == 0) { last = steps; }
+        fl_fail_after(-1);
+        if (fl_live_count() != held) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(last > 300 && steps < 4000, "refused at more than 300 places");
+    assert_eq(clean, 1, "...and nothing is left behind");
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     begin();
@@ -463,6 +521,7 @@ fn main() {
     runs();
     mistakes();
     files();
+    without_memory();
     test_group("memory");
     assert_eq(fl_live_count(), before, "all of it is given back");
     return done();

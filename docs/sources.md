@@ -29,6 +29,7 @@ The methods that katachi's code will follow. A function names its source in its 
 | When an edge can go without harm | Dey, Edelsbrunner, Guha, Nekhayev (1999), *Topology preserving edge contraction*, Publications de l'Institut Mathématique 66 | M5 |
 | The fewest triangles of a ring, in the tests | Császár (1949), *A polyhedron without diagonals*, Acta Scientiarum Mathematicarum 13 | M5 |
 | Where a ray meets a triangle | Möller, Trumbore (1997), *Fast, minimum storage ray/triangle intersection*, Journal of Graphics Tools 2(1) | M5 |
+| The angle that weights a normal in a window | Hastings (1955), *Approximations for digital computers*, Princeton University Press; Abramowitz, Stegun (1964), *Handbook of mathematical functions*, 4.4.49 | M7 |
 | Directions around a normal | Duff et al. (2017), *Building an orthonormal basis, revisited*, Journal of Computer Graphics Techniques 6(1) | M5 |
 | How much light a disc or a wall hides, in the tests | Howell, *A catalog of radiation heat transfer configuration factors*, University of Texas | M5 |
 | Meshing solids with sharp edges | Ju, Losasso, Schaefer, Warren (2002), *Dual contouring of Hermite data*, ACM TOG 21(3) | M6 |

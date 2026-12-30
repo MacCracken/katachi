@@ -289,7 +289,7 @@ fn main() {
         if (code != KATACHI_ERR_MEMORY) { clean = 0; }
         steps = steps + 1;
     }
-    assert(steps >= 6 && steps < 50 && clean == 1, "refused at some steps, each time with the error, and then not");
+    assert(steps >= 4 && steps < 50 && clean == 1, "refused at some steps, each time with the error, and then not");
     katachi_drop(&m);
     assert(fl_live_count() <= before, "nothing is still allocated");
     return done();

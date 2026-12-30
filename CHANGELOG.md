@@ -5,13 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **pick** — `katachi_pick` tells which face, edge or vertex a line of sight meets first, for marking what is under the mouse: 9 µs for a face and 0.1 ms for an edge on 10,000 faces. An edge counts when it is
-  near enough on the screen and nothing hides it ([ADR 0027](docs/adr/0027-an-edge-is-picked-as-it-is-seen.md)).
+- **show** — `katachi_show` makes triangles of a mesh that are ready to draw, with plain arithmetic, and after a change only for the parts that aren't what they were. For 10,000 faces that takes 9 ms, or 14 the
+  first time; writing them as a file takes 107 ([ADR 0030](docs/adr/0030-a-window-gets-numbers-of-its-own.md)).
+- **pick** — `katachi_pick` tells which face, edge or vertex of what is shown a line of sight meets first, for marking what is under the mouse: about 10 µs for a face and less than 0.1 ms for an edge on
+  10,000 faces. An edge counts when it is near enough on the screen and nothing hides it ([ADR 0027](docs/adr/0027-an-edge-is-picked-as-it-is-seen.md)).
 - **choose** — `katachi_choose_none`, `katachi_choice_add` and `katachi_choice_take`, for faces and edges that somebody clicks on.
 - **steps** — a model can be a list of steps in CYML or TOML, each one call of the library, with sliders and with formulas that abaco works out. It runs without a compiler and makes the bytes that a program with the
   same calls makes ([ADR 0028](docs/adr/0028-a-model-can-be-a-list-of-steps.md)). `katachi_steps_program` writes it as such a program, and `katachi_steps_file` runs one inside a program. They are in a third
   bundle, `dist/katachi-steps.cyr`, which has everything of the other two and needs abaco and the standard library's bayan and hashmap.
 - **steps** — changes of a list can be taken back, by themselves or in muharrir's history ([ADR 0029](docs/adr/0029-a-change-holds-what-comes-in-its-place.md)).
+- **steps** — `KatachiLive` follows a list with a mesh and runs only the steps from the first one that changed. A slider on a model of 10,000 faces takes 24 to 34 ms up to the triangles, and 3 ms when it
+  concerns the last part only.
 - **choose** — `katachi_choose_these` chooses faces or edges by their numbers, and refuses when the part has others by now.
 - **read** — `katachi_part_called` finds the second leg as `leg:2`, and `katachi_material_find` a material by its name.
 - `examples/mug.cyml`: a mug with five sliders, as a list of steps.
@@ -19,6 +23,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - There are five new errors, from `KATACHI_ERR_STEP` to `KATACHI_ERR_READ`, for steps and their files.
+- Choosing is faster, and chooses the same: on a ball of 10,000 faces `katachi_keep_looking` takes 2 ms instead of 18, `katachi_keep_bent` 10 instead of 166, `katachi_sharpen` 18 instead of 71, and
+  `katachi_links` 2 instead of 5.
 - The mesh keeps the path of a picture that couldn't be used, so the text given to `katachi_map_file` doesn't have to stay.
 
 ## [0.4.0] - 2026-12-30

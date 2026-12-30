@@ -49,6 +49,7 @@ modules = [
     "src/tree.cyr",
     "src/bake.cyr",
     "src/walls.cyr",
+    "src/show.cyr",
     "src/pick.cyr",
     "src/params.cyr",
     "src/run.cyr",
@@ -92,6 +93,7 @@ modules = [
     "src/tree.cyr",
     "src/bake.cyr",
     "src/walls.cyr",
+    "src/show.cyr",
     "src/pick.cyr",
     "src/params.cyr",
     "src/run.cyr",
@@ -139,6 +141,7 @@ modules = [
     "src/tree.cyr",
     "src/bake.cyr",
     "src/walls.cyr",
+    "src/show.cyr",
     "src/pick.cyr",
     "src/params.cyr",
     "src/run.cyr",
@@ -152,6 +155,7 @@ modules = [
     "src/play.cyr",
     "src/stepfile.cyr",
     "src/change.cyr",
+    "src/live.cyr",
     "src/transcript.cyr",
 ]
 

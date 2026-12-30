@@ -1,0 +1,205 @@
+# live.tcyr — a list whose mesh is kept up to date. After every change it is compared with the mesh of a new run of the
+# whole list, and how many steps were run is counted by where it began.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/hashmap.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+include "tests/lists.cyr"
+
+# 1 when the mesh of `l` is written like that of a new run of its list, and both fail alike.
+fn right(l: *KatachiLive): i64 {
+    var m: KatachiMesh;
+    var a: KatachiBuf;
+    var b: KatachiBuf;
+    var c: KatachiSteps;
+    var text = as_text(l.steps);
+    var s: *KatachiSteps = l.steps;
+    katachi_steps_init(&c);
+    katachi_init(&m);
+    katachi_buf_init(&a);
+    katachi_buf_init(&b);
+    var ok = cyml(&c, text) == 0;
+    katachi_steps_run(&c, &m, 0);
+    ok = ok && c.error == s.error && c.at == s.at && c.key == s.key;
+    m.error = KATACHI_ERR_NONE;                      # what was made before the error is compared as well
+    var now: *KatachiMesh = katachi_live_mesh(l);
+    var bad = now.error;
+    now.error = KATACHI_ERR_NONE;
+    katachi_glb(&m, &a, 0);
+    katachi_glb(now, &b, 0);
+    if (m.error != now.error || a.len != b.len) { ok = 0; }
+    if (ok == 1 && a.len > 0) { ok = memeq(a.ptr, b.ptr, a.len) == 1; }
+    now.error = bad;
+    katachi_buf_drop(&a);
+    katachi_buf_drop(&b);
+    katachi_drop(&m);
+    katachi_steps_drop(&c);
+    fl_free(text);
+    return ok;
+}
+
+# A list with all kinds of things that steps leave for later ones: choices, outlines, solids, materials and a picture.
+const LIST = "[[entries]]\nslider = \"w\"\nvalue = 0.5\nleast = 0.1\nmost = 1\n"
+    + "[[entries]]\nslider = \"n\"\nvalue = 8\nleast = 3\nmost = 24\nwhole = true\n"
+    + "[[entries]]\nslider = \"late\"\nvalue = 0.1\nleast = 0.01\nmost = 0.2\n"
+    + "[[entries]]\ndo = \"material\"\nname = \"oak\"\nrgb = 0xFFFFFF\nrough = 1\n"
+    + "[[entries]]\ndo = \"map_file\"\nmaterial = \"oak\"\nmap = \"color\"\nfile = \"oak-color.png\"\n"
+    + "[[entries]]\ndo = \"path\"\nname = \"round\"\n"
+    + "[[entries]]\ndo = \"circle\"\npath = \"round\"\nradius = \"w\"\nsegments = \"n\"\n"
+    + "[[entries]]\ndo = \"extrude\"\nname = \"disc\"\noutline = \"round\"\ndepth = 0.2\n"
+    + "[[entries]]\ndo = \"choose_faces\"\npart = \"disc\"\nname = \"front\"\n"
+    + "[[entries]]\ndo = \"keep_looking\"\nchoice = \"front\"\nz = 1\ndegrees = 1\n"
+    + "[[entries]]\ndo = \"solid_box\"\nname = \"block\"\nwidth = 0.4\nheight = 0.4\ndepth = 0.4\n"
+    + "[[entries]]\ndo = \"solid_move\"\nsolid = \"block\"\nx = 2\n"
+    + "[[entries]]\ndo = \"inset_chosen\"\nchoice = \"front\"\nhow = \"coat\"\nwidth = 0.02\n"
+    + "[[entries]]\ndo = \"paint_chosen\"\nchoice = \"front\"\nmaterial = \"oak\"\n"
+    + "[[entries]]\ndo = \"extrude_chosen\"\nchoice = \"front\"\nhow = \"coat\"\ndistance = \"late\"\n"
+    + "[[entries]]\ndo = \"solid_mesh\"\nname = \"block\"\nsolid = \"block\"\ncell = 0.1\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"block\"\ny = \"2late\"\n";
+
+# Moves a slider.
+fn slide(s: *KatachiSteps, text: cstring): i64 { return katachi_set(katachi_steps_sliders(s), text); }
+
+# Sliders, steps and mistakes, one by one.
+fn one_by_one(s: *KatachiSteps, l: *KatachiLive) {
+    test_group("the first time");
+    assert_eq(katachi_live_update(l), KATACHI_ERR_IMAGE, "the picture isn't there");
+    assert_eq(s.at, 1, "...says the second step");
+    assert_eq(right(l), 1, "...and the mesh is what was made before");
+    katachi_live_images_in(l, "examples/textures");
+    assert_eq(katachi_live_update(l), KATACHI_ERR_NONE, "in the right folder it is");
+    assert_eq(right_with_picture(l), 2, "two parts are made, and one of them has the picture");
+
+    test_group("sliders");
+    slide(s, "late=0.15");
+    katachi_live_update(l);
+    assert_eq(l.from, 11, "a slider used by step 12 begins there");
+    slide(s, "late=0.05");
+    katachi_live_update(l);
+    assert_eq(l.from * 100 + l.kept.len, 1100 + l.kept.len, "...and again");
+    var kept = l.kept.len;
+    for (var i = 0; i < 5; i = i + 1) {
+        slide(s, "late=0.12");
+        katachi_live_update(l);
+        slide(s, "late=0.13");
+        katachi_live_update(l);
+    }
+    assert_eq(l.kept.len, kept, "moving on keeps nothing more");
+    assert_eq(right_with_picture(l), 2, "...and the mesh is right");
+    slide(s, "n=12");
+    katachi_live_update(l);
+    assert_eq(l.from, 3, "one that is used earlier begins earlier");
+    assert_eq(right_with_picture(l), 2, "...and the mesh is right");
+    katachi_live_update(l);
+    assert_eq(l.from, 3, "without a change nothing is run");
+    return 0;
+}
+
+# As `right`, but it takes the picture from the folder: how many parts, or -1.
+fn right_with_picture(l: *KatachiLive): i64 {
+    var m: KatachiMesh;
+    var a: KatachiBuf;
+    var b: KatachiBuf;
+    katachi_init(&m);
+    katachi_buf_init(&a);
+    katachi_buf_init(&b);
+    katachi_images_in(&m, "examples/textures");
+    katachi_steps_run(l.steps, &m, 0);
+    katachi_glb(&m, &a, 0);
+    katachi_glb(katachi_live_mesh(l), &b, 0);
+    var parts = -1;
+    if (a.len == b.len && a.len > 0) { if (memeq(a.ptr, b.ptr, a.len) == 1) { parts = katachi_parts(&m); } }
+    katachi_buf_drop(&a);
+    katachi_buf_drop(&b);
+    katachi_drop(&m);
+    return parts;
+}
+
+# Many random changes: most of them make a list that fails somewhere.
+fn many(s: *KatachiSteps, l: *KatachiLive) {
+    test_group("random changes, there and back");
+    var history: i64[64];
+    var n = 0;
+    var ok = 0;
+    var failed = 0;
+    var asked = 0;
+    for (var i = 0; i < 300; i = i + 1) {
+        var c: KatachiChange;
+        var bad = 1;
+        var kind = below(8);
+        var count = katachi_steps_count(s);
+        if (katachi_steps_error(s) != 0 && below(4) > 0) { kind = 0; }               # a broken list is mostly mended
+        if (n == 64 || (n > 0 && kind <= 2)) {
+            n = n - 1;
+            katachi_change_reverse(history[n], s);
+            katachi_change_free(history[n]);
+            bad = 0;
+        } else {
+            if (kind == 3) {
+                var a: KatachiStep;
+                katachi_step_copy(katachi_steps_step(s, below(count)), &a);
+                bad = katachi_change_insert(&c, s, below(count + 1), &a);
+            }
+            if (kind == 4 && count > 1) { bad = katachi_change_remove(&c, s, below(count), 1); }
+            if (kind == 5) { bad = katachi_change_move(&c, s, below(count), below(count)); }
+            if (kind == 6) { bad = katachi_change_slider(&c, s, "late", 0.01 + f64_from(below(19)) / 100.0); }
+            if (kind == 7) { bad = katachi_change_slider(&c, s, "n", f64_from(3 + below(10))); }
+            if (bad == 0) {
+                bad = katachi_change_apply(&c, s);
+                history[n] = katachi_change_keep(&c);
+                n = n + 1;
+            }
+        }
+        if (below(3) == 0) { continue; }             # sometimes two changes come before an update
+        failed = failed + (katachi_live_update(l) != 0);
+        ok = ok + right(l);
+        asked = asked + 1;
+    }
+    assert(asked > 150, "after more than 150 updates");
+    assert_eq(ok, asked, "every mesh and every error is that of a new run");
+    assert(failed > 20 && failed < ok - 20, "...some of the lists fail, and some don't");
+    while (n > 0) {
+        n = n - 1;
+        katachi_change_reverse(history[n], s);
+        katachi_change_free(history[n]);
+    }
+    return 0;
+}
+
+# A random number from 0 to n - 1.
+fn below(n): i64 {
+    var x: f64 = between(0.0, f64_from(n));
+    return f64_to(x);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var s: KatachiSteps;
+    var l: KatachiLive;
+    katachi_steps_init(&s);
+    cyml(&s, LIST);
+    katachi_live_init(&l, &s);
+    var before = 0;
+    one_by_one(&s, &l);
+    katachi_live_drop(&l);
+    # Without the step that needs a file, for `right`, which runs copies of the list.
+    var c: KatachiChange;
+    katachi_change_remove(&c, &s, 1, 1);
+    katachi_change_apply(&c, &s);
+    katachi_change_drop(&c);
+    katachi_live_init(&l, &s);
+    many(&s, &l);
+    katachi_live_drop(&l);
+    katachi_steps_drop(&s);
+    test_group("memory");
+    assert_eq(fl_live_count(), before, "all of it is given back");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

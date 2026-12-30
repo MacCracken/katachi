@@ -900,7 +900,7 @@ fn starve(m: *KatachiMesh, c: *KatachiChoice, inset, how) {
         if (code == KATACHI_ERR_NONE) { break; }
         steps = steps + 1;
     }
-    assert(steps > 9 && steps < 100, "refused at some steps, and then it went through");
+    assert(steps > 7 && steps < 100, "refused at some steps, and then it went through");
     return assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
 }
 

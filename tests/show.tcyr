@@ -1,0 +1,337 @@
+# show.tcyr — what a window gets of a mesh. Its numbers are compared with the exact ones that a file has, its triangles
+# with the faces they are of, and what was brought up to date with what is made anew.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# The f32 at `p`.
+fn f32_at(p): f64 { return f32_to(load32(p)); }
+
+# 1 when the normal at vertex `i` of `q` is (x, y, z), to `hair`.
+fn is_normal(q: *KatachiShowPart, i, n: *f64, hair: f64): i64 {
+    var p = q.vertices.ptr + i * KATACHI_SHOW_VERTEX + 12;
+    var off: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) { off = off + f64_abs(f32_at(p + 4 * k) - n[k]); }
+    return off < hair;
+}
+
+# How many corners of the mesh are shown with another place, normal, place in the texture or light than a file has.
+fn odd_corners(m: *KatachiMesh, w: *KatachiShow): i64 {
+    var normals: KatachiNormals;
+    var odd = 0;
+    if (katachi_normals(m, &normals) != KATACHI_ERR_NONE) { return -1; }
+    var at = 0;                                      # the corner in the whole mesh
+    for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, part);
+        var i = 0;                                   # and in its part
+        for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
+            for (var j = 0; j < katachi_face_corners(m, part, k); j = j + 1) {
+                var v = q.vertices.ptr + i * KATACHI_SHOW_VERTEX;
+                var p: f64[3];
+                var uv: f64[2];
+                katachi_vertex_place(m, part, katachi_face_vertex(m, part, k, j), &p);
+                katachi_face_uv(m, part, k, j, &uv);
+                var same = load32(v) == f32_from(p[0]) && load32(v + 4) == f32_from(p[1]) && load32(v
+                  + 8) == f32_from(p[2]);
+                same = same && load32(v + 24) == f32_from(uv[0]) && load32(v + 28) == f32_from(uv[1]);
+                same = same && load32(v + 32) == f32_from(katachi_face_light(m, part, k, j)) && load32(v
+                  + 44) == f32_from(1.0);
+                same = same && is_normal(q, i, normals.corners + 24 * at, 0.0000005) == 1;
+                odd = odd + (same == 0);
+                i = i + 1;
+                at = at + 1;
+            }
+        }
+        if (katachi_show_vertices(q) != i) { odd = odd + 1; }
+    }
+    katachi_normals_drop(&normals);
+    return odd;
+}
+
+# The area of the triangles of face `k`, and whether all of them look the way of the face: 1, or 0.
+fn covers(m: *KatachiMesh, w: *KatachiShow, part, k): i64 {
+    var q: *KatachiShowPart = katachi_show_part(w, part);
+    var first, count = katachi_show_face(w, part, k);
+    var looks: f64[3];
+    var c: KatachiChoice;
+    katachi_choose_none(m, part, 0, &c);
+    katachi_choice_add(m, &c, k, 0);
+    var want: f64 = area(m, &c);
+    katachi_choice_drop(&c);
+    katachi_face_looks(m, part, k, &looks);
+    var sum: f64 = 0.0;
+    for (var i = first; i < first + count; i = i + 3) {
+        var p: f64[9];
+        for (var j = 0; j < 9; j = j + 1) {
+            p[j] = f32_at(q.vertices.ptr + load32(q.indices.ptr + 4 * (i + j / 3)) * KATACHI_SHOW_VERTEX + 4 * (j % 3));
+        }
+        var ax: f64 = p[3] - p[0]; var ay: f64 = p[4] - p[1]; var az: f64 = p[5] - p[2];
+        var bx: f64 = p[6] - p[0]; var by: f64 = p[7] - p[1]; var bz: f64 = p[8] - p[2];
+        var x: f64 = ay * bz - az * by;
+        var y: f64 = az * bx - ax * bz;
+        var z: f64 = ax * by - ay * bx;
+        if (x * looks[0] + y * looks[1] + z * looks[2] <= 0.0) { return 0; }
+        sum = sum + f64_sqrt(x * x + y * y + z * z) / 2.0;
+    }
+    return f64_abs(sum - want) < 0.00001 * want + 0.0000001;
+}
+
+# How many faces their triangles don't cover.
+fn uncovered(m: *KatachiMesh, w: *KatachiShow): i64 {
+    var n = 0;
+    for (var part = 1; part <= katachi_parts(m); part = part + 1) {
+        for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) { n = n + (covers(m, w, part, k) == 0); }
+    }
+    return n;
+}
+
+# A plate with a hole, a ball, a tip, a box with round edges and two materials, and light on all of it.
+fn things(m: *KatachiMesh, wide: f64) {
+    var o: KatachiPath;
+    var c: KatachiChoice;
+    katachi_path_init(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 4.0 * wide, 4.0);
+    katachi_hole(&o);
+    katachi_circle(&o, 0.5, 0.5, 0.8, 11);
+    var red = katachi_material(m, "red", 0xC02010, 0.0, 0.5);
+    var blue = katachi_material(m, "blue", 0x1020C0, 0.0, 0.5);
+    katachi_paint(m, katachi_extrude(m, "plate", &o, 0.3), red);
+    katachi_path_drop(&o);
+    katachi_move(m, katachi_sphere(m, "ball", wide, 12, 8), 4.0, 0.0, 0.0);
+    katachi_move(m, katachi_cone(m, "tip", 1.0, 0.0, 2.0, 9), 0.0, 4.0, 0.0);
+    var box = katachi_box(m, "box", wide, 1.0, 1.0);
+    katachi_choose_bent(m, box, 45.0, &c);
+    katachi_bevel_chosen(m, &c, 0.1, 3, 0);
+    katachi_choice_drop(&c);
+    katachi_paint(m, box, red);
+    katachi_choose_faces(m, box, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 30.0);
+    katachi_paint_chosen(m, &c, blue);
+    katachi_choice_drop(&c);
+    katachi_move(m, box, -4.0, 0.0, 0.0);
+    return katachi_light_sun(m, box, 0.7, 1.0, 2.0, 3.0);
+}
+
+# 1 when both show the same vertices, and triangles for the same faces at the same places.
+fn alike(a: *KatachiShow, b: *KatachiShow): i64 {
+    if (katachi_show_parts(a) != katachi_show_parts(b)) { return 0; }
+    for (var i = 1; i <= katachi_show_parts(a); i = i + 1) {
+        var p: *KatachiShowPart = katachi_show_part(a, i);
+        var q: *KatachiShowPart = katachi_show_part(b, i);
+        if (p.vertices.len != q.vertices.len || p.indices.len != q.indices.len
+          || p.runs.len != q.runs.len) { return 0; }
+        if (memeq(p.vertices.ptr, q.vertices.ptr, p.vertices.len) == 0) { return 0; }
+        if (memeq(p.where.ptr, q.where.ptr, 8 * p.where.len) == 0) { return 0; }
+        if (memeq(p.runs.ptr, q.runs.ptr, p.runs.len * sizeof(KatachiShowRun)) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# What is shown the first time.
+fn first_time() {
+    var m: KatachiMesh;
+    var w: KatachiShow;
+    katachi_init(&m);
+    katachi_show_init(&w);
+    test_group("a mesh is shown");
+    assert_eq(katachi_show(&m, &w), KATACHI_ERR_NONE, "an empty one");
+    assert_eq(katachi_show_parts(&w), 0, "...has no parts");
+    things(&m, 1.0);
+    assert_eq(katachi_show(&m, &w), KATACHI_ERR_NONE, "one with four parts");
+    assert_eq(katachi_show_parts(&w), 4, "...has four");
+    assert_eq(odd_corners(&m, &w), 0, "every corner has the place, the normal, the texture and the light of the file");
+    assert_eq(uncovered(&m, &w), 0, "every face is covered by its triangles, and they look its way");
+    var box: *KatachiShowPart = katachi_show_part(&w, 4);
+    assert_eq(katachi_show_runs(box), 2, "a part with two materials has two stretches");
+    var one: *KatachiShowRun = katachi_show_run(box, 0);
+    var two: *KatachiShowRun = katachi_show_run(box, 1);
+    assert_eq(one.first + one.count - two.first, 0, "...one after the other");
+    assert_eq(two.first + two.count, katachi_show_indices(box), "...and nothing else");
+    var wrong = 0;
+    for (var k = 0; k < katachi_part_faces(&m, 4); k = k + 1) {
+        var at, count = katachi_show_face(&w, 4, k);
+        var r: *KatachiShowRun = one;
+        if (at >= two.first) { r = two; }
+        if (r.material != katachi_face_material(&m, 4, k)) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "each face lies in the stretch of its material");
+    var low: *f64 = katachi_show_low(&w);
+    var high: *f64 = katachi_show_high(&w);
+    assert(low[0] == -4.5 && high[0] == 5.0 && low[1] == -2.0 && high[1] == 5.0, "the box around all of it");
+    var none, zero = katachi_show_face(&w, 5, 0);
+    var none2, zero2 = katachi_show_face(&w, 4, 99999);
+    assert_eq(none + none2 + zero + zero2, -2, "faces that aren't there");
+    katachi_show_drop(&w);
+
+    test_group("a mesh with mistakes");
+    katachi_drop(&m);
+    katachi_part(&m, "bad");
+    var ids: i64[4];
+    for (var i = 0; i < 4; i = i + 1) { ids[i] = katachi_vertex(&m, f64_from(i), 0.0, 0.0); }
+    katachi_vertex(&m, 0.0, 1.0, 0.0);
+    katachi_vertex(&m, 0.0, 0.0, 1.0);
+    katachi_vertex(&m, 0.0, -1.0, 0.0);
+    katachi_face(&m, &ids, 4);                       # without area
+    ids[2] = 4;
+    katachi_face(&m, &ids, 3);                       # three faces at one edge
+    ids[2] = 5;
+    katachi_face(&m, &ids, 3);
+    ids[2] = 6;
+    katachi_face(&m, &ids, 3);
+    m.error = KATACHI_ERR_SIZE;
+    assert_eq(katachi_show(&m, &w), KATACHI_ERR_NONE, "one with an error, a flat face and an edge of four");
+    var up: f64[3];
+    hvec3d_set(&up, 0.0, 0.0, 1.0);
+    assert_eq(is_normal(katachi_show_part(&w, 1), 4, &up, 0.000001), 1, "...a face there keeps its own direction");
+    hvec3d_set(&up, 0.0, 0.0, 0.0);
+    assert_eq(is_normal(katachi_show_part(&w, 1), 0, &up, 0.000001), 1, "...and a flat one has none");
+    katachi_show_drop(&w);
+    return katachi_drop(&m);
+}
+
+# What is shown after changes.
+fn again() {
+    var m: KatachiMesh;
+    var w: KatachiShow;
+    var fresh: KatachiShow;
+    var stamps: i64[5];
+    katachi_init(&m);
+    katachi_show_init(&w);
+    katachi_show_init(&fresh);
+    things(&m, 1.0);
+    katachi_show(&m, &w);
+    for (var i = 1; i <= 4; i = i + 1) {
+        var q: *KatachiShowPart = katachi_show_part(&w, i);
+        stamps[i] = q.stamp;
+    }
+    test_group("only what has changed");
+    katachi_show(&m, &w);
+    assert_eq(changed(&w, &stamps), 0, "nothing");
+    katachi_move(&m, 2, 0.0, 1.0, 0.0);
+    katachi_show(&m, &w);
+    assert_eq(changed(&w, &stamps), 100, "the ball was moved");
+    katachi_drop(&m);
+    things(&m, 1.0);
+    katachi_show(&m, &w);
+    assert_eq(changed(&w, &stamps), 100, "the same model made again is the same, but for the ball that had been moved");
+    katachi_paint(&m, 3, 2);
+    katachi_show(&m, &w);
+    assert_eq(changed(&w, &stamps), 1000, "the tip got another material");
+    katachi_drop(&m);
+    things(&m, 1.2);
+    katachi_show(&m, &w);
+    assert_eq(changed(&w, &stamps), 11110, "a slider that everything depends on, the tip's paint included");
+    katachi_show(&m, &fresh);
+    assert_eq(alike(&w, &fresh), 1, "...and it looks as if made anew");
+    assert_eq(odd_corners(&m, &w) + uncovered(&m, &w), 0, "...like the file");
+
+    test_group("parts that come and go");
+    katachi_drop(&m);
+    katachi_box(&m, "one", 1.0, 2.0, 3.0);
+    katachi_show(&m, &w);
+    assert_eq(katachi_show_parts(&w), 1, "from four to one");
+    assert_eq(odd_corners(&m, &w), 0, "...is right");
+    katachi_sharpen(&m, 1, 30.0);
+    katachi_subdivide(&m, 1, 1);
+    katachi_box(&m, "two", 1.0, 1.0, 1.0);
+    katachi_show(&m, &w);
+    assert_eq(odd_corners(&m, &w) + uncovered(&m, &w), 0, "other faces, and a second part");
+    var c: KatachiChoice;
+    katachi_choose_edges(&m, 1, &c);
+    katachi_soften_chosen(&m, &c);
+    katachi_show(&m, &w);
+    assert_eq(odd_corners(&m, &w), 0, "edges that aren't sharp any more");
+    katachi_choice_drop(&c);
+    katachi_extrude_chosen(&m, look_up(&m, &c), KATACHI_COAT, 0.2, 0);
+    katachi_choice_drop(&c);
+    katachi_show(&m, &w);
+    assert_eq(odd_corners(&m, &w) + uncovered(&m, &w), 0, "an edit in the first part moves the second one along");
+    katachi_drop(&m);
+    katachi_show(&m, &w);
+    assert_eq(katachi_show_parts(&w), 0, "nothing again");
+    katachi_show_drop(&fresh);
+    return katachi_show_drop(&w);
+}
+
+# Chooses the faces of the first part that look up.
+fn look_up(m: *KatachiMesh, c: *KatachiChoice): *KatachiChoice {
+    katachi_choose_faces(m, 1, c);
+    katachi_keep_looking(m, c, 0.0, 1.0, 0.0, 1.0);
+    return c;
+}
+
+# Which parts have another stamp than before, as digits: part 1 is worth 10, part 2 100 and so on. The new ones are
+# kept.
+fn changed(w: *KatachiShow, stamps: *i64): i64 {
+    var sum = 0;
+    var by = 10;
+    for (var i = 1; i <= katachi_show_parts(w); i = i + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, i);
+        if (q.stamp != stamps[i]) { sum = sum + by; }
+        stamps[i] = q.stamp;
+        by = by * 10;
+    }
+    return sum;
+}
+
+# The angle that weights a normal, and memory that is refused.
+fn odds() {
+    test_group("the angle of a weight");
+    var worst: f64 = 0.0;
+    for (var i = 0; i <= 2000; i = i + 1) {
+        var y: f64 = f64_from(i % 101) / 100.0;
+        var x: f64 = f64_from(i / 20 - 50) / 50.0;
+        if (x == 0.0 && y == 0.0) { continue; }
+        var off: f64 = f64_abs(_katachi_show_angle(y, x) - ganita_f64_atan2_cr(y, x));
+        if (off > worst) { worst = off; }
+    }
+    assert(worst < 0.00000003 && worst > 0.0, "is right to three hundred-millionths, as its source says");
+
+    test_group("memory refused at every step");
+    var m: KatachiMesh;
+    var w: KatachiShow;
+    var s: KatachiSight;
+    var hit: KatachiHit;
+    var eye: f64[3];
+    var way: f64[3];
+    katachi_init(&m);
+    things(&m, 1.0);
+    hvec3d_set(&eye, 4.0, 0.0, 5.0);
+    hvec3d_set(&way, 0.0, 0.0, -1.0);
+    katachi_sight(&s, &eye, &way, 0.1, 0.0);
+    var held = fl_live_count();
+    var steps = 0;
+    var clean = 1;
+    while (steps < 500) {
+        katachi_show_init(&w);
+        fl_fail_after(steps);
+        var code = katachi_show(&m, &w);
+        var got = katachi_pick(&w, &s, KATACHI_FACE, &hit);
+        got = got + katachi_pick(&w, &s, KATACHI_EDGE, &hit);
+        fl_fail_after(-1);
+        if (code != KATACHI_ERR_NONE) { if (code != KATACHI_ERR_MEMORY || got != 0) { clean = 0; } }
+        katachi_show_drop(&w);
+        if (fl_live_count() != held || katachi_error(&m) != KATACHI_ERR_NONE) { clean = 0; }
+        if (got == 2) { break; }
+        steps = steps + 1;
+    }
+    assert(steps > 40 && steps < 500, "refused at some steps, and then it went through");
+    assert_eq(clean, 1, "...each time with nothing shown and nothing hit, and no memory left behind");
+    return katachi_drop(&m);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    first_time();
+    again();
+    odds();
+    test_group("memory");
+    assert_eq(fl_live_count(), before, "all of it is given back");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

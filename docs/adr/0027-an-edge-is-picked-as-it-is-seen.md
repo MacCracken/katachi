@@ -18,7 +18,8 @@ the few pixels around the mouse. With a `spread` of 0 it fits a view without per
 **What is hidden isn't picked.** From the eye to the place on the edge there must be no face in between. Of two at the same place in the picture the one in front wins, and then the one with the lower
 number, so that the answer never depends on chance.
 
-**A picker is a thing of its own**, made once for each state of the mesh, and it keeps what it needs. The mesh can change while the window still shows, and asks about, the last picture.
+**What is asked is what is shown.** The triangles that a window draws ([ADR 0030](0030-a-window-gets-numbers-of-its-own.md)) are those that are picked in. So the mesh can change while the window still shows,
+and asks about, the last picture, and nothing has to be made for picking alone.
 
 **Any mesh can be picked in**, also one that `check` finds fault with. A face without area can't be hit, but its edges and vertices can, because somebody has to be able to repair it.
 
@@ -27,9 +28,9 @@ by hand and choosing by conditions lead to the same place.
 
 ## Consequences
 
-- **Positive** — A face is found in 9 µs on a model of 10,000 faces, an edge in 0.1 ms: many times in each frame.
+- **Positive** — A face is found in about 10 µs on a model of 10,000 faces, an edge in less than 0.1 ms: many times in each frame.
 - **Positive** — It needs no GPU, and gives the same answer everywhere. The tests compare it with the planes of a body and with angles.
-- **Negative** — The picker has to be made again after a change. That takes about as long as getting the triangles ready to draw.
+- **Neutral** — The boxes that lead to the triangles are divided when somebody looks into them. The first question after a change takes a few milliseconds, and the next ones nothing.
 - **Neutral** — A face that is seen exactly from its edge is neither hit nor hides anything.
 
 ## Alternatives considered

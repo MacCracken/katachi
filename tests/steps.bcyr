@@ -1,0 +1,63 @@
+# steps.bcyr — how long a slider takes that changes a list of steps, up to the triangles that a window draws.
+# `cyrius bench` runs it.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/hashmap.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
+
+# A ball of 10,000 faces whose upper part is pushed up, and a box beside it. Each has a slider.
+const BIG = "[[entries]]\nslider = \"round\"\nvalue = 1\nleast = 0.5\nmost = 2\n"
+    + "[[entries]]\nslider = \"up\"\nvalue = 0.1\nleast = 0.05\nmost = 0.3\n"
+    + "[[entries]]\nslider = \"wide\"\nvalue = 0.1\nleast = 0.05\nmost = 0.3\n"
+    + "[[entries]]\ndo = \"sphere\"\nname = \"ball\"\nradius = \"round\"\nsegments = 100\nrings = 100\n"
+    + "[[entries]]\ndo = \"choose_faces\"\npart = \"ball\"\nname = \"top\"\n"
+    + "[[entries]]\ndo = \"keep_looking\"\nchoice = \"top\"\ny = 1\ndegrees = 40\n"
+    + "[[entries]]\ndo = \"extrude_chosen\"\nchoice = \"top\"\nhow = \"block\"\ndistance = \"up\"\n"
+    + "[[entries]]\ndo = \"box\"\nname = \"box\"\nwidth = \"wide\"\nheight = 1\ndepth = 1\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"box\"\nx = 3\n";
+
+# Times the slider `name` of the list going to and fro between two places, on a list that is followed already.
+fn slide(title: cstring, s: *KatachiSteps, name: cstring, one: f64, two: f64) {
+    var l: KatachiLive;
+    var w: KatachiShow;
+    katachi_live_init(&l, s);
+    katachi_show_init(&w);
+    katachi_live_update(&l);
+    katachi_show(katachi_live_mesh(&l), &w);
+    var a: *KatachiParam = _katachi_param_at(katachi_steps_sliders(s), _katachi_slider_find(s, name));
+    var b = bench_new(title);
+    var bad = 0;
+    for (var i = 0; i < 20; i = i + 1) {
+        a.value = one;
+        if (i % 2 == 1) { a.value = two; }
+        bench_start(b);
+        bad = bad + katachi_live_update(&l);
+        katachi_show(katachi_live_mesh(&l), &w);
+        bench_stop(b);
+    }
+    if (bad != 0) { println("the list failed"); }
+    bench_report(b);
+    katachi_show_drop(&w);
+    return katachi_live_drop(&l);
+}
+
+# Runs the benchmarks.
+fn main(): i64 {
+    alloc_init();
+    var s: KatachiSteps;
+    katachi_steps_init(&s);
+    if (katachi_steps_read(&s, BIG, strlen(BIG), KATACHI_CYML) != 0) { return 1; }
+    slide("slider_10k_first_step", &s, "round", 1.0, 1.1);
+    slide("slider_10k_push", &s, "up", 0.1, 0.2);
+    slide("slider_10k_last_part", &s, "wide", 0.1, 0.2);
+    if (katachi_steps_load(&s, "examples/mug.cyml") != 0) { return 1; }
+    slide("slider_mug_width", &s, "width", 0.08, 0.09);
+    slide("slider_mug_wall", &s, "wall", 0.004, 0.005);
+    katachi_steps_drop(&s);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

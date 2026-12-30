@@ -5,6 +5,12 @@ include "src/lib.cyr"
 include "tests/measure.cyr"
 include "tests/helpers.cyr"
 
+# Shows the mesh in the new record `w`.
+fn ready(m: *KatachiMesh, w: *KatachiShow) {
+    katachi_show_init(w);
+    return katachi_show(m, w);
+}
+
 # A ball as seen by the test: `planes` has the normal of each face and how far it is from the origin.
 struct Body { faces; planes: *f64; }
 
@@ -104,7 +110,7 @@ fn least(m: *KatachiMesh, b: *Body, s: *KatachiSight, what): f64 {
 fn at_a_ball(parallel) {
     var m: KatachiMesh;
     var b: Body;
-    var p: KatachiPicker;
+    var p: KatachiShow;
     var s: KatachiSight;
     var hit: KatachiHit;
     var o: f64[3];
@@ -115,7 +121,7 @@ fn at_a_ball(parallel) {
     katachi_turn(&m, 1, KATACHI_X, 31.0);
     katachi_turn(&m, 1, KATACHI_Z, 17.0);
     body(&m, &b);
-    assert_eq(katachi_picker(&m, &p), KATACHI_ERR_NONE, "a picker for a ball");
+    assert_eq(ready(&m, &p), KATACHI_ERR_NONE, "a ball is shown");
     var wrong = 0;
     var met = 0;
     var off_edges = 0;
@@ -158,7 +164,7 @@ fn at_a_ball(parallel) {
     assert_eq(wrong, 0, "every face is the one by which the line enters the ball, as far away");
     assert_eq(off_edges, 0, "every edge is the nearest one that can be seen");
     assert_eq(off_vertices, 0, "every vertex too");
-    katachi_picker_drop(&p);
+    katachi_show_drop(&p);
     fl_free(b.planes);
     return katachi_drop(&m);
 }
@@ -175,7 +181,7 @@ fn ahead(s: *KatachiSight, x: f64, y: f64, z: f64, wide: f64): i64 {
 # What is hidden, open, doubled or broken.
 fn special() {
     var m: KatachiMesh;
-    var p: KatachiPicker;
+    var p: KatachiShow;
     var s: KatachiSight;
     var hit: KatachiHit;
     var c: KatachiChoice;
@@ -191,7 +197,7 @@ fn special() {
     katachi_move(&m, box, 0.0, 0.0, -2.0);
 
     test_group("a hole, and what is behind it");
-    katachi_picker(&m, &p);
+    ready(&m, &p);
     ahead(&s, 0.75, 0.0, 5.0, 0.0);
     assert_eq(katachi_pick(&p, &s, KATACHI_FACE, &hit), 1, "beside the hole");
     assert_eq(hit.part, plate_, "...the plate is met");
@@ -219,8 +225,8 @@ fn special() {
     var plain: KatachiMesh;
     katachi_init(&plain);
     katachi_box(&plain, "box", 1.0, 1.0, 1.0);
-    var q: KatachiPicker;
-    katachi_picker(&plain, &q);
+    var q: KatachiShow;
+    ready(&plain, &q);
     ahead(&s, 0.49, 0.1, 5.0, 0.05);
     katachi_pick(&q, &s, KATACHI_EDGE, &hit);
     assert_eq(f64_eq(hit.far, 4.5), 1, "a box seen straight on: its front edge, and not the one straight behind");
@@ -247,29 +253,29 @@ fn special() {
     katachi_sight(&s, &e, &w, 0.1, 0.0);
     assert_eq(katachi_pick(&q, &s, KATACHI_EDGE, &hit), 0, "the diagonal of a box's side");
 
-    test_group("the picker outlives the mesh");
+    test_group("what is shown outlives the mesh");
     katachi_drop(&plain);
     ahead(&s, 0.1, 0.1, 5.0, 0.0);
     assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 1, "after the mesh is gone");
-    katachi_picker_drop(&q);
-    assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 0, "...and not after the picker is");
+    katachi_show_drop(&q);
+    assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 0, "...and not after that is");
 
     test_group("meshes that aren't whole");
-    assert_eq(katachi_picker(&plain, &q), KATACHI_ERR_NONE, "an empty mesh");
+    assert_eq(ready(&plain, &q), KATACHI_ERR_NONE, "an empty mesh");
     assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 0, "...has nothing");
-    katachi_picker_drop(&q);
+    katachi_show_drop(&q);
     katachi_part(&plain, "line");
     var ids: i64[4];
     for (var i = 0; i < 4; i = i + 1) { ids[i] = katachi_vertex(&plain, f64_from(i), 0.0, 0.0); }
     katachi_face(&plain, &ids, 4);
-    assert_eq(katachi_picker(&plain, &q), KATACHI_ERR_NONE, "a face without area");
+    assert_eq(ready(&plain, &q), KATACHI_ERR_NONE, "a face without area");
     assert_eq(katachi_error(&plain), KATACHI_ERR_NONE, "...is no error of the mesh");
     ahead(&s, 1.0, 0.01, 5.0, 0.05);
     assert_eq(katachi_pick(&q, &s, KATACHI_FACE, &hit), 0, "...it can't be hit");
     assert_eq(katachi_pick(&q, &s, KATACHI_EDGE, &hit), 1, "...but its edges can");
     assert_eq(katachi_pick(&q, &s, KATACHI_VERTEX, &hit) * 10 + hit.vertex, 11, "...and its vertices");
     assert_eq(katachi_pick(&q, &s, 3, &hit) + katachi_pick(&q, &s, -1, &hit), 0, "there is no fourth kind");
-    katachi_picker_drop(&q);
+    katachi_show_drop(&q);
 
     test_group("sights that are none");
     hvec3d_set(&w, 0.0, 0.0, 0.0);
@@ -314,7 +320,7 @@ fn special() {
     assert_eq(katachi_choice_add(&m, &c, 6, 0), KATACHI_ERR_CHOICE, "a box has no seventh side");
     assert_eq(katachi_chosen(&c), 11, "...and the choice is as it was");
     katachi_choice_drop(&c);
-    katachi_picker_drop(&p);
+    katachi_show_drop(&p);
     katachi_drop(&plain);
     return katachi_drop(&m);
 }

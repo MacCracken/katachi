@@ -3,21 +3,39 @@
 A model is a program ([writing a model](writing-a-model.md)). This is about the other side: a window, or another tool, that shows models and changes them. katachi has no window and doesn't draw, but
 it has what such a program asks for.
 
-## What is under the mouse
+## What to draw
 
-A picker is made once for each state of the mesh. Then it answers what a line of sight meets.
+`katachi_show` makes triangles of a mesh, ready for the GPU. After each change it is called again, and works out only the parts that aren't what they were.
 
 ```cyrius
-var p: KatachiPicker;
-katachi_picker(&m, &p);
+var w: KatachiShow;
+katachi_show_init(&w);                                        # once
 
+katachi_show(&m, &w);                                         # after each change
+for (var i = 1; i <= katachi_show_parts(&w); i = i + 1) {
+    var q: *KatachiShowPart = katachi_show_part(&w, i);
+    if (q.stamp == mine[i]) { continue; }                     # the GPU has it already
+    # q.vertices.ptr, q.vertices.len: KATACHI_SHOW_VERTEX (48) bytes a vertex
+    # q.indices.ptr, q.indices.len: u32, three a triangle
+    mine[i] = q.stamp;
+}
+```
+
+A vertex is a position, a normal, a place in the texture and a color, 3, 3, 2 and 4 f32: what soorat calls `SrVertex3D`. The color is the light that was worked out at the corner, or white.
+`katachi_show_run(q, k)` tells which stretch of the indices has which material, and `katachi_show_face(&w, part, face)` where the triangles of one face are, for drawing what is marked. `katachi_show_low(&w)` and
+`katachi_show_high(&w)` are the box around everything, for the camera. A mesh with mistakes is shown as well as it can be: a window is where they are looked for.
+
+## What is under the mouse
+
+What is shown can be asked what a line of sight meets.
+
+```cyrius
 var s: KatachiSight;
 var hit: KatachiHit;
 katachi_sight(&s, &eye, &way, 0.0, 0.004);                    # eye and way: 3 f64 each
-if (katachi_pick(&p, &s, KATACHI_FACE, &hit) == 1) {
+if (katachi_pick(&w, &s, KATACHI_FACE, &hit) == 1) {
     # hit.part and hit.face are under the mouse, hit.far metres away
 }
-katachi_picker_drop(&p);
 ```
 
 | | |
@@ -151,6 +169,24 @@ command.data = katachi_change_keep(&c);                       # on the heap; 0 w
 command.ops = &ops;
 muharrir_command_history_execute(&history, &command, &s);
 ```
+
+## A list that is followed
+
+While a slider moves, only the steps that depend on it should run. `KatachiLive` sees to that:
+
+```cyrius
+var l: KatachiLive;
+katachi_live_init(&l, &s);                                    # once
+
+katachi_set(katachi_steps_sliders(&s), "width=0.1");          # or a change that was applied, or both
+if (katachi_live_update(&l) != KATACHI_ERR_NONE) { ... katachi_steps_explain(&s, &out) ... }
+katachi_show(katachi_live_mesh(&l), &w);
+```
+
+When a step fails, the mesh is what the steps before it have made, so there is something to see while somebody mends it. While the mouse holds a slider, set it directly as above; when it lets go, put it back to
+where it was and apply one change with `katachi_change_slider`, so that the whole way is one step back.
+
+On a Ryzen 7 5800H and a ball of 10,000 faces whose upper part is pushed up, a slider takes 24 to 34 ms from its number to the triangles, and 3 ms when it only concerns the last part. The mug takes 11 ms.
 
 ## What a project needs
 

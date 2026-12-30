@@ -92,7 +92,8 @@ The window itself is the first step of the frontend, in a repository of its own.
 - [x] **7.1 Picking** (2026-12-30): which face, edge or vertex a line of sight meets first ([ADR 0027](../adr/0027-an-edge-is-picked-as-it-is-seen.md)).
 - [x] **7.2 Edits as a list** (2026-12-30) that can be saved, run again, and taken back with muharrir. A model from the window is a list of steps, and there is a way from it to a program and into one
       ([ADR 0028](../adr/0028-a-model-can-be-a-list-of-steps.md), [0029](../adr/0029-a-change-holds-what-comes-in-its-place.md)).
-- [ ] **7.3 Small changes stay fast**: a slider on a model of 10,000 faces answers within a frame or two. Measured first.
+- [x] **7.3 Small changes stay fast** (2026-12-30): a slider on a model of 10,000 faces answers within a frame or two. It was 107 ms, and is 16 to 34
+      ([ADR 0030](../adr/0030-a-window-gets-numbers-of-its-own.md)).
 - [ ] **7.4 The tool `katachi`**: `new` makes a starter model, `check` takes any `.glb`. It reads files from strangers, so it is fuzzed.
 - [ ] **Release 0.5.0**
 

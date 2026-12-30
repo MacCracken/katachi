@@ -1070,7 +1070,7 @@ enum KatachiMap {
     KATACHI_ORM_MAP = 3;
 }
 
-# The bytes of a picture, and what they are.
+# The bytes of a picture, and what they are. In the word before them it says how many meshes share them.
 struct KatachiImage { bytes; len; sort; }
 enum KatachiImageSort {
     _KATACHI_PNG = 1;
@@ -1097,9 +1097,20 @@ fn katachi_images(m: *KatachiMesh): i64 {
 fn _katachi_images_drop(m: *KatachiMesh): i64 {
     for (var i = 1; i <= katachi_images(m); i = i + 1) {
         var a: *KatachiImage = _katachi_image_at(m, i);
-        fl_free(a.bytes);
+        var block = a.bytes - 8;
+        store64(block, load64(block) - 1);
+        if (load64(block) == 0) { fl_free(block); }
     }
     return katachi_buf_drop(_katachi_images(m));
+}
+
+# Notes that `m`, a copy of another mesh, has its pictures, too.
+fn _katachi_images_share(m: *KatachiMesh): i64 {
+    for (var i = 1; i <= katachi_images(m); i = i + 1) {
+        var a: *KatachiImage = _katachi_image_at(m, i);
+        store64(a.bytes - 8, load64(a.bytes - 8) + 1);
+    }
+    return 0;
 }
 
 # What the `len` bytes at `bytes` are, by their first ones: a PNG (its specification, 5.2), a JPEG (ITU T.81, B.1.1.3),
@@ -1118,15 +1129,16 @@ fn _katachi_image_add(m: *KatachiMesh, bytes, len, sort): i64 {
         var a: *KatachiImage = _katachi_image_at(m, i);
         if (a.len == len) { if (memeq(a.bytes, bytes, len) == 1) { return i; } }
     }
-    var copy = fl_alloc(len);
+    var copy = fl_alloc(len + 8);
     if (copy == 0) { return 0; }
     if (_katachi_buf_add(_katachi_images(m), 1, sizeof(KatachiImage)) == 0) {
         fl_free(copy);
         return 0;
     }
-    memcpy(copy, bytes, len);
+    store64(copy, 1);
+    memcpy(copy + 8, bytes, len);
     var a: *KatachiImage = _katachi_image_at(m, katachi_images(m));
-    a.bytes = copy;
+    a.bytes = copy + 8;
     a.len = len;
     a.sort = sort;
     return katachi_images(m);
@@ -2852,36 +2864,124 @@ fn _katachi_edges(m: *KatachiMesh, e: *KatachiEdges): i64 {
     return 1;
 }
 
-# Fills up with the sets of corners that share a normal: 1, or 0 when memory is refused.
-fn _katachi_sets(m: *KatachiMesh, up: *i64, n): i64 {
-    var e: KatachiEdges;
-    var ok = _katachi_edges(m, &e);
-    if (ok == 1) {
-        var keys: *i64 = _katachi_i64s(e.keys);
-        var order: *i64 = _katachi_i64s(e.order);
-        var after: *i64 = _katachi_i64s(e.after);
-        for (var i = 0; i < n; i = i + 1) { up[i] = i; }
-        var i = 0;
-        while (i < n) {
-            var end = i + 1;
-            while (end < n && keys[order[end]] == keys[order[i]]) { end = end + 1; }
-            if (end - i == 2) {
-                var a = order[i];
-                var b = order[i + 1];
-                var ca: *KatachiCorner = _katachi_corner_at(m, a);
-                var cb: *KatachiCorner = _katachi_corner_at(m, b);
-                if (ca.vertex != cb.vertex && ca.sharp == 0 && cb.sharp == 0) {
-                    # The edge runs from a to a's next corner, and back from b to b's next one.
-                    var va: *KatachiVertex = _katachi_vertex_at(m, ca.vertex);
-                    var vb: *KatachiVertex = _katachi_vertex_at(m, cb.vertex);
-                    if (va.peak == 0) { _katachi_join(up, a, after[b]); }
-                    if (vb.peak == 0) { _katachi_join(up, after[a], b); }
-                }
+# Finds out which corners' edges are the same one, for the `faces` faces whose records are at `face`. Their corners' are
+# at `corner`, and corner 0 is the first one of the first face. Their vertices are numbered from `first_vertex` on, and
+# there are `vertices` of them. For each corner `many` gets how many faces have the edge that starts there, and `other`
+# the corner at which it starts in the other one, or -1 when there aren't exactly two. 1, or 0 when memory is refused.
+fn _katachi_mates(face: *KatachiFace, faces, corner: *KatachiCorner, first_vertex, vertices, other: *i64,
+  many: *i64): i64 {
+    if (faces == 0) { return 1; }
+    var last: *KatachiFace = face + (faces - 1);
+    var base = face.first;
+    var n = last.first + last.count - base;
+    var room = _katachi_words(vertices + 4 * n);
+    if (room == 0) { return 0; }
+    # Each vertex has a chain of the edges that lead from it to a higher number, each edge in it once.
+    var head: *i64 = _katachi_i64s(room);            # the newest edge of each vertex, and 1
+    var chain: *i64 = head + vertices;               # the one before it, and 1
+    var high: *i64 = chain + n;                      # an edge's higher vertex
+    var same: *i64 = high + n;                       # the first corner with this edge
+    var second: *i64 = same + n;                     # and for that one, the second
+    for (var k = 0; k < faces; k = k + 1) {
+        var f: *KatachiFace = face + k;
+        var from = f.first - base;
+        var end = from + f.count;
+        var c: *KatachiCorner = corner + (end - 1);
+        var here = c.vertex - first_vertex;
+        var i = end - 1;                             # the edge that ends at the first corner comes first
+        for (var j = from; j < end; j = j + 1) {
+            c = corner + j;
+            var next = c.vertex - first_vertex;
+            var a = here;
+            var b = next;
+            if (a > b) {
+                a = next;
+                b = here;
             }
-            i = end;
+            var e = head[a];
+            while (e != 0) {
+                if (high[e - 1] == b) { break; }
+                e = chain[e - 1];
+            }
+            if (e == 0) {
+                high[i] = b;
+                chain[i] = head[a];
+                head[a] = i + 1;
+                same[i] = i;
+                many[i] = 1;
+            } else {
+                same[i] = e - 1;
+                many[e - 1] = many[e - 1] + 1;
+                second[e - 1] = i;
+            }
+            here = next;
+            i = j;
         }
     }
-    _katachi_edges_drop(&e);
+    for (var i = 0; i < n; i = i + 1) {
+        var e = same[i];
+        many[i] = many[e];
+        other[i] = -1;
+        if (many[e] == 2) {
+            other[i] = e;
+            if (e == i) { other[i] = second[e]; }
+        }
+    }
+    return fl_free(room) == 0;
+}
+
+# Joins the corners that share a normal, `other` being what _katachi_mates has found: `up` gets for each of the `n`
+# corners the one before it in its set.
+fn _katachi_smooth_sets(corner: *KatachiCorner, vertex: *KatachiVertex, first_vertex, n, after: *i64, other: *i64,
+  up: *i64): i64 {
+    for (var i = 0; i < n; i = i + 1) { up[i] = i; }
+    for (var i = 0; i < n; i = i + 1) {
+        var j = other[i];
+        if (j < i) { continue; }                     # there is none, or it was done from its side
+        var c: *KatachiCorner = corner + i;
+        var d: *KatachiCorner = corner + j;
+        if (c.vertex == d.vertex || c.sharp != 0 || d.sharp != 0) { continue; }
+        # The edge runs from i to i's next corner, and back from j to j's next one.
+        var a: *KatachiVertex = vertex + (c.vertex - first_vertex);
+        var b: *KatachiVertex = vertex + (d.vertex - first_vertex);
+        if (a.peak == 0) { _katachi_join(up, i, after[j]); }
+        if (b.peak == 0) { _katachi_join(up, after[i], j); }
+    }
+    return 0;
+}
+
+# Fills `after` with the corner that follows each in its face.
+fn _katachi_afters(face: *KatachiFace, faces, after: *i64): i64 {
+    if (faces == 0) { return 0; }
+    var base = face.first;
+    for (var k = 0; k < faces; k = k + 1) {
+        var f: *KatachiFace = face + k;
+        var from = f.first - base;
+        var end = from + f.count - 1;
+        for (var i = from; i < end; i = i + 1) { after[i] = i + 1; }
+        after[end] = from;
+    }
+    return 0;
+}
+
+# Fills up with the sets of corners that share a normal: 1, or 0 when memory is refused.
+fn _katachi_sets(m: *KatachiMesh, up: *i64, n): i64 {
+    var room: *i64 = _katachi_i64s(_katachi_words(3 * n));
+    if (room == 0) { return 0; }
+    var faces = katachi_faces(m);
+    var other: *i64 = room + n;
+    var after: *i64 = room + 2 * n;
+    var ok = 1;
+    if (faces > 0) {
+        var face: *KatachiFace = _katachi_face_at(m, 0);
+        var corner: *KatachiCorner = _katachi_corner_at(m, 0);
+        ok = _katachi_mates(face, faces, corner, 0, katachi_vertices(m), other, room);
+        if (ok == 1) {
+            _katachi_afters(face, faces, after);
+            _katachi_smooth_sets(corner, _katachi_vertex_at(m, 0), 0, n, after, other, up);
+        }
+    }
+    fl_free(room);
     return ok;
 }
 
@@ -2900,6 +3000,19 @@ fn _katachi_angle(m: *KatachiMesh, f: *KatachiFace, i, normal: *f64): f64 {
     return angle;
 }
 
+# Works out the normals of all faces, 3 f64 each, at `to`: an error code, KATACHI_ERR_FLAT for a face without area,
+# noted in the mesh with its part and number.
+fn _katachi_face_normals(m: *KatachiMesh, to): i64 {
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        if (_katachi_face_normal(m, f, _katachi_f64s(to + k * 24)) == 0) {
+            var p: *KatachiPart = _katachi_part_at(m, f.part);
+            return _katachi_fail(m, KATACHI_ERR_FLAT, f.part, k - p.first_face);
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
 # Computes the normals of `m` into `out`, to be freed with katachi_normals_drop. An error code: KATACHI_ERR_FLAT for a
 # face without area, noted in the mesh with its part and number.
 fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
@@ -2915,17 +3028,7 @@ fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
     var sums: *f64 = _katachi_f64s(_katachi_words(3 * n));
     var bad = KATACHI_ERR_NONE;
     if (out.faces == 0 || out.corners == 0 || up == 0 || sums == 0) { bad = KATACHI_ERR_MEMORY; }
-    var part = 0;
-    var face = -1;
-    for (var k = 0; k < nf && bad == KATACHI_ERR_NONE; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
-        if (_katachi_face_normal(m, f, _katachi_f64s(out.faces + k * 24)) == 0) {
-            bad = KATACHI_ERR_FLAT;
-            var p: *KatachiPart = _katachi_part_at(m, f.part);
-            part = f.part;
-            face = k - p.first_face;
-        }
-    }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_face_normals(m, out.faces); }
     if (bad == KATACHI_ERR_NONE) { if (_katachi_sets(m, up, n) == 0) { bad = KATACHI_ERR_MEMORY; } }
     if (bad == KATACHI_ERR_NONE) {
         for (var k = 0; k < nf; k = k + 1) {
@@ -2958,7 +3061,7 @@ fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
     if (sums != 0) { fl_free(sums); }
     if (bad == KATACHI_ERR_NONE) { return KATACHI_ERR_NONE; }
     katachi_normals_drop(out);
-    return _katachi_fail(m, bad, part, face);
+    return _katachi_fail(m, bad, 0, -1);             # one that the mesh has noted already stays as it is
 }
 
 # Marks as sharp each edge of `part`, or of KATACHI_ALL, where two faces meet at more than `degrees`: 30 suits most
@@ -2968,8 +3071,12 @@ fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
     var to: i64[1];
     if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
     if (!(degrees >= 0.0 && degrees <= 180.0)) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
-    var normals: KatachiNormals;
-    if (katachi_normals(m, &normals) != KATACHI_ERR_NONE) { return m.error; }
+    var normals = _katachi_words(3 * katachi_faces(m));
+    if (normals == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    if (_katachi_face_normals(m, normals) != KATACHI_ERR_NONE) {
+        fl_free(normals);
+        return m.error;
+    }
     var s: f64[1];
     var c: f64[1];
     _katachi_sincos(degrees, &s, &c);
@@ -2984,8 +3091,7 @@ fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
             var b = order[i];
             var fa: *KatachiFace = _katachi_face_at(m, owner[a]);
             if (keys[a] == keys[b] && (part == KATACHI_ALL || fa.part == part)) {
-                var turn: f64 = hvec3d_dot(normals.faces + owner[a] * 24, normals.faces + owner[b] * 24);
-                if (turn < c[0]) {
+                if (_katachi_dot_below(normals + owner[a] * 24, normals + owner[b] * 24, c[0]) == 1) {
                     var corner: *KatachiCorner = _katachi_corner_at(m, a);
                     corner.sharp = 1;
                 }
@@ -2993,9 +3099,18 @@ fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
         }
     }
     _katachi_edges_drop(&e);
-    katachi_normals_drop(&normals);
+    fl_free(normals);
     if (ok == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
     return KATACHI_ERR_NONE;
+}
+
+# 1 when the exact product of the unit vectors at a and b is below `limit`. Near it hisab's exact one decides, which
+# takes fifty times as long when the two are square to each other. Elsewhere the plain one is sure: it is off by less
+# than 4 * 2^-53 of 1.
+fn _katachi_dot_below(a: *f64, b: *f64, limit: f64): i64 {
+    var turn: f64 = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if (f64_abs(turn - limit) < 0.00000000000001) { turn = hvec3d_dot(a, b); }
+    return turn < limit;
 }
 
 # --- read.cyr ---
@@ -3205,45 +3320,21 @@ fn katachi_links(m: *KatachiMesh, part, l: *KatachiLinks): i64 {
     var last: *KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
     var from = begin.first;
     var n = last.first + last.count - from;
-    var keys: *i64 = _katachi_i64s(_katachi_words(n));
-    var order: *i64 = _katachi_i64s(_katachi_words(n));
-    var spare = _katachi_words(n);
     l.first = _katachi_words(p.faces + 1);
     l.other = _katachi_words(n);
     l.many = _katachi_words(n);
-    var ok = keys != 0 && order != 0 && spare != 0 && l.first != 0 && l.other != 0 && l.many != 0;
+    var ok = l.first != 0 && l.other != 0 && l.many != 0;
     if (ok == 1) {
         l.faces = p.faces;
         l.corners = n;
         for (var k = 0; k < p.faces; k = k + 1) {
             var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
             store64(l.first + 8 * k, f.first - from);
-            for (var i = f.first; i < f.first + f.count; i = i + 1) {
-                var a = _katachi_corner_vertex(m, i);
-                var b = _katachi_corner_vertex(m, _katachi_next(f, i));
-                if (a > b) { keys[i - from] = b * 0x80000000 + a; } else { keys[i - from] = a * 0x80000000 + b; }
-                order[i - from] = i - from;
-            }
         }
         store64(l.first + 8 * p.faces, n);
-        sort_stable_words(order, n, spare, &_katachi_edge_order, keys);
-        var other: *i64 = _katachi_i64s(l.other);
-        var many: *i64 = _katachi_i64s(l.many);
-        var i = 0;
-        while (i < n) {
-            var end = i + 1;
-            while (end < n && keys[order[end]] == keys[order[i]]) { end = end + 1; }
-            for (var j = i; j < end; j = j + 1) {
-                many[order[j]] = end - i;
-                other[order[j]] = -1;
-                if (end - i == 2) { other[order[j]] = order[i + end - 1 - j]; }
-            }
-            i = end;
-        }
+        ok = _katachi_mates(begin, p.faces, _katachi_corner_at(m, from), p.first_vertex, p.vertices,
+          _katachi_i64s(l.other), _katachi_i64s(l.many));
     }
-    if (keys != 0) { fl_free(keys); }
-    if (order != 0) { fl_free(order); }
-    if (spare != 0) { fl_free(spare); }
     if (ok == 1) { return KATACHI_ERR_NONE; }
     katachi_links_drop(l);
     return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
@@ -3640,6 +3731,56 @@ fn _katachi_angle_ok(m: *KatachiMesh, degrees: f64): i64 {
     return 0;
 }
 
+# An angle between two directions is compared with a limit here, and not needed itself. Plain arithmetic does that in a
+# fraction of the time, and is sure unless the angle is within a hair of the limit. There the exact one decides, so
+# that the choice is the one that exact arithmetic makes.
+
+# The normal of face `f`, not of length 1, at `out`, by plain arithmetic. Returns by how many degrees it may be off, or
+# 1000 for a face that hardly has an area.
+fn _katachi_quick_normal(m: *KatachiMesh, f: *KatachiFace, out: *f64): f64 {
+    var o: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first));
+    var p: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first + 1));
+    var ax: f64 = p[0] - o[0];
+    var ay: f64 = p[1] - o[1];
+    var az: f64 = p[2] - o[2];
+    var all: f64 = 0.0;                              # what the parts of the sum add up to without their signs
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    for (var i = 2; i < f.count; i = i + 1) {
+        p = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first + i));
+        var bx: f64 = p[0] - o[0];
+        var by: f64 = p[1] - o[1];
+        var bz: f64 = p[2] - o[2];
+        x = x + (ay * bz - az * by);
+        y = y + (az * bx - ax * bz);
+        z = z + (ax * by - ay * bx);
+        all = all + (f64_abs(ax) + f64_abs(ay) + f64_abs(az)) * (f64_abs(bx) + f64_abs(by) + f64_abs(bz));
+        ax = bx;
+        ay = by;
+        az = bz;
+    }
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+    var long: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (!(long > all * 0.0000000001)) { return 1000.0; }
+    # Each step is off by 2^-53 of what it adds at most, and there are fewer than 8 for each corner.
+    return 57.3 * f64_from(8 * f.count) * 0.00000000000000012 * all / long;
+}
+
+# The angle between the directions at a and b, of any length, in degrees, to a hundred-millionth.
+fn _katachi_quick_degrees(a: *f64, b: *f64): f64 {
+    var x: f64 = a[1] * b[2] - a[2] * b[1];
+    var y: f64 = a[2] * b[0] - a[0] * b[2];
+    var z: f64 = a[0] * b[1] - a[1] * b[0];
+    var r: f64 = _katachi_show_angle(f64_sqrt(x * x + y * y + z * z), a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+    return r * 57.29577951308232;
+}
+
+const _KATACHI_SOME = 0.00000000000000000001;        # more than 0
+const _KATACHI_QUICK = 0.00001;                      # degrees: nearer to a limit than this, the exact angle decides
+
 # Keeps the faces that look in the direction (x, y, z), or off it by `degrees` at most. Faces without an area look
 # nowhere, so they go. An error code.
 fn katachi_keep_looking(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64, degrees: f64): i64 {
@@ -3649,8 +3790,15 @@ fn katachi_keep_looking(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f
     if (_katachi_way(m, x, y, z, &way) == 0) { return m.error; }
     var n = 0;
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
-        if (katachi_face_looks(m, c.part, katachi_chosen_face(c, i), &here) == 0) { continue; }
-        if (_katachi_degrees(&way, &here) <= degrees + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
+        var face = katachi_chosen_face(c, i);
+        var off: f64 = _katachi_quick_normal(m, _katachi_face_of(m, c.part, face), &here);
+        var angle: f64 = 0.0;
+        if (off < 1.0) { angle = _katachi_quick_degrees(&way, &here); }
+        if (off >= 1.0 || f64_abs(angle - degrees) <= off + _KATACHI_QUICK) {
+            if (katachi_face_looks(m, c.part, face, &here) == 0) { continue; }
+            angle = _katachi_degrees(&way, &here);
+        }
+        if (angle <= degrees + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
     }
     return _katachi_kept(c, n);
 }
@@ -3681,14 +3829,69 @@ fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, from: f64, to: f64): i6
     if (_katachi_choice_ok(m, c, 1) == 0) { return m.error; }
     if (!(from >= -180.0 && to <= 180.0 && from <= to)) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
+    # A face with many edges is asked for with each of them, so its direction is kept: 3 f64, and by how much it may be
+    # off, or 0 when it wasn't worked out yet.
+    var looks: *f64 = _katachi_f64s(_katachi_words(4 * l.faces));
+    if (looks == 0) {
+        katachi_links_drop(&l);
+        return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+    }
     var n = 0;
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var face = katachi_chosen_face(c, i);
-        if (katachi_edge_bend(m, &l, c.part, face, katachi_chosen_corner(c, i), &bend) == 0) { continue; }
+        var corner = katachi_chosen_corner(c, i);
+        var near = 1;                                # 1 when the exact angle has to decide
+        var other, at = katachi_across(&l, face, corner);
+        if (other < 0) { continue; }
+        for (var k = 0; k < 2; k = k + 1) {
+            var which = face;
+            if (k == 1) { which = other; }
+            var a: *f64 = looks + 4 * which;
+            if (a[3] == 0.0) { a[3] = _KATACHI_SOME + _katachi_quick_normal(m, _katachi_face_of(m, c.part, which), a); }
+        }
+        var off: f64 = looks[4 * face + 3] + looks[4 * other + 3];
+        if (off < 1.0) {
+            near = _katachi_quick_bend(m, c.part, face, corner, other, at, looks, &bend);
+            # Of an angle near 0 the sign isn't sure, but it only matters when a limit is there as well.
+            if (off < 0.001 && f64_abs(bend[0]) < 0.001 && f64_abs(from) > 0.01 && f64_abs(to) > 0.01) { near = 0; }
+            if (f64_abs(bend[0] - from) <= off + _KATACHI_QUICK || f64_abs(bend[0] - to) <= off + _KATACHI_QUICK) {
+                near = 1;
+            }
+        }
+        if (near == 1) { if (katachi_edge_bend(m, &l, c.part, face, corner, &bend) == 0) { continue; } }
         if (bend[0] >= from - _KATACHI_HAIR && bend[0] <= to + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
     }
+    fl_free(looks);
     katachi_links_drop(&l);
     return _katachi_kept(c, n);
+}
+
+# The angle of katachi_edge_bend by plain arithmetic, at `out`, with the faces' directions at `looks`: 0, or 1 when its
+# sign isn't sure: the edge is flat, or folded back.
+fn _katachi_quick_bend(m: *KatachiMesh, part, face, corner, other, at, looks: *f64, out: *f64): i64 {
+    var f: *KatachiFace = _katachi_face_of(m, part, face);
+    var g: *KatachiFace = _katachi_face_of(m, part, other);
+    var from = _katachi_corner_vertex(m, f.first + corner);
+    var p: *f64 = _katachi_vertex_at(m, from);
+    var q: *f64 = _katachi_vertex_at(m, _katachi_corner_vertex(m, _katachi_next(f, f.first + corner)));
+    var a: *f64 = looks + 4 * face;
+    var c: *f64 = looks + 4 * other;
+    var b: f64[3];
+    var sign: f64 = 1.0;
+    # A neighbour that runs along the edge the same way looks to the wrong side.
+    if (_katachi_corner_vertex(m, g.first + at) == from) { sign = -1.0; }
+    for (var k = 0; k < 3; k = k + 1) { b[k] = sign * c[k]; }
+    out[0] = _katachi_quick_degrees(a, &b);
+    if (out[0] < 0.001 || out[0] > 179.999) { return 1; }
+    var x: f64 = a[1] * b[2] - a[2] * b[1];
+    var y: f64 = a[2] * b[0] - a[0] * b[2];
+    var z: f64 = a[0] * b[1] - a[1] * b[0];
+    var side: f64 = x * (q[0] - p[0]) + y * (q[1] - p[1]) + z * (q[2] - p[2]);
+    var long: f64 = f64_sqrt((x * x + y * y + z * z)
+      * ((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2])));
+    if (f64_abs(side) < 0.01 * long) { return 1; }   # faces that are far from flat meet at an odd angle
+    if (side < 0.0) { out[0] = -out[0]; }
+    return 0;
 }
 
 # Keeps the edges that only one face has: the rims of holes. An error code.
@@ -12391,9 +12594,9 @@ const _KATACHI_LEAF = 4;                             # so many triangles aren't 
 # place: 9 f64 for each triangle, its three corners. face: which face of the mesh it is a piece of. order: the
 # triangles, box by box. For each box, in the order in which they are entered: bounds, 6 f64, the lowest and the
 # highest corner; from and to, its triangles in `order`; and skip, the number of the next box when this one is of no
-# interest. flat: a triangle that a ray meets at an angle with a smaller sine isn't met: 0 for those it runs along.
+# interest.
 struct KatachiTree {
-    pool: KatachiPool; triangles; boxes; flat: f64;
+    pool: KatachiPool; triangles; boxes;
     place: *f64; face: *i64; order: *i64; bounds: *f64; from: *i64; to: *i64; skip: *i64;
 }
 
@@ -12542,22 +12745,6 @@ fn _katachi_meets(p: *f64, o: *f64, d: *f64): f64 {
     return (bx * qx + by * qy + bz * qz) / det;
 }
 
-# The sine of the angle between the triangle at `p` and the direction `d`, of length 1: 0 for a triangle without area.
-fn _katachi_sine(p: *f64, d: *f64): f64 {
-    var ax: f64 = p[3] - p[0];
-    var ay: f64 = p[4] - p[1];
-    var az: f64 = p[5] - p[2];
-    var bx: f64 = p[6] - p[0];
-    var by: f64 = p[7] - p[1];
-    var bz: f64 = p[8] - p[2];
-    var nx: f64 = ay * bz - az * by;
-    var ny: f64 = az * bx - ax * bz;
-    var nz: f64 = ax * by - ay * bx;
-    var long: f64 = f64_sqrt(nx * nx + ny * ny + nz * nz);
-    if (!(long > 0.0)) { return 0.0; }
-    return f64_abs(nx * d[0] + ny * d[1] + nz * d[2]) / long;
-}
-
 # The first triangle that the ray from `o` along `d`, of length 1, meets less than `far` away: its number, or -1. How
 # far away it is goes to `at`, unless that is 0: then any triangle will do, and that is quicker.
 fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i64 {
@@ -12592,7 +12779,6 @@ fn _katachi_first_hit(t: *KatachiTree, o: *f64, d: *f64, far: f64, at: *f64): i6
             for (var i = t.from[box]; i < t.to[box]; i = i + 1) {
                 var here: f64 = _katachi_meets(t.place + 9 * t.order[i], o, d);
                 if (here < 0.0 || here >= far) { continue; }
-                if (t.flat > 0.0) { if (_katachi_sine(t.place + 9 * t.order[i], d) < t.flat) { continue; } }
                 found = t.order[i];
                 if (at == 0) { return found; }
                 far = here;
@@ -13224,23 +13410,584 @@ fn _katachi_check_walls(m: *KatachiMesh, r: *KatachiReport, cut: *i64, part): i6
     return ok;
 }
 
+# --- show.cyr ---
+
+# show.cyr — what a window needs of a mesh: triangles that are ready to draw, and to be asked what is under the mouse
+# (src/pick.cyr).
+#
+#     var w: KatachiShow;
+#     katachi_show_init(&w);
+#     ...
+#     katachi_show(m, &w);                                       # after each change of the mesh
+#     for (var i = 1; i <= katachi_show_parts(&w); i = i + 1) {
+#         var q: *KatachiShowPart = katachi_show_part(&w, i);
+#         if (q.stamp != ...) { ... }                            # it isn't what it was: give it to the GPU again
+#     }
+#
+# Only parts that have changed are worked out again, and of those only what has to be. The numbers are those of the file
+# (src/glb.cyr) but for the last digit: a file has to be the same everywhere, and this has to be quick. A flat face of
+# four corners with two equal diagonals may be cut along the other one.
+#
+# Any mesh can be shown, one with mistakes as well: a window is where they are looked for. A face without area has a
+# normal of 0.
+
+const KATACHI_SHOW_VERTEX = 48;                      # bytes: position 3 f32, normal 3, place in the texture 2, color 4
+
+# A stretch of a part's indices that has one material.
+struct KatachiShowRun { material; first; count; }
+
+# A part. stamp: another number after each change. vertices: one for each corner, KATACHI_SHOW_VERTEX bytes; the color
+# is the light at the corner as a grey, for what glTF calls COLOR_0. indices: u32, three for each triangle, material by
+# material. runs: KatachiShowRun. where: a word for each face, where its triangles begin among the indices. low, high:
+# the box around it, 3 f64 each.
+#
+# The rest is the library's own. was_: the part as it was in the mesh when this was made, with first_vertex and
+# first_corner. up: for each corner the one that stands for all that share its normal. cut: three corners for each
+# triangle, face by face. normals: 3 f64 for each face. For picking, made when somebody first asks (src/pick.cyr): ready
+# is 1 then; place, 9 f64 for each triangle; owner, its face; order, the triangles, box by box; and boxes, KatachiBox.
+struct KatachiShowPart {
+    stamp; vertices: KatachiBuf; indices: KatachiBuf; runs: KatachiBuf; where: KatachiBuf; low: f64[3]; high: f64[3];
+    was_vertices: KatachiBuf; was_corners: KatachiBuf; was_faces: KatachiBuf; first_vertex; first_corner;
+    up: KatachiBuf; cut: KatachiBuf; normals: KatachiBuf;
+    ready; place: KatachiBuf; owner: KatachiBuf; order: KatachiBuf; boxes: KatachiBuf;
+}
+
+# parts: KatachiShowPart. stamp: the last one given. low, high: the box around all of it, 3 f64 each, or all 0 when
+# there is nothing.
+struct KatachiShow { parts: KatachiBuf; stamp; low: f64[3]; high: f64[3]; }
+
+fn _katachi_show_parts(w: *KatachiShow): *KatachiBuf { var p = w; return p + offsetof(KatachiShow, parts); }
+fn _katachi_show_buf(q: *KatachiShowPart, offset): *KatachiBuf { var p = q; return p + offset; }
+
+# The low corner of the box around everything, 3 f64.
+fn katachi_show_low(w: *KatachiShow): *f64 { var p = w; return p + offsetof(KatachiShow, low); }
+# Its high corner.
+fn katachi_show_high(w: *KatachiShow): *f64 { var p = w; return p + offsetof(KatachiShow, high); }
+# The low corner of the box around a part.
+fn katachi_show_part_low(q: *KatachiShowPart): *f64 { var p = q; return p + offsetof(KatachiShowPart, low); }
+# Its high corner.
+fn katachi_show_part_high(q: *KatachiShowPart): *f64 { var p = q; return p + offsetof(KatachiShowPart, high); }
+
+# Makes `w` show nothing. Call it on a new record before anything else.
+fn katachi_show_init(w: *KatachiShow): i64 { return memset(w, 0, sizeof(KatachiShow)); }
+
+# How many parts there are.
+#must_use
+fn katachi_show_parts(w: *KatachiShow): i64 {
+    var b: *KatachiBuf = _katachi_show_parts(w);
+    return b.len;
+}
+
+# Part `i`, from 1 as in the mesh, or 0.
+#must_use
+fn katachi_show_part(w: *KatachiShow, i): *KatachiShowPart {
+    var b: *KatachiBuf = _katachi_show_parts(w);
+    if (i < 1 || i > b.len) { return 0; }
+    return b.ptr + (i - 1) * sizeof(KatachiShowPart);
+}
+
+# How many vertices a part has.
+#must_use
+fn katachi_show_vertices(q: *KatachiShowPart): i64 { return q.vertices.len / KATACHI_SHOW_VERTEX; }
+# How many indices.
+#must_use
+fn katachi_show_indices(q: *KatachiShowPart): i64 { return q.indices.len / 4; }
+# How many stretches of one material.
+#must_use
+fn katachi_show_runs(q: *KatachiShowPart): i64 { return q.runs.len; }
+
+# Stretch `i` of them, from 0, or 0.
+#must_use
+fn katachi_show_run(q: *KatachiShowPart, i): *KatachiShowRun {
+    if (i < 0 || i >= q.runs.len) { return 0; }
+    return q.runs.ptr + i * sizeof(KatachiShowRun);
+}
+
+# Where the triangles of face `face` of part `part` begin among the part's indices, and how many indices they are: for
+# drawing what is marked. (-1, 0) when there is no such face.
+fn katachi_show_face(w: *KatachiShow, part, face): (i64, i64) {
+    var q: *KatachiShowPart = katachi_show_part(w, part);
+    if (q == 0) { return (-1, 0); }
+    if (face < 0 || face >= q.was_faces.len) { return (-1, 0); }
+    var f: *KatachiFace = _katachi_show_face_at(q, face);
+    return (load64(q.where.ptr + 8 * face), 3 * (f.count - 2));
+}
+
+fn _katachi_show_face_at(q: *KatachiShowPart, k): *KatachiFace { return q.was_faces.ptr + k * sizeof(KatachiFace); }
+fn _katachi_show_corner_at(q: *KatachiShowPart, i): *KatachiCorner {
+    return q.was_corners.ptr + i * sizeof(KatachiCorner);
+}
+
+# Frees what a part holds.
+fn _katachi_show_part_drop(q: *KatachiShowPart): i64 {
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, vertices)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, indices)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, runs)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, where)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, was_vertices)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, was_corners)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, was_faces)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, up)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, cut)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, normals)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, place)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, owner)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, order)));
+    katachi_buf_drop(_katachi_show_buf(q, offsetof(KatachiShowPart, boxes)));
+    return memset(q, 0, sizeof(KatachiShowPart));
+}
+
+# Frees what `w` holds and makes it show nothing.
+fn katachi_show_drop(w: *KatachiShow): i64 {
+    for (var i = 1; i <= katachi_show_parts(w); i = i + 1) { _katachi_show_part_drop(katachi_show_part(w, i)); }
+    katachi_buf_drop(_katachi_show_parts(w));
+    return katachi_show_init(w);
+}
+
+# ── what has changed ────────────────────────────────────────────────────────────────────────────────────────────────
+
+# What of part `part` is as it was when `q` was made: 2 all of it, 1 how its faces hang together, 0 neither.
+fn _katachi_show_same(m: *KatachiMesh, part, q: *KatachiShowPart, first_corner, corners): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    if (q.stamp == 0 || p.vertices != q.was_vertices.len || p.faces != q.was_faces.len) { return 0; }
+    if (corners != q.was_corners.len) { return 0; }
+    var by = p.first_vertex - q.first_vertex;
+    var to = first_corner - q.first_corner;
+    var all = memeq(_katachi_vertex_at(m, p.first_vertex), q.was_vertices.ptr, p.vertices * sizeof(KatachiVertex));
+    if (all == 1 && by == 0) {
+        all = memeq(_katachi_corner_at(m, first_corner), q.was_corners.ptr, corners * sizeof(KatachiCorner));
+    } else { all = 0; }
+    for (var k = 0; k < p.faces; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var g: *KatachiFace = _katachi_show_face_at(q, k);
+        if (f.count != g.count || f.first != g.first + to) { return 0; }
+        if (f.material != g.material) { all = 0; }
+    }
+    if (all == 1) { return 2; }
+    for (var i = 0; i < p.vertices; i = i + 1) {
+        var v: *KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
+        if (v.peak != load64(q.was_vertices.ptr + i * sizeof(KatachiVertex) + offsetof(KatachiVertex,
+              peak))) { return 0; }
+    }
+    var from = _katachi_corner_at(m, first_corner);
+    var old = q.was_corners.ptr;
+    for (var i = 0; i < corners; i = i + 1) {
+        if (load64(from) != load64(old) + by) { return 0; }                                  # vertex
+        if (load64(from + offsetof(KatachiCorner, sharp)) != load64(old + offsetof(KatachiCorner, sharp))) { return 0; }
+        from = from + sizeof(KatachiCorner);
+        old = old + sizeof(KatachiCorner);
+    }
+    return 1;
+}
+
+# Makes `b` hold `n` elements of `size` bytes, whatever is in them: 1, or 0 when memory is refused.
+fn _katachi_show_room(b: *KatachiBuf, n, size): i64 {
+    b.len = 0;                                       # what was there needn't be copied
+    if (_katachi_buf_room(b, n, size) == 0) { return 0; }
+    b.len = n;
+    return 1;
+}
+
+# Copies the part out of the mesh: 1, or 0 when memory is refused.
+fn _katachi_show_copy(m: *KatachiMesh, part, q: *KatachiShowPart, first_corner, corners): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var ok = _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, was_vertices)), p.vertices,
+      sizeof(KatachiVertex));
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, was_corners)), corners,
+      sizeof(KatachiCorner));
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, was_faces)), p.faces,
+      sizeof(KatachiFace));
+    if (ok == 0) { return 0; }
+    if (p.vertices > 0) {
+        memcpy(q.was_vertices.ptr, _katachi_vertex_at(m, p.first_vertex), p.vertices * sizeof(KatachiVertex));
+    }
+    if (corners > 0) { memcpy(q.was_corners.ptr, _katachi_corner_at(m, first_corner),
+          corners * sizeof(KatachiCorner)); }
+    if (p.faces > 0) { memcpy(q.was_faces.ptr, _katachi_face_at(m, p.first_face), p.faces * sizeof(KatachiFace)); }
+    q.first_vertex = p.first_vertex;
+    q.first_corner = first_corner;
+    return 1;
+}
+
+# ── which corners share a normal ────────────────────────────────────────────────────────────────────────────────────
+
+# Fills `up` for the part: 1, or 0 when memory is refused. It is what _katachi_sets finds (src/normals.cyr).
+fn _katachi_show_sets(q: *KatachiShowPart): i64 {
+    var n = q.was_corners.len;
+    if (_katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, up)), n, 8) == 0) { return 0; }
+    if (n == 0) { return 1; }
+    var up: *i64 = _katachi_i64s(q.up.ptr);
+    var room: *i64 = _katachi_i64s(_katachi_words(3 * n));
+    if (room == 0) { return 0; }
+    var faces = q.was_faces.len;
+    var face: *KatachiFace = _katachi_show_face_at(q, 0);
+    var corner: *KatachiCorner = _katachi_show_corner_at(q, 0);
+    var ok = _katachi_mates(face, faces, corner, q.first_vertex, q.was_vertices.len, room + n, room);
+    if (ok == 1) {
+        _katachi_afters(face, faces, room + 2 * n);
+        _katachi_smooth_sets(corner, q.was_vertices.ptr, q.first_vertex, n, room + 2 * n, room + n, up);
+        for (var i = 0; i < n; i = i + 1) { up[i] = up[up[i]]; }     # a corner's root has a lower number and is done
+    }
+    fl_free(room);
+    return ok;
+}
+
+# ── triangles and normals ───────────────────────────────────────────────────────────────────────────────────────────
+
+# The arctangent of x, 0 <= x <= 1, to 2 hundred-millionths (Hastings 1955, "Approximations for digital computers";
+# Abramowitz, Stegun 1964, "Handbook of mathematical functions", 4.4.49). For weights that is more than enough.
+fn _katachi_show_atan(x: f64): f64 {
+    var s: f64 = x * x;
+    var r: f64 = -0.0161657367 + 0.0028662257 * s;
+    r = 0.0429096138 + r * s;
+    r = -0.0752896400 + r * s;
+    r = 0.1065626393 + r * s;
+    r = -0.1420889944 + r * s;
+    r = 0.1999355085 + r * s;
+    r = -0.3333314528 + r * s;
+    return x + x * s * r;
+}
+
+# The angle whose sine and cosine are as `y` to `x`, y not being below 0: from 0 to pi.
+fn _katachi_show_angle(y: f64, x: f64): f64 {
+    var a: f64 = f64_abs(x);
+    var r: f64 = 0.0;
+    if (y > a) { r = 1.5707963267948966 - _katachi_show_atan(a / y); }
+    elif (a > 0.0) { r = _katachi_show_atan(y / a); }
+    if (x < 0.0) { return 3.141592653589793 - r; }
+    return r;
+}
+
+# Twice the area of the triangle at a, b and c, measured along `n`.
+fn _katachi_show_facing(a: *f64, b: *f64, c: *f64, n: *f64): f64 {
+    var ux: f64 = b[0] - a[0];
+    var uy: f64 = b[1] - a[1];
+    var uz: f64 = b[2] - a[2];
+    var vx: f64 = c[0] - a[0];
+    var vy: f64 = c[1] - a[1];
+    var vz: f64 = c[2] - a[2];
+    return (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2];
+}
+
+# The square of the distance from a to b.
+fn _katachi_show_apart(a: *f64, b: *f64): f64 {
+    var x: f64 = b[0] - a[0];
+    var y: f64 = b[1] - a[1];
+    var z: f64 = b[2] - a[2];
+    return x * x + y * y + z * z;
+}
+
+fn _katachi_show_place(q: *KatachiShowPart, i): *f64 {
+    return q.was_vertices.ptr + (load64(q.was_corners.ptr + i * sizeof(KatachiCorner)) - q.first_vertex)
+    * sizeof(KatachiVertex);
+}
+
+# Cuts face `f` with the corners `from` on, whose direction is `n`, into triangles at `to`. kept: 1 when what is there
+# is of a face with the same corners, and will do when it still fits.
+fn _katachi_show_cut(m: *KatachiMesh, q: *KatachiShowPart, f: *KatachiFace, from, n: *f64, kept, to: *i64): i64 {
+    if (f.count == 3) { return _katachi_triple(to, from, from + 1, from + 2); }
+    if (f.count == 4) {
+        var a: *f64 = _katachi_show_place(q, from);
+        var b: *f64 = _katachi_show_place(q, from + 1);
+        var c: *f64 = _katachi_show_place(q, from + 2);
+        var d: *f64 = _katachi_show_place(q, from + 3);
+        var first = _katachi_show_facing(a, b, c, n) > 0.0 && _katachi_show_facing(a, c, d, n) > 0.0;
+        var second = _katachi_show_facing(b, c, d, n) > 0.0 && _katachi_show_facing(b, d, a, n) > 0.0;
+        if (first == 1 && second == 1) {
+            if (_katachi_show_apart(a, c) > _katachi_show_apart(b, d) * 1.000000000001) { first = 0; }
+        }
+        if (first == 1 || second == 0) {
+            _katachi_triple(to, from, from + 1, from + 2);
+            return _katachi_triple(to + 3, from, from + 2, from + 3);
+        }
+        _katachi_triple(to, from + 1, from + 2, from + 3);
+        return _katachi_triple(to + 3, from + 1, from + 3, from);
+    }
+    var many = 3 * (f.count - 2);
+    for (var i = 0; i < many && kept == 1; i = i + 3) {
+        kept = _katachi_show_facing(_katachi_show_place(q, to[i]), _katachi_show_place(q, to[i + 1]),
+          _katachi_show_place(q, to[i + 2]), n) > 0.0;
+    }
+    if (kept == 1) { return 0; }
+    var unit: f64[3];
+    hvec3d_normalize_or_zero(&unit, n);
+    if (_katachi_cut_many(m, f, &unit, to) == KATACHI_ERR_NONE) {
+        for (var i = 0; i < many; i = i + 1) { to[i] = to[i] - f.first + from; }
+        return 0;
+    }
+    # It has no area, or crosses itself. Any triangles will do.
+    for (var i = 0; i < f.count - 2; i = i + 1) { _katachi_triple(to + 3 * i, from, from + i + 1, from + i + 2); }
+    return 0;
+}
+
+# Works out the triangles and the normals of the part, and adds each face's normal to those of its corners at `sums`,
+# 3 f64 for each corner that stands for others.
+fn _katachi_show_faces(m: *KatachiMesh, q: *KatachiShowPart, kept, sums: *f64): i64 {
+    var up: *i64 = _katachi_i64s(q.up.ptr);
+    var cut: *i64 = _katachi_i64s(q.cut.ptr);
+    var at = 0;
+    for (var k = 0; k < q.was_faces.len; k = k + 1) {
+        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var from = f.first - q.first_corner;
+        var end = from + f.count;
+        var o: *f64 = _katachi_show_place(q, from);
+        var p: *f64 = _katachi_show_place(q, from + 1);
+        var ax: f64 = p[0] - o[0];
+        var ay: f64 = p[1] - o[1];
+        var az: f64 = p[2] - o[2];
+        var reach: f64 = ax * ax + ay * ay + az * az;
+        var n: f64[3];
+        n[0] = 0.0;
+        n[1] = 0.0;
+        n[2] = 0.0;
+        for (var i = from + 2; i < end; i = i + 1) {
+            p = _katachi_show_place(q, i);
+            var bx: f64 = p[0] - o[0];
+            var by: f64 = p[1] - o[1];
+            var bz: f64 = p[2] - o[2];
+            n[0] = n[0] + (ay * bz - az * by);
+            n[1] = n[1] + (az * bx - ax * bz);
+            n[2] = n[2] + (ax * by - ay * bx);
+            var far: f64 = bx * bx + by * by + bz * bz;
+            if (far > reach) { reach = far; }
+            ax = bx;
+            ay = by;
+            az = bz;
+        }
+        var long: f64 = f64_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (!(long > reach * 0.000000000001)) {      # no area
+            n[0] = 0.0;
+            n[1] = 0.0;
+            n[2] = 0.0;
+            long = 1.0;
+        }
+        _katachi_show_cut(m, q, f, from, &n, kept, cut + at);
+        at = at + 3 * (f.count - 2);
+        var unit: *f64 = _katachi_f64s(q.normals.ptr + 24 * k);
+        unit[0] = n[0] / long;
+        unit[1] = n[1] / long;
+        unit[2] = n[2] / long;
+        # The angle at each corner, between the edge that comes and the one that goes.
+        o = _katachi_show_place(q, end - 1);
+        p = _katachi_show_place(q, from);
+        ax = o[0] - p[0];
+        ay = o[1] - p[1];
+        az = o[2] - p[2];
+        for (var i = from; i < end; i = i + 1) {
+            var j = i + 1;
+            if (j == end) { j = from; }
+            o = _katachi_show_place(q, j);
+            var bx: f64 = o[0] - p[0];
+            var by: f64 = o[1] - p[1];
+            var bz: f64 = o[2] - p[2];
+            if (load64(q.was_corners.ptr + i * sizeof(KatachiCorner) + offsetof(KatachiCorner, quiet)) == 0) {
+                var x: f64 = by * az - bz * ay;
+                var y: f64 = bz * ax - bx * az;
+                var z: f64 = bx * ay - by * ax;
+                var angle: f64 = _katachi_show_angle(f64_sqrt(x * x + y * y + z * z), ax * bx + ay * by + az * bz);
+                if (x * unit[0] + y * unit[1] + z * unit[2] < 0.0) { angle = 6.283185307179586 - angle; }
+                var s: *f64 = sums + 3 * up[i];
+                s[0] = s[0] + angle * unit[0];
+                s[1] = s[1] + angle * unit[1];
+                s[2] = s[2] + angle * unit[2];
+            }
+            ax = -bx;
+            ay = -by;
+            az = -bz;
+            p = o;
+        }
+    }
+    return 0;
+}
+
+# Fills in the vertices, and the box around them.
+fn _katachi_show_corners(q: *KatachiShowPart, sums: *f64): i64 {
+    var up: *i64 = _katachi_i64s(q.up.ptr);
+    var low: *f64 = katachi_show_part_low(q);
+    var high: *f64 = katachi_show_part_high(q);
+    var to = q.vertices.ptr;
+    for (var i = 0; i < q.was_corners.len; i = i + 1) {
+        if (up[i] != i) { continue; }
+        var s: *f64 = sums + 3 * i;
+        var long: f64 = f64_sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+        if (long < 0.000000001) { long = 0.0; }      # they cancel out: each has that of its own face
+        else { long = 1.0 / long; }
+        s[0] = s[0] * long;
+        s[1] = s[1] * long;
+        s[2] = s[2] * long;
+    }
+    for (var k = 0; k < q.was_faces.len; k = k + 1) {
+        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var i = f.first - q.first_corner;
+        for (var end = i + f.count; i < end; i = i + 1) {
+            var p: *f64 = _katachi_show_place(q, i);
+            var c: *KatachiCorner = _katachi_show_corner_at(q, i);
+            var s: *f64 = sums + 3 * up[i];
+            if (s[0] == 0.0 && s[1] == 0.0 && s[2] == 0.0) { s = _katachi_f64s(q.normals.ptr + 24 * k); }
+            for (var j = 0; j < 3; j = j + 1) {
+                store32(to + 4 * j, f32_from(p[j]));
+                store32(to + 12 + 4 * j, f32_from(s[j] + 0.0));
+                if (i == 0 || p[j] < low[j]) { low[j] = p[j]; }
+                if (i == 0 || p[j] > high[j]) { high[j] = p[j]; }
+            }
+            store32(to + 24, f32_from(c.u));
+            store32(to + 28, f32_from(c.v));
+            var light = f32_from(1.0);
+            if (c.lit != 0.0) { light = f32_from(_katachi_brightness(c)); }
+            store32(to + 32, light);
+            store32(to + 36, light);
+            store32(to + 40, light);
+            store32(to + 44, f32_from(1.0));
+            to = to + KATACHI_SHOW_VERTEX;
+        }
+    }
+    return 0;
+}
+
+# Puts the triangles in order, one material after the other as they first appear: 1, or 0 when memory is refused.
+fn _katachi_show_order(q: *KatachiShowPart): i64 {
+    var runs: *KatachiBuf = _katachi_show_buf(q, offsetof(KatachiShowPart, runs));
+    runs.len = 0;
+    var where: *i64 = _katachi_i64s(q.where.ptr);
+    var cut: *i64 = _katachi_i64s(q.cut.ptr);
+    var to = q.indices.ptr;
+    var last = 0;                                    # the run of the face before
+    for (var k = 0; k < q.was_faces.len; k = k + 1) {                # how much each material has
+        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var r: *KatachiShowRun = katachi_show_run(q, last);
+        if (r != 0) { if (r.material != f.material) { r = 0; } }
+        if (r == 0) {
+            last = 0;
+            while (last < runs.len) {
+                r = katachi_show_run(q, last);
+                if (r.material == f.material) { break; }
+                last = last + 1;
+            }
+            if (last == runs.len) {
+                r = _katachi_show_run_new(runs);
+                if (r == 0) { return 0; }
+                r.material = f.material;
+            }
+        }
+        where[k] = last;
+        r.count = r.count + 3 * (f.count - 2);
+    }
+    var from = 0;
+    for (var i = 0; i < runs.len; i = i + 1) {
+        var r: *KatachiShowRun = katachi_show_run(q, i);
+        r.first = from;
+        from = from + r.count;
+        r.count = 0;
+    }
+    var at = 0;
+    for (var k = 0; k < q.was_faces.len; k = k + 1) {
+        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        var r: *KatachiShowRun = katachi_show_run(q, where[k]);
+        var i = r.first + r.count;
+        where[k] = i;
+        for (var j = 0; j < 3 * (f.count - 2); j = j + 1) { store32(to + 4 * (i + j), cut[at + j]); }
+        at = at + 3 * (f.count - 2);
+        r.count = r.count + 3 * (f.count - 2);
+    }
+    return 1;
+}
+fn _katachi_show_run_new(runs: *KatachiBuf): *KatachiShowRun {
+    return _katachi_buf_add(runs, 1, sizeof(KatachiShowRun));
+}
+
+# Makes `q` what part `part` of the mesh looks like: 1 when it was made anew, 0 when it is as it was, and -1 when memory
+# is refused.
+fn _katachi_show_make(m: *KatachiMesh, part, q: *KatachiShowPart): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var first = 0;
+    var corners = 0;
+    if (p.faces > 0) {
+        var f: *KatachiFace = _katachi_face_at(m, p.first_face);
+        var g: *KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
+        first = f.first;
+        corners = g.first + g.count - first;
+    }
+    var same = _katachi_show_same(m, part, q, first, corners);
+    if (same == 2) { return 0; }
+    q.ready = 0;
+    var triangles = corners - 2 * p.faces;
+    var sums: *f64 = _katachi_f64s(_katachi_words(3 * corners));
+    var ok = sums != 0;
+    ok = ok * _katachi_show_copy(m, part, q, first, corners);
+    if (ok == 1 && same == 0) { ok = _katachi_show_sets(q); }
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, cut)), 3 * triangles, 8);
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, normals)), 3 * p.faces, 8);
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, vertices)),
+      corners * KATACHI_SHOW_VERTEX, 1);
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, indices)), 12 * triangles, 1);
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, where)), p.faces, 8);
+    if (ok == 1) {
+        _katachi_show_faces(m, q, same, sums);
+        _katachi_show_corners(q, sums);
+        ok = _katachi_show_order(q);
+    }
+    if (sums != 0) { fl_free(sums); }
+    if (ok == 1) { return 1; }
+    return -1;
+}
+
+# Brings `w` up to date with the mesh: KATACHI_ERR_NONE, or KATACHI_ERR_MEMORY, which the mesh doesn't note, and then
+# nothing is shown. A mesh with an error is shown as far as it was made.
+fn katachi_show(m: *KatachiMesh, w: *KatachiShow): i64 {
+    var b: *KatachiBuf = _katachi_show_parts(w);
+    var parts = katachi_parts(m);
+    while (b.len > parts) {
+        _katachi_show_part_drop(katachi_show_part(w, b.len));
+        b.len = b.len - 1;
+    }
+    var ok = 1;
+    if (parts > b.len) { ok = _katachi_buf_add(b, parts - b.len, sizeof(KatachiShowPart)) != 0; }
+    for (var i = 1; i <= parts && ok == 1; i = i + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, i);
+        var made = _katachi_show_make(m, i, q);
+        if (made < 0) { ok = 0; }
+        if (made == 1) {
+            w.stamp = w.stamp + 1;
+            q.stamp = w.stamp;
+        }
+    }
+    var low: *f64 = katachi_show_low(w);
+    var high: *f64 = katachi_show_high(w);
+    memset(low, 0, 48);
+    var none = 1;
+    for (var i = 1; i <= parts && ok == 1; i = i + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, i);
+        if (q.was_corners.len == 0) { continue; }
+        var a: *f64 = katachi_show_part_low(q);
+        var c: *f64 = katachi_show_part_high(q);
+        for (var k = 0; k < 3; k = k + 1) {
+            if (none == 1 || a[k] < low[k]) { low[k] = a[k]; }
+            if (none == 1 || c[k] > high[k]) { high[k] = c[k]; }
+        }
+        none = 0;
+    }
+    if (ok == 1) { return KATACHI_ERR_NONE; }
+    var stamp = w.stamp;
+    katachi_show_drop(w);
+    w.stamp = stamp;                                 # none is given twice
+    return KATACHI_ERR_MEMORY;
+}
+
 # --- pick.cyr ---
 
 # pick.cyr — what a line of sight meets first: the face, the edge or the vertex under the mouse.
 #
-#     var p: KatachiPicker;
-#     katachi_picker(m, &p);                                       # once for each state of the mesh
+#     katachi_show(m, &w);                                         # src/show.cyr; after each change of the mesh
 #     var s: KatachiSight;
 #     katachi_sight(&s, &eye, &way, 0.0, 0.004);                   # 4 mm to all sides for each metre from the eye
 #     var hit: KatachiHit;
-#     if (katachi_pick(&p, &s, KATACHI_FACE, &hit) == 1) { ... }   # hit.part and hit.face
-#     katachi_picker_drop(&p);
+#     if (katachi_pick(&w, &s, KATACHI_FACE, &hit) == 1) { ... }   # hit.part and hit.face
 #
 # A face is hit where the line goes through it. Nobody can hit an edge or a vertex with a line, so those count that lie
 # near enough: within a circle around the line, whose size on the screen stays the same. The nearest one to the middle
 # of that circle is taken, as it looks from there, if nothing hides it.
 #
-# A picker has all it needs of the mesh, which may change or go meanwhile. What it answers is about the mesh as it was.
+# What is asked is what is shown. The mesh may have changed or gone meanwhile; the answer is about what somebody sees.
 
 # What can be picked.
 enum KatachiPickable {
@@ -13263,15 +14010,20 @@ struct KatachiSight { eye: f64[3]; way: f64[3]; across: f64[3]; up: f64[3]; wide
 # rim. behind: 1 when it is a face and seen from its back.
 struct KatachiHit { what; part; face; corner; vertex; behind; at: f64[3]; far: f64; off: f64; }
 
-# tree: the triangles. corner: for each of a triangle's three, the number of the corner in its face, and vertex: that of
-# the vertex in its part. part, face, count: for each face of the mesh, its part, its number there, and how many corners
-# it has. size: of the whole model, from the one end to the other.
-struct KatachiPicker {
-    pool: KatachiPool; tree: KatachiTree; corner: *i64; vertex: *i64; part: *i64; face: *i64; count: *i64; size: f64;
-}
+# A box around the triangles order[from] to order[to - 1] of a part. first: the number of the box around one half of
+# them, and the next one is around the other: or 0 when it isn't divided. deep: how many boxes it is in.
+#
+# A box is divided when somebody looks into it. So getting ready takes next to nothing, and what nobody looks at is
+# never worked out.
+struct KatachiBox { low: f64[3]; high: f64[3]; from; to; first; deep; }
 
-fn _katachi_picker_pool(p: *KatachiPicker): *KatachiPool { var a = p; return a + offsetof(KatachiPicker, pool); }
-fn _katachi_picker_tree(p: *KatachiPicker): *KatachiTree { var a = p; return a + offsetof(KatachiPicker, tree); }
+const _KATACHI_FEW = 6;                              # so many triangles are looked at one by one
+const _KATACHI_STACK = 96;                           # more than there can be boxes in each other: 40, and 32 halves
+
+fn _katachi_box(q: *KatachiShowPart, i): *KatachiBox { return q.boxes.ptr + i * sizeof(KatachiBox); }
+fn _katachi_box_low(b: *KatachiBox): *f64 { return b; }
+fn _katachi_box_high(b: *KatachiBox): *f64 { var p = b; return p + offsetof(KatachiBox, high); }
+fn _katachi_picked_place(q: *KatachiShowPart, i): *f64 { return q.place.ptr + 72 * i; }
 
 fn _katachi_sight_eye(s: *KatachiSight): *f64 { var p = s; return p + offsetof(KatachiSight, eye); }
 fn _katachi_gaze(s: *KatachiSight): *f64 { var p = s; return p + offsetof(KatachiSight, way); }
@@ -13293,59 +14045,212 @@ fn katachi_sight(s: *KatachiSight, eye: *f64, way: *f64, wide: f64, spread: f64)
     return 1;
 }
 
-# Frees what the picker holds and leaves it empty: nothing can be hit then.
-fn katachi_picker_drop(p: *KatachiPicker): i64 {
-    _katachi_pool_drop(_katachi_tree_pool(_katachi_picker_tree(p)));
-    _katachi_pool_drop(_katachi_picker_pool(p));
-    return memset(p, 0, sizeof(KatachiPicker));
+# ── boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Fills in what box `b` reaches around.
+fn _katachi_box_around(q: *KatachiShowPart, b: *KatachiBox): i64 {
+    var low: *f64 = _katachi_box_low(b);
+    var high: *f64 = _katachi_box_high(b);
+    var order: *i64 = _katachi_i64s(q.order.ptr);
+    for (var k = 0; k < 3; k = k + 1) {
+        var least: f64 = 0.0;
+        var most: f64 = 0.0;
+        for (var i = b.from; i < b.to; i = i + 1) {
+            var p: *f64 = _katachi_picked_place(q, order[i]);
+            for (var j = k; j < 9; j = j + 3) {
+                var x: f64 = p[j];
+                if ((i == b.from && j == k) || x < least) { least = x; }
+                if ((i == b.from && j == k) || x > most) { most = x; }
+            }
+        }
+        low[k] = least;
+        high[k] = most;
+    }
+    return 0;
 }
 
-# Gets the new record `p` ready for picking in `m`, to be freed with katachi_picker_drop. KATACHI_ERR_NONE, or
-# KATACHI_ERR_MEMORY, which the mesh doesn't note, with an empty picker. Any mesh will do, one with mistakes as well.
-fn katachi_picker(m: *KatachiMesh, p: *KatachiPicker): i64 {
-    memset(p, 0, sizeof(KatachiPicker));
-    var pool: *KatachiPool = _katachi_picker_pool(p);
-    var many = katachi_triangles(m, KATACHI_ALL);
-    var faces = katachi_faces(m);
-    p.corner = _katachi_take(pool, 3 * many);
-    p.vertex = _katachi_take(pool, 3 * many);
-    p.part = _katachi_take(pool, faces);
-    p.face = _katachi_take(pool, faces);
-    p.count = _katachi_take(pool, faces);
-    var ok = pool.bad == 0;
-    for (var k = 0; k < faces && ok == 1; k = k + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, k);
-        var own: *KatachiPart = _katachi_part_at(m, f.part);
-        p.part[k] = f.part;
-        p.face[k] = k - own.first_face;
-        p.count[k] = f.count;
-        # The corners of the triangles are counted through the mesh first, as the tree wants them.
-        var to: *i64 = p.corner + 3 * _katachi_first_triangle(f, k);
-        var normal: f64[3];
-        hvec3d_set(&normal, 0.0, 0.0, 0.0);
-        _katachi_face_normal(m, f, &normal);
-        if (_katachi_cut_one(m, f, &normal, to) == KATACHI_ERR_NONE) { continue; }
-        # A face that can't be cut, as it has no area or crosses itself, can still be picked: any triangles will do.
-        for (var i = 0; i < f.count - 2; i = i + 1) {
-            _katachi_triple(to + 3 * i, f.first, f.first + i + 1, f.first + i + 2);
+# Gets part `q` ready for questions: 1, or 0 when memory is refused.
+fn _katachi_pick_ready(q: *KatachiShowPart): i64 {
+    if (q.ready == 1) { return 1; }
+    var n = q.cut.len / 3;
+    var ok = _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, place)), 9 * n, 8);
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, owner)), n, 8);
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, order)), n, 8);
+    ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, boxes)), 2 * n + 1, sizeof(KatachiBox));
+    if (ok == 0) { return 0; }
+    var cut: *i64 = _katachi_i64s(q.cut.ptr);
+    var owner: *i64 = _katachi_i64s(q.owner.ptr);
+    var order: *i64 = _katachi_i64s(q.order.ptr);
+    var to: *f64 = _katachi_f64s(q.place.ptr);
+    for (var i = 0; i < 3 * n; i = i + 1) {
+        var p: *f64 = _katachi_show_place(q, cut[i]);
+        to[3 * i] = p[0];
+        to[3 * i + 1] = p[1];
+        to[3 * i + 2] = p[2];
+    }
+    var t = 0;
+    for (var k = 0; k < q.was_faces.len; k = k + 1) {
+        var f: *KatachiFace = _katachi_show_face_at(q, k);
+        for (var i = 2; i < f.count; i = i + 1) {
+            owner[t] = k;
+            order[t] = t;
+            t = t + 1;
         }
     }
-    var tree: *KatachiTree = _katachi_picker_tree(p);
-    if (ok == 1) { ok = _katachi_tree(m, p.corner, KATACHI_ALL, tree); }
-    if (ok == 0) {
-        katachi_picker_drop(p);
-        return KATACHI_ERR_MEMORY;
+    q.boxes.len = 1;
+    var b: *KatachiBox = _katachi_box(q, 0);
+    b.from = 0;
+    b.to = n;
+    b.first = 0;
+    b.deep = 0;
+    _katachi_box_around(q, b);
+    q.ready = 1;
+    return 1;
+}
+
+# Divides box `b` in two, across its longest side as the middles of its triangles lie, unless it has few of them or is
+# divided: the number of the first half, or 0 when there is none.
+fn _katachi_box_divide(q: *KatachiShowPart, b: *KatachiBox): i64 {
+    if (b.first > 0 || b.to - b.from <= _KATACHI_FEW) { return b.first; }
+    var order: *i64 = _katachi_i64s(q.order.ptr);
+    var axis = 0;
+    var middle: f64 = 0.0;
+    var wide: f64 = -1.0;
+    for (var k = 0; k < 3; k = k + 1) {              # three times the middles, which are as good
+        var least: f64 = 0.0;
+        var most: f64 = 0.0;
+        for (var i = b.from; i < b.to; i = i + 1) {
+            var p: *f64 = _katachi_picked_place(q, order[i]);
+            var x: f64 = p[k] + p[3 + k] + p[6 + k];
+            if (i == b.from || x < least) { least = x; }
+            if (i == b.from || x > most) { most = x; }
+        }
+        if (most - least > wide) {
+            wide = most - least;
+            middle = (most + least) / 2.0;
+            axis = k;
+        }
     }
-    for (var i = 0; i < 3 * many; i = i + 1) {
-        var f: *KatachiFace = _katachi_face_at(m, tree.face[i / 3]);
-        var own: *KatachiPart = _katachi_part_at(m, f.part);
-        p.vertex[i] = _katachi_corner_vertex(m, p.corner[i]) - own.first_vertex;
-        p.corner[i] = p.corner[i] - f.first;
+    var low = b.from;
+    var high = b.to - 1;
+    while (low <= high) {
+        var p: *f64 = _katachi_picked_place(q, order[low]);
+        if (p[axis] + p[3 + axis] + p[6 + axis] < middle) {
+            low = low + 1;
+            continue;
+        }
+        var t = order[low];
+        order[low] = order[high];
+        order[high] = t;
+        high = high - 1;
     }
-    # What is seen exactly from its edge is neither hit nor hides anything. Rounding makes that a very small angle.
-    tree.flat = 0.000000001;
-    if (tree.boxes > 0) { p.size = hvec3d_distance(tree.bounds, tree.bounds + 3); }
-    return KATACHI_ERR_NONE;
+    # When all middles are in one place, or it gets too deep, any half will do.
+    if (low == b.from || low == b.to || b.deep >= 40) { low = (b.from + b.to) / 2; }
+    b.first = q.boxes.len;
+    q.boxes.len = q.boxes.len + 2;
+    for (var i = 0; i < 2; i = i + 1) {
+        var c: *KatachiBox = _katachi_box(q, b.first + i);
+        c.from = b.from;
+        c.to = low;
+        if (i == 1) {
+            c.from = low;
+            c.to = b.to;
+        }
+        c.first = 0;
+        c.deep = b.deep + 1;
+        _katachi_box_around(q, c);
+    }
+    return b.first;
+}
+
+# How far away the ray from `o` along `d` enters the box, `over` being 1 / d: or -1 when it misses it or that is farther
+# than `far`.
+fn _katachi_box_enters(b: *KatachiBox, o: *f64, over: *f64, far: f64): f64 {
+    var low: *f64 = _katachi_box_low(b);
+    var high: *f64 = _katachi_box_high(b);
+    var near: f64 = 0.0;
+    var end: f64 = far;
+    for (var k = 0; k < 3; k = k + 1) {
+        var x: f64 = (low[k] - o[k]) * over[k];
+        var y: f64 = (high[k] - o[k]) * over[k];
+        if (x > y) {
+            var z: f64 = x;
+            x = y;
+            y = z;
+        }
+        if (x > near) { near = x; }
+        if (y < end) { end = y; }
+    }
+    if (near > end * 1.000000001 + 0.000000000001) { return -1.0; }          # a ray along its side is in it
+    return near;
+}
+
+# The sine of the angle between the triangle at `p` and the direction `d`, of length 1: 0 for a triangle without area.
+fn _katachi_sine(p: *f64, d: *f64): f64 {
+    var ax: f64 = p[3] - p[0];
+    var ay: f64 = p[4] - p[1];
+    var az: f64 = p[5] - p[2];
+    var bx: f64 = p[6] - p[0];
+    var by: f64 = p[7] - p[1];
+    var bz: f64 = p[8] - p[2];
+    var nx: f64 = ay * bz - az * by;
+    var ny: f64 = az * bx - ax * bz;
+    var nz: f64 = ax * by - ay * bx;
+    var long: f64 = f64_sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(long > 0.0)) { return 0.0; }
+    return f64_abs(nx * d[0] + ny * d[1] + nz * d[2]) / long;
+}
+
+# What is seen exactly from its edge is neither hit nor hides anything. Rounding makes that a very small angle.
+const _KATACHI_EDGE_ON = 0.000000001;
+
+# The first triangle that the ray from `o` along `d`, of length 1, meets less than at[0] away: its part and its number,
+# with how far away it is at at[0], or (0, -1). Of two at the same distance it is the first one. With `any` 1 any
+# triangle will do. (-1, -1) when memory is refused.
+fn _katachi_show_hit(w: *KatachiShow, o: *f64, d: *f64, at: *f64, any): (i64, i64) {
+    var over: f64[3];
+    var waits: i64[96];
+    var part = 0;
+    var found = -1;
+    for (var k = 0; k < 3; k = k + 1) {
+        over[k] = 1000000000000000000000000000000.0;
+        if (d[k] != 0.0) { over[k] = 1.0 / d[k]; }
+    }
+    for (var i = 1; i <= katachi_show_parts(w); i = i + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, i);
+        if (q.cut.len == 0) { continue; }
+        if (_katachi_pick_ready(q) == 0) { return (-1, -1); }
+        var order: *i64 = _katachi_i64s(q.order.ptr);
+        var waiting = 1;
+        waits[0] = 0;
+        while (waiting > 0) {
+            waiting = waiting - 1;
+            var b: *KatachiBox = _katachi_box(q, waits[waiting]);
+            if (_katachi_box_enters(b, o, &over, at[0]) < 0.0) { continue; }
+            var first = _katachi_box_divide(q, b);
+            if (first > 0) {                         # the nearer half is looked into first
+                var one: f64 = _katachi_box_enters(_katachi_box(q, first), o, &over, at[0]);
+                var two: f64 = _katachi_box_enters(_katachi_box(q, first + 1), o, &over, at[0]);
+                var swap = one > two;
+                waits[waiting] = first + 1 - swap;
+                waits[waiting + 1] = first + swap;
+                waiting = waiting + 2;
+                continue;
+            }
+            for (var k = b.from; k < b.to; k = k + 1) {
+                var t = order[k];
+                var p: *f64 = _katachi_picked_place(q, t);
+                var here: f64 = _katachi_meets(p, o, d);
+                if (here < 0.0 || here > at[0] || _katachi_sine(p, d) < _KATACHI_EDGE_ON) { continue; }
+                if (here == at[0] && (found < 0 || part < i || found < t)) { continue; }
+                part = i;
+                found = t;
+                at[0] = here;
+                if (any == 1) { return (part, found); }
+            }
+        }
+    }
+    return (part, found);
 }
 
 # ── near the line ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -13365,22 +14270,31 @@ fn _katachi_seen_at(s: *KatachiSight, q: *f64, out: *f64): i64 {
     return 1;
 }
 
-# 1 when a triangle hides the place `q`, which is seen as `at` says, from the eye.
-fn _katachi_hidden(p: *KatachiPicker, s: *KatachiSight, q: *f64, at: *f64): i64 {
+# How large everything that is shown is, from the one end to the other.
+fn _katachi_show_size(w: *KatachiShow): f64 {
+    var r: f64 = f64_sqrt(_katachi_show_apart(katachi_show_low(w), katachi_show_high(w)));
+    return r;
+}
+
+# 1 when a triangle hides the place `q`, which is seen as `at` says, from the eye. -1 when memory is refused.
+fn _katachi_hidden(w: *KatachiShow, s: *KatachiSight, q: *f64, at: *f64): i64 {
     var from: f64[3];
     var d: f64[3];
+    var far: f64[1];
     var eye: *f64 = _katachi_sight_eye(s);
     var x: *f64 = _katachi_beside_x(s);
     var y: *f64 = _katachi_beside_y(s);
     # The eye itself, or its place for this one of several parallel lines.
     for (var k = 0; k < 3; k = k + 1) { from[k] = eye[k] + s.wide * (at[0] * x[k] + at[1] * y[k]); }
     for (var k = 0; k < 3; k = k + 1) { d[k] = q[k] - from[k]; }
-    var far: f64 = hvec3d_length(&d);
+    var long: f64 = f64_sqrt(_katachi_dot(&d, &d));
     # The faces that meet at the place itself hide nothing.
-    var short: f64 = far - 0.000000001 * (p.size + far);
-    if (!(short > 0.0)) { return 0; }
-    for (var k = 0; k < 3; k = k + 1) { d[k] = d[k] / far; }
-    return _katachi_first_hit(_katachi_picker_tree(p), &from, &d, short, 0) >= 0;
+    far[0] = long - 0.000000001 * (_katachi_show_size(w) + long);
+    if (!(far[0] > 0.0)) { return 0; }
+    for (var k = 0; k < 3; k = k + 1) { d[k] = d[k] / long; }
+    var part, t = _katachi_show_hit(w, &from, &d, &far, 1);
+    if (part < 0) { return -1; }
+    return t >= 0;
 }
 
 # The place on the edge from `a` to `b` that is seen nearest to the middle, at `q`, and how it is seen, at `at`: 1, or 0
@@ -13423,7 +14337,8 @@ fn _katachi_near_edge(s: *KatachiSight, a: *f64, b: *f64, least: f64, q: *f64, a
 }
 
 # 1 when a box may have something within the circle around the line.
-fn _katachi_box_near(b: *f64, s: *KatachiSight): i64 {
+fn _katachi_box_near(box: *KatachiBox, s: *KatachiSight): i64 {
+    var b: *f64 = _katachi_box_low(box);             # its low corner and then its high one
     var eye: *f64 = _katachi_sight_eye(s);
     var way: *f64 = _katachi_gaze(s);
     var most: f64 = 0.0;                             # how far along the line its farthest corner is
@@ -13458,95 +14373,125 @@ fn _katachi_box_near(b: *f64, s: *KatachiSight): i64 {
 
 # 1 when what is seen `off` from the middle and `far` away is to be taken before the best so far. How near the middle
 # is counted in steps of a thousand-millionth of the circle, so that an edge and another one straight behind it are the
-# same there, and the order in which they are looked at never matters.
-fn _katachi_better(hit: *KatachiHit, off: f64, far: f64, face, corner): i64 {
+# same there. Two that are the same in everything have a first one, and so the order in which they are looked at never
+# matters.
+fn _katachi_better(hit: *KatachiHit, off: f64, far: f64, part, face, corner): i64 {
     var here = f64_to(off * 1000000000.0 + 0.5);
     var best = f64_to(hit.off * 1000000000.0 + 0.5);
     if (here != best) { return here < best; }
     if (far != hit.far) { return far < hit.far; }
+    if (part != hit.part) { return part < hit.part; }
     return face < hit.face || (face == hit.face && corner < hit.corner);
 }
 
-# Looks at the edges or vertices of triangle `i`, and makes the best of them the hit when it is better than that.
-fn _katachi_try(p: *KatachiPicker, s: *KatachiSight, what, i, hit: *KatachiHit): i64 {
-    var tree: *KatachiTree = _katachi_picker_tree(p);
-    var hair: f64 = 0.000000001 * p.size;
-    var place: *f64 = tree.place + 9 * i;
-    var face = tree.face[i];
+# Looks at the edges or vertices of triangle `t` of part `part`, and makes the best of them the hit when it is better
+# than that. 1, or 0 when memory is refused.
+fn _katachi_try(w: *KatachiShow, s: *KatachiSight, what, part, t, hit: *KatachiHit): i64 {
+    var q: *KatachiShowPart = katachi_show_part(w, part);
+    var hair: f64 = 0.000000001 * _katachi_show_size(w);
+    var place: *f64 = _katachi_picked_place(q, t);
+    var face = load64(q.owner.ptr + 8 * t);
+    var f: *KatachiFace = _katachi_show_face_at(q, face);
+    var from = f.first - q.first_corner;
+    var corners: i64[3];
+    var vertices: i64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        var i = load64(q.cut.ptr + 8 * (3 * t + k));
+        var c: *KatachiCorner = _katachi_show_corner_at(q, i);
+        corners[k] = i - from;
+        vertices[k] = c.vertex - q.first_vertex;
+    }
     for (var k = 0; k < 3; k = k + 1) {
         var j = (k + 1) % 3;
-        var corner = p.corner[3 * i + k];
         var at: f64[4];
-        var q: f64[3];
+        var x: f64[3];
         if (what == KATACHI_VERTEX) {
-            memcpy(&q, place + 3 * k, 24);
-            if (_katachi_seen_at(s, &q, &at) == 0) { continue; }
+            memcpy(&x, place + 3 * k, 24);
+            if (_katachi_seen_at(s, &x, &at) == 0) { continue; }
         } else {
-            if (p.corner[3 * i + j] != (corner + 1) % p.count[face]) { continue; }          # a line through a face
+            if (corners[j] != (corners[k] + 1) % f.count) { continue; }              # a line through a face
             # From the lower number to the higher, so that both faces of an edge give the same place.
             var low = k;
-            if (p.vertex[3 * i + j] < p.vertex[3 * i + k]) { low = j; }
-            if (_katachi_near_edge(s, place + 3 * low, place + 3 * (k + j - low), hair, &q, &at) == 0) { continue; }
+            if (vertices[j] < vertices[k]) { low = j; }
+            if (_katachi_near_edge(s, place + 3 * low, place + 3 * (k + j - low), hair, &x, &at) == 0) { continue; }
         }
         var off: f64 = f64_sqrt(at[0] * at[0] + at[1] * at[1]);
-        if (off > 1.0 || _katachi_better(hit, off, at[3], face, corner) == 0) { continue; }
-        if (_katachi_hidden(p, s, &q, &at) == 1) { continue; }
+        if (off > 1.0 || _katachi_better(hit, off, at[3], part, face, corners[k]) == 0) { continue; }
+        var hidden = _katachi_hidden(w, s, &x, &at);
+        if (hidden < 0) { return 0; }
+        if (hidden == 1) { continue; }
         hit.off = off;
         hit.far = at[3];
+        hit.part = part;
         hit.face = face;
-        hit.corner = corner;
-        hit.vertex = p.vertex[3 * i + k];
-        memcpy(_katachi_hit_place(hit), &q, 24);
+        hit.corner = corners[k];
+        hit.vertex = vertices[k];
+        memcpy(_katachi_hit_place(hit), &x, 24);
     }
-    return 0;
+    return 1;
 }
 
-# What the line of sight meets first of the kind `what`, a KatachiPickable, at `hit`: 1, or 0 when it is nothing.
-fn katachi_pick(p: *KatachiPicker, s: *KatachiSight, what, hit: *KatachiHit): i64 {
+# What the line of sight meets first of the kind `what`, a KatachiPickable, at `hit`: 1, or 0 when it is nothing, or
+# there was no memory to look for it.
+fn katachi_pick(w: *KatachiShow, s: *KatachiSight, what, hit: *KatachiHit): i64 {
+    hit.what = what;
+    _katachi_pick_none(hit);
+    if (what < KATACHI_FACE || what > KATACHI_VERTEX) { return 0; }
+    if (what == KATACHI_FACE) {
+        var far: f64[1];
+        far[0] = _KATACHI_ENDLESS;
+        var eye: *f64 = _katachi_sight_eye(s);
+        var way: *f64 = _katachi_gaze(s);
+        var part, t = _katachi_show_hit(w, eye, way, &far, 0);
+        if (t < 0) { return 0; }
+        var q: *KatachiShowPart = katachi_show_part(w, part);
+        hit.part = part;
+        hit.face = load64(q.owner.ptr + 8 * t);
+        hit.far = far[0];
+        var at: *f64 = _katachi_hit_place(hit);
+        for (var k = 0; k < 3; k = k + 1) { at[k] = eye[k] + far[0] * way[k]; }
+        hit.behind = _katachi_looks_away(_katachi_picked_place(q, t), way);
+        return 1;
+    }
+    hit.off = 2.0;                                   # more than anything that counts
+    var waits: i64[96];
+    for (var i = 1; i <= katachi_show_parts(w); i = i + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, i);
+        if (q.cut.len == 0) { continue; }
+        if (_katachi_pick_ready(q) == 0) { return _katachi_pick_none(hit); }
+        var waiting = 1;
+        waits[0] = 0;
+        while (waiting > 0) {
+            waiting = waiting - 1;
+            var b: *KatachiBox = _katachi_box(q, waits[waiting]);
+            if (_katachi_box_near(b, s) == 0) { continue; }
+            var first = _katachi_box_divide(q, b);
+            if (first > 0) {
+                waits[waiting] = first + 1;
+                waits[waiting + 1] = first;
+                waiting = waiting + 2;
+                continue;
+            }
+            for (var k = b.from; k < b.to; k = k + 1) {
+                if (_katachi_try(w, s, what, i, load64(q.order.ptr + 8 * k),
+                    hit) == 0) { return _katachi_pick_none(hit); }
+            }
+        }
+    }
+    if (hit.face < 0) { return _katachi_pick_none(hit); }
+    if (what == KATACHI_EDGE) { hit.vertex = -1; }
+    return 1;
+}
+
+# Empties the hit but for its kind: 0.
+fn _katachi_pick_none(hit: *KatachiHit): i64 {
+    var what = hit.what;
     memset(hit, 0, sizeof(KatachiHit));
     hit.what = what;
     hit.face = -1;
     hit.corner = -1;
     hit.vertex = -1;
-    var tree: *KatachiTree = _katachi_picker_tree(p);
-    if (tree.boxes == 0 || what < KATACHI_FACE || what > KATACHI_VERTEX) { return 0; }
-    if (what == KATACHI_FACE) {
-        var far: f64[1];
-        var i = _katachi_first_hit(tree, _katachi_sight_eye(s), _katachi_gaze(s), _KATACHI_ENDLESS, &far);
-        if (i < 0) { return 0; }
-        hit.face = tree.face[i];
-        hit.far = far[0];
-        var at: *f64 = _katachi_hit_place(hit);
-        var eye: *f64 = _katachi_sight_eye(s);
-        var way: *f64 = _katachi_gaze(s);
-        for (var k = 0; k < 3; k = k + 1) { at[k] = eye[k] + far[0] * way[k]; }
-        hit.behind = _katachi_looks_away(tree.place + 9 * i, way);
-    } else {
-        hit.off = 2.0;                               # more than anything that counts
-        var box = 0;
-        while (box < tree.boxes) {
-            if (_katachi_box_near(tree.bounds + 6 * box, s) == 0) {
-                box = tree.skip[box];
-                continue;
-            }
-            if (tree.to[box] - tree.from[box] > _KATACHI_LEAF) {
-                box = box + 1;
-                continue;
-            }
-            for (var i = tree.from[box]; i < tree.to[box]; i = i + 1) {
-                _katachi_try(p, s, what, tree.order[i], hit);
-            }
-            box = tree.skip[box];
-        }
-        if (hit.face < 0) {
-            hit.off = 0.0;
-            return 0;
-        }
-        if (what == KATACHI_EDGE) { hit.vertex = -1; }
-    }
-    hit.part = p.part[hit.face];
-    hit.face = p.face[hit.face];
-    return 1;
+    return 0;
 }
 
 # 1 when the triangle at `p` looks the same way as `d`.
@@ -19203,6 +20148,388 @@ fn katachi_change_slider_remove(c: *KatachiChange, s: *KatachiSteps, name: cstri
         name = "";
     }
     return _katachi_change_end(c, bad, "remove slider ", name, "", "");
+}
+
+# --- live.cyr ---
+
+# live.cyr — a list of steps whose mesh is kept up to date: after a change only the steps from there on are run again.
+#
+#     var l: KatachiLive;
+#     katachi_live_init(&l, &s);
+#     ...
+#     katachi_change_apply(&c, &s);                    # or katachi_set(katachi_steps_sliders(&s), "width=0.1")
+#     katachi_live_update(&l);
+#     katachi_show(katachi_live_mesh(&l), &w);         # src/show.cyr
+#
+# It keeps how things stood before some of the steps. When a slider is moved, that is the first step that uses it, so
+# that each further move begins there. Besides, it keeps a few near the end of the list, where changes are taken back:
+# before the last step, the last two, four, eight and so on.
+#
+# The mesh is always the one that a run of the whole list gives, to the last byte.
+
+# How things stood before step `at`: the mesh and what the steps had named.
+struct KatachiState { at; mesh: KatachiMesh; stage: KatachiStage; }
+
+# steps: the list. now: how things stand, now.at being the first step that isn't in it, or -1 when the last run failed
+# and it can't be gone on from. kept: KatachiState, with growing `at`. sliders: where they stood at the last update, by
+# name. from: where the last update began.
+struct KatachiLive { steps: *KatachiSteps; now: KatachiState; kept: KatachiBuf; sliders: KatachiParams; from; folder; }
+
+const _KATACHI_STATES_MOST = 16;                     # so many are kept, and no more than fit into this many bytes
+const _KATACHI_STATES_BYTES = 1073741824;
+
+fn _katachi_live_now(l: *KatachiLive): *KatachiState { var p = l; return p + offsetof(KatachiLive, now); }
+fn _katachi_live_kept(l: *KatachiLive): *KatachiBuf { var p = l; return p + offsetof(KatachiLive, kept); }
+fn _katachi_live_sliders(l: *KatachiLive): *KatachiParams { var p = l; return p + offsetof(KatachiLive, sliders); }
+fn _katachi_live_state(l: *KatachiLive, i): *KatachiState { return l.kept.ptr + i * sizeof(KatachiState); }
+fn _katachi_state_mesh(a: *KatachiState): *KatachiMesh { var p = a; return p + offsetof(KatachiState, mesh); }
+fn _katachi_state_stage(a: *KatachiState): *KatachiStage { var p = a; return p + offsetof(KatachiState, stage); }
+
+# ── copies ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Makes `to`, which has the record of `from` in it, a buffer of its own with the same in it: 1, or 0 and an empty one
+# when memory is refused.
+fn _katachi_buf_twin(from: *KatachiBuf, to: *KatachiBuf, size): i64 {
+    katachi_buf_init(to);
+    if (from.len == 0) { return 1; }
+    if (_katachi_buf_room(to, from.len, size) == 0) { return 0; }
+    memcpy(to.ptr, from.ptr, from.len * size);
+    to.len = from.len;
+    return 1;
+}
+
+# Makes the new record `to` a mesh like `from`, which has no error: 1, or 0 and an empty one when memory is refused.
+fn _katachi_mesh_twin(from: *KatachiMesh, to: *KatachiMesh): i64 {
+    memcpy(to, from, sizeof(KatachiMesh));
+    to.lost = 0;
+    var ok = _katachi_buf_twin(_katachi_vertices(from), _katachi_vertices(to), sizeof(KatachiVertex));
+    ok = ok * _katachi_buf_twin(_katachi_corners(from), _katachi_corners(to), sizeof(KatachiCorner));
+    ok = ok * _katachi_buf_twin(_katachi_faces(from), _katachi_faces(to), sizeof(KatachiFace));
+    var parts = _katachi_buf_twin(_katachi_parts(from), _katachi_parts(to), sizeof(KatachiPart));
+    var materials = _katachi_buf_twin(_katachi_materials(from), _katachi_materials(to), sizeof(KatachiMaterial));
+    var images = _katachi_buf_twin(_katachi_images(from), _katachi_images(to), sizeof(KatachiImage));
+    # Each has a name of its own, and pictures are shared.
+    for (var i = 1; i <= katachi_parts(to); i = i + 1) {
+        var p: *KatachiPart = _katachi_part_at(to, i);
+        p.name = _katachi_copy_text(p.name);
+        ok = ok * (p.name != 0);
+    }
+    for (var i = 1; i <= katachi_materials(to); i = i + 1) {
+        var a: *KatachiMaterial = _katachi_material_at(to, i);
+        a.name = _katachi_copy_text(a.name);
+        ok = ok * (a.name != 0);
+    }
+    _katachi_images_share(to);
+    if (ok * parts * materials * images == 1) { return 1; }
+    katachi_drop(to);
+    return 0;
+}
+
+# Makes the new record `to` a stage like `from`: 1, or 0 and an empty one when memory is refused.
+fn _katachi_stage_twin(from: *KatachiStage, to: *KatachiStage): i64 {
+    memcpy(to, from, sizeof(KatachiStage));
+    var a: *KatachiSolid = _katachi_stage_solids(from);
+    var b: *KatachiSolid = _katachi_stage_solids(to);
+    var ok = _katachi_buf_twin(_katachi_solid_nodes(a), _katachi_solid_nodes(b), sizeof(KatachiNode));
+    ok = ok * _katachi_buf_twin(_katachi_solid_frames(a), _katachi_solid_frames(b), _KATACHI_FRAME * 8);
+    ok = ok * _katachi_buf_twin(_katachi_solid_lines(a), _katachi_solid_lines(b), sizeof(KatachiLine));
+    ok = ok * _katachi_buf_twin(_katachi_stage_names(from), _katachi_stage_names(to), sizeof(KatachiNamed));
+    var names: *KatachiBuf = _katachi_stage_names(to);
+    for (var i = 0; i < names.len; i = i + 1) {
+        var n: *KatachiNamed = _katachi_named(to, i);
+        n.name = _katachi_copy_text(n.name);
+        var record = _katachi_record_twin(n.kind, n.value);
+        ok = ok * (n.name != 0) * (record >= 0);
+        if (record < 0) { n.value = 0; } else { n.value = record; }
+    }
+    if (ok == 1) { return 1; }
+    _katachi_stage_drop(to);
+    return 0;
+}
+
+# A record like the one that a name stands for, or the number itself. -1 when memory is refused.
+fn _katachi_record_twin(kind, value): i64 {
+    if (value == 0) { return 0; }
+    if (kind == KATACHI_ARG_CHOICE) {
+        var c: *KatachiChoice = _katachi_choice_new_record();
+        if (c == 0) { return -1; }
+        memcpy(c, value, sizeof(KatachiChoice));
+        if (_katachi_buf_twin(_katachi_chosen(value), _katachi_chosen(c), 8) == 1) { return c; }
+        fl_free(c);
+        return -1;
+    }
+    if (kind == KATACHI_ARG_PATH) {
+        var p: *KatachiPath = _katachi_path_new_record();
+        if (p == 0) { return -1; }
+        memcpy(p, value, sizeof(KatachiPath));
+        var ok = _katachi_buf_twin(_katachi_points(value), _katachi_points(p), sizeof(KatachiPoint));
+        ok = ok * _katachi_buf_twin(_katachi_loops(value), _katachi_loops(p), 8);
+        if (ok == 1) { return p; }
+        katachi_path_drop(p);
+        fl_free(p);
+        return -1;
+    }
+    return value;
+}
+fn _katachi_choice_new_record(): *KatachiChoice { return fl_alloc(sizeof(KatachiChoice)); }
+fn _katachi_path_new_record(): *KatachiPath { return fl_alloc(sizeof(KatachiPath)); }
+
+fn _katachi_state_drop(a: *KatachiState): i64 {
+    katachi_drop(_katachi_state_mesh(a));
+    _katachi_stage_drop(_katachi_state_stage(a));
+    a.at = 0;
+    return 0;
+}
+
+# Makes the new record `to` a state like `from`: 1, or 0 and an empty one when memory is refused.
+fn _katachi_state_twin(from: *KatachiState, to: *KatachiState): i64 {
+    memset(to, 0, sizeof(KatachiState));
+    if (_katachi_mesh_twin(_katachi_state_mesh(from), _katachi_state_mesh(to)) == 0) { return 0; }
+    if (_katachi_stage_twin(_katachi_state_stage(from), _katachi_state_stage(to)) == 0) {
+        katachi_drop(_katachi_state_mesh(to));
+        return 0;
+    }
+    to.at = from.at;
+    return 1;
+}
+
+# ── the list ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Makes the new record `l` follow the list `s`, which has to stay as long as it does. Nothing is run before
+# katachi_live_update.
+fn katachi_live_init(l: *KatachiLive, s: *KatachiSteps): i64 {
+    memset(l, 0, sizeof(KatachiLive));
+    l.steps = s;
+    l.from = -1;
+    s.stale = 0;
+    return 0;
+}
+
+# Frees what `l` holds, its mesh included. The list stays.
+fn katachi_live_drop(l: *KatachiLive): i64 {
+    _katachi_state_drop(_katachi_live_now(l));
+    for (var i = 0; i < l.kept.len; i = i + 1) { _katachi_state_drop(_katachi_live_state(l, i)); }
+    katachi_buf_drop(_katachi_live_kept(l));
+    _katachi_live_forget_sliders(l);
+    return memset(l, 0, sizeof(KatachiLive));
+}
+
+# The mesh as of the last update. It belongs to `l`: it may be read, shown and written, and not changed.
+#must_use
+fn katachi_live_mesh(l: *KatachiLive): *KatachiMesh { return _katachi_state_mesh(_katachi_live_now(l)); }
+
+# Says from which folder pictures are looked for, as katachi_images_in does. The text has to stay.
+fn katachi_live_images_in(l: *KatachiLive, folder: cstring): i64 {
+    l.folder = folder;
+    var s: *KatachiSteps = l.steps;
+    s.stale = 0;
+    return 0;
+}
+
+fn _katachi_live_forget_sliders(l: *KatachiLive): i64 {
+    var p: *KatachiParams = _katachi_live_sliders(l);
+    for (var i = 0; i < katachi_params_count(p); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(p, i);
+        if (a.name != 0) { fl_free(a.name); }
+    }
+    return katachi_params_drop(p);
+}
+
+# 1 when the text at `p` has the name `name` in it, as a word of its own.
+fn _katachi_mentions(p, name): i64 {
+    var i = 0;
+    while (load8(p + i) != 0) {
+        if (_katachi_in_word(load8(p + i)) == 0) {
+            i = i + 1;
+            continue;
+        }
+        var n = 0;                                   # a word goes on to here
+        while (_katachi_in_word(load8(p + i + n)) == 1) { n = n + 1; }
+        # A number can stand before a name, as in 2width. So any end of the word will do.
+        for (var from = i; from < i + n; from = from + 1) {
+            if (strlen(name) == i + n - from) { if (memeq(p + from, name, i + n - from) == 1) { return 1; } }
+        }
+        i = i + n;
+    }
+    return 0;
+}
+
+# 1 for a letter, a digit or _.
+fn _katachi_in_word(c): i64 {
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+}
+
+# The first step that uses the slider `name`, or how many there are.
+fn _katachi_first_use(s: *KatachiSteps, name): i64 {
+    var arg: KatachiArg;
+    for (var i = 0; i < katachi_steps_count(s); i = i + 1) {
+        var a: *KatachiStep = katachi_steps_step(s, i);
+        if (a.off != 0) { if (_katachi_mentions(a.off, name) == 1) { return i; } }
+        var k = 0;
+        var p = _katachi_arg_next(_katachi_call_takes(a.call), &arg);
+        while (p != 0) {
+            if (arg.kind < _KATACHI_ARG_MESH) {
+                var slot: *i64 = _katachi_step_slot(a, k);
+                k = k + 1;
+                var number = arg.kind <= KATACHI_ARG_COLOR || arg.kind == KATACHI_ARG_NUMBERS
+                || arg.kind == KATACHI_ARG_WHOLES;
+                if (number == 1 && slot[0] != 0) { if (_katachi_mentions(slot[0], name) == 1) { return i; } }
+            }
+            p = _katachi_arg_next(p, &arg);
+        }
+    }
+    return katachi_steps_count(s);
+}
+
+# The first step from which on the list has to be run again.
+fn _katachi_live_stale(l: *KatachiLive): i64 {
+    var s: *KatachiSteps = l.steps;
+    var from = s.stale;
+    if (from > katachi_steps_count(s)) { from = katachi_steps_count(s); }
+    var was: *KatachiParams = _katachi_live_sliders(l);
+    var is: *KatachiParams = katachi_steps_sliders(s);
+    for (var round = 0; round < 2; round = round + 1) {      # those that moved or are new, and those that are gone
+        var a: *KatachiParams = is;
+        var b: *KatachiParams = was;
+        if (round == 1) {
+            a = was;
+            b = is;
+        }
+        for (var i = 0; i < katachi_params_count(a); i = i + 1) {
+            var x: *KatachiParam = _katachi_param_at(a, i);
+            var k = _katachi_param_find(b, x.name, strlen(x.name));
+            if (k >= 0) {
+                var y: *KatachiParam = _katachi_param_at(b, k);
+                if (x.value == y.value) { continue; }
+            }
+            var first = _katachi_first_use(s, x.name);
+            if (first < from) { from = first; }
+        }
+    }
+    return from;
+}
+
+# Notes where the sliders stand. When memory is refused it notes nothing, and the next update runs the whole list.
+fn _katachi_live_note_sliders(l: *KatachiLive): i64 {
+    _katachi_live_forget_sliders(l);
+    var s: *KatachiSteps = l.steps;
+    var is: *KatachiParams = katachi_steps_sliders(s);
+    var was: *KatachiParams = _katachi_live_sliders(l);
+    for (var i = 0; i < katachi_params_count(is); i = i + 1) {
+        var a: *KatachiParam = _katachi_param_at(is, i);
+        var name = _katachi_copy_text(a.name);
+        var b: *KatachiParam = _katachi_live_new_slider(was);
+        if (name == 0 || b == 0) {
+            if (name != 0) { fl_free(name); }
+            if (b != 0) { b.name = _katachi_copy_text(""); }
+            s.stale = 0;
+            return 0;
+        }
+        b.name = name;
+        b.value = a.value;
+    }
+    return 1;
+}
+fn _katachi_live_new_slider(p: *KatachiParams): *KatachiParam {
+    return _katachi_buf_add(_katachi_params_list(p), 1, sizeof(KatachiParam));
+}
+
+# About how many bytes a state takes.
+fn _katachi_state_size(a: *KatachiState): i64 {
+    var m: *KatachiMesh = _katachi_state_mesh(a);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    return katachi_vertices(m) * sizeof(KatachiVertex) + corners.len * sizeof(KatachiCorner)
+    + katachi_faces(m) * sizeof(KatachiFace) + 1024;
+}
+
+# Forgets the kept state whose neighbours are nearest to each other, `end` being the one after the last.
+fn _katachi_live_forget(l: *KatachiLive, end): i64 {
+    var b: *KatachiBuf = _katachi_live_kept(l);
+    var which = 0;
+    var least = 0;
+    for (var i = 0; i < b.len; i = i + 1) {
+        var before = 0;
+        var after = end;
+        if (i > 0) { before = load64(_katachi_live_state(l, i - 1)); }
+        if (i + 1 < b.len) { after = load64(_katachi_live_state(l, i + 1)); }
+        if (i == 0 || after - before < least) {
+            least = after - before;
+            which = i;
+        }
+    }
+    var at = _katachi_live_state(l, which);
+    var from = b.ptr + (which + 1) * sizeof(KatachiState);
+    _katachi_state_drop(at);
+    memmove(at, from, (b.len - which - 1) * sizeof(KatachiState));
+    b.len = b.len - 1;
+    return 0;
+}
+
+# Keeps how things stand now, before the step now.at. It is no error when memory is refused: then later updates take
+# longer.
+fn _katachi_live_keep(l: *KatachiLive): i64 {
+    var b: *KatachiBuf = _katachi_live_kept(l);
+    var now: *KatachiState = _katachi_live_now(l);
+    if (b.len > 0) { if (load64(_katachi_live_state(l, b.len - 1)) >= now.at) { return 0; } }
+    var size = _katachi_state_size(now);
+    if (size > _KATACHI_STATES_BYTES) { return 0; }
+    for (var i = 0; i < b.len; i = i + 1) { size = size + _katachi_state_size(_katachi_live_state(l, i)); }
+    while (b.len > 0 && (b.len >= _KATACHI_STATES_MOST || size > _KATACHI_STATES_BYTES)) {
+        _katachi_live_forget(l, now.at);
+        size = _katachi_state_size(now);
+        for (var i = 0; i < b.len; i = i + 1) { size = size + _katachi_state_size(_katachi_live_state(l, i)); }
+    }
+    if (_katachi_buf_room(b, b.len + 1, sizeof(KatachiState)) == 0) { return 0; }
+    b.len = b.len + _katachi_state_twin(now, b.ptr + b.len * sizeof(KatachiState));
+    return 0;
+}
+
+# Runs what has to be run again after changes of the list or its sliders. An error code: the list then explains what is
+# wrong with which step, as after katachi_steps_run, and the mesh is what the steps before that have made.
+fn katachi_live_update(l: *KatachiLive): i64 {
+    var s: *KatachiSteps = l.steps;
+    var now: *KatachiState = _katachi_live_now(l);
+    var count = katachi_steps_count(s);
+    var from = _katachi_live_stale(l);
+    if (from == count && now.at == count && l.from >= 0) {
+        _katachi_live_note_sliders(l);
+        return s.error;
+    }
+    _katachi_steps_begin(s);
+    # What was kept from a later place isn't true any more.
+    while (l.kept.len > 0) {
+        var last: *KatachiState = _katachi_live_state(l, l.kept.len - 1);
+        if (last.at <= from) { break; }
+        _katachi_state_drop(last);
+        l.kept.len = l.kept.len - 1;
+    }
+    if (now.at < 0 || now.at > from) {
+        _katachi_state_drop(now);
+        if (l.kept.len > 0) {
+            if (_katachi_state_twin(_katachi_live_state(l, l.kept.len - 1), now) == 0) {
+                memset(now, 0, sizeof(KatachiState));
+            }
+        }
+    }
+    katachi_images_in(_katachi_state_mesh(now), l.folder);
+    var again = from == l.from;                      # the same slider goes on moving
+    var bad = _katachi_formula_begin(0, katachi_steps_sliders(s));
+    if (bad != KATACHI_ERR_NONE) { _katachi_steps_fail(s, bad, -1, -1, 0); }
+    while (now.at < count && s.error == KATACHI_ERR_NONE) {
+        var left = count - now.at;
+        if (now.at > 0 && (now.at == from || (again == 0 && (left & (left - 1)) == 0))) { _katachi_live_keep(l); }
+        if (_katachi_play_step(s, now.at, _katachi_state_mesh(now), _katachi_state_stage(now)) == KATACHI_ERR_NONE) {
+            now.at = now.at + 1;
+        }
+    }
+    s.stale = count;
+    if (s.error != KATACHI_ERR_NONE) {
+        s.stale = now.at;                            # it is tried again, whatever changes
+        now.at = -1;
+    }
+    l.from = from;
+    _katachi_live_note_sliders(l);
+    return s.error;
 }
 
 # --- transcript.cyr ---
