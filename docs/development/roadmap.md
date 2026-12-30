@@ -105,7 +105,7 @@ The window itself is the first step of the frontend, in a repository of its own.
 ## 1.0.0 — Stable
 
 - [ ] Every public function documented and tested, 80 % coverage or more
-- [ ] The same bytes for every sample model on three targets, in CI
+- [x] The same bytes for every sample model on three targets, in CI (2026-12-30: on a real aarch64 Linux and a real Windows)
 - [ ] Every check of the plan's §6.3 has a model that fails it and one that just passes
 - [ ] `katachi check` fuzzed with hostile files
 - [ ] Benchmarks recorded

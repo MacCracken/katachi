@@ -36,14 +36,14 @@
 
 ## Tests
 
-- 26 suites with 2,208 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 26 suites with 2,208 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
 - 18 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
 - 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions, 200 parts laid flat, 120 textures packed, 300 reductions and 160 lightings, and 1,280 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
   files for `katachi-view`'s reader
 - 3 broken models that `check` must name and pictures must show, and 13 approved pictures, on a GPU or on Mesa's software driver
-- `bash scripts/gates.sh` runs all of it in about a minute and a half. On GitHub, where it
-  passed for 0.1.1, it fails when something it needs is missing
+- `bash scripts/gates.sh` runs all of it in one to two minutes. On GitHub each part has a machine of its own, a real one for aarch64 and for
+  Windows, and fails when something it needs is missing
 
 ## Speed
 

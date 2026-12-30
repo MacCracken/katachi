@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- CI has a machine for each part of the gate, and the platforms are real ones: aarch64 Linux, and Windows, where programs run that were built on Linux. A release no longer repeats a CI run that has passed on
+  the same commit.
+- `scripts/gates.sh` runs as many suites at a time as there are processors: those of x86_64 take 11 s instead of 40. `pe` has two halves, `pe-build` and `pe-run`, for a Windows without cyrius.
+
+### Fixed
+- The gate compares `lib/` with `cyrius.lock` before anything fills it again. An edited file in it was replaced first, and so never seen.
+
 ## [0.3.0] - 2026-12-30
 
 For games: a model gets its places in a texture, levels of detail, and light that is worked out once. Models that 0.2.0 made have the same bytes, but for round corners between edges of very

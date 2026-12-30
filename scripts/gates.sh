@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# gates.sh — every check there is. CI runs this script whole.
+# gates.sh — every check there is. CI runs all of it, each part on a machine of its own.
 #
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh models elf       # some parts
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, models, fuzz and view. It needs qemu-aarch64 and wine for
-# the other targets, Khronos's gltf_validator, on the PATH or in $GLTF_VALIDATOR, and for katachi-view what
-# scripts/build-view.sh names, and a GPU or Mesa's software driver. What is missing is skipped by name, and in CI it is a
-# failure: nobody reads the log of a gate that passed.
+# The parts run at the same time:
+#   hygiene   format, lint, comments, dist/; and before every part lib/ is compared with cyrius.lock
+#   elf       the suites on x86_64 Linux
+#   models    the sample models there, their commands, and Khronos's validator
+#   aarch64   suites and sample models on aarch64 Linux: by qemu, or as they are on such a machine
+#   pe        the same on Windows, by wine. It is two parts in one: pe-build makes the programs, and pe-run runs them,
+#             on Windows itself when Git's bash calls it there with the build/gates/pe of a Linux machine
+#   fuzz      the fuzzers, with poisoned memory
+#   view      katachi-view, its pictures, and the mistakes that they show
+#
+# It needs qemu-aarch64 and wine for the other targets, Khronos's gltf_validator, on the PATH or in $GLTF_VALIDATOR, and
+# for katachi-view what scripts/build-view.sh names, and a GPU or Mesa's software driver. What is missing is skipped by
+# name, and in CI it is a failure: nobody reads the log of a gate that passed.
 #
 # A change to a model's bytes fails `models`, and one to the looks of a picture fails `view`. When it is meant, say so in
 # the CHANGELOG and run
@@ -18,8 +27,15 @@ cd "$(dirname "$0")/.." || exit 2
 OUT=build/gates
 mkdir -p "$OUT"
 export WINEDEBUG=-all
+CORES=${CORES:-$(nproc)}
+# How a program for another machine runs here, and how it is made. On that machine itself it needs nothing.
+ARM=qemu-aarch64
+ARM_FLAGS=(--aarch64)
+if [ "$(uname -m)" = aarch64 ]; then ARM=""; ARM_FLAGS=(); fi
+WINE=wine
+case "$(uname -s)" in MINGW* | MSYS*) WINE="" ;; esac
 VALIDATOR=${GLTF_VALIDATOR:-$(command -v gltf_validator || true)}
-# The models are made in build/gates/<what>/<target>, so the stool's pictures are four folders up.
+# The models are made in build/gates/<what>/models, so the stool's pictures are four folders up.
 MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --set legs=5 --set splay=15 --set height=0.8"
     "stool:build --images ../../../.. --set cushion=0"
     "shapes:build" "solids:build" "edits:build" "edits:build --set frame=0.15 --set teeth=24 --set steps=5"
@@ -35,34 +51,98 @@ have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
 skip() { [ -z "${CI:-}" ] || bad "$* is needed here"; echo "SKIPPED: no $*"; }
 
+# each <function> <thing>... : the function for every thing, as many at a time as there are processors. 1 when one failed.
+each() (
+    what=$1
+    n=0
+    failed=0
+    shift
+    for thing in "$@"; do
+        if [ "$n" -ge "$CORES" ]; then wait -n || failed=1; n=$((n - 1)); fi
+        "$what" "$thing" &
+        n=$((n + 1))
+    done
+    while [ "$n" -gt 0 ]; do wait -n || failed=1; n=$((n - 1)); done
+    exit "$failed"
+)
+
+# The same as `cyrius audit` asks for: the format is right, no line is too long, and every function has a comment.
+tidy() {
+    cyrius fmt --check "$1" > /dev/null 2>&1 || bad "format of $1"
+    ! cyrius lint "$1" 2>&1 | grep -E 'warn line|NOT run' || bad "lint of $1"
+    ! cyrius doc --check "$1" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $1"
+}
 part_hygiene() {
-    local f
-    cyrius deps --verify > "$OUT/deps.log" 2>&1 || { tail -5 "$OUT/deps.log"; bad "cyrius.lock"; }
-    for f in src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr; do
-        cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
-    done
-    # The same as `cyrius audit` asks for: no line is too long, and every function has a comment.
-    for f in src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr; do
-        ! cyrius lint "$f" 2>&1 | grep -E 'warn line|NOT run' || bad "lint of $f"
-        ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
-    done
+    each tidy src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr || exit 1
     # src/lib.cyr and [lib] name the same modules in the same order.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
         || bad "src/lib.cyr and [lib] differ"
     cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/katachi.cyr is not current"; }
 }
 
-suites() { # suites <name> [flags...]
-    local name=$1 log="$OUT/$1.log" n
-    shift
-    n=$(find tests -name '*.tcyr' | wc -l)
-    cyrius test "$@" tests > "$log" 2>&1 || { grep -E 'FAIL|error' "$log" | head -10; bad "the suites on $name"; }
-    grep -q "^$n passed, 0 failed" "$log" || bad "not all $n suites ran on $name"
-    ! grep -q 'warning:' "$log" || { grep 'warning:' "$log" | head -5; bad "warnings on $name"; }
-    tr -d '\r' < "$log" | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
+# The suites on one target, as programs in <dir>/suites. `cyrius test` runs one after the other, and this as many at a time
+# as there are processors. What that adds to a suite is named here: the modules of [test], and the dependency of its scope.
+#   suites <dir> <how to run> [flags...]
+suites() {
+    local dir=$1 how=$2
+    shift 2
+    build_suites "$dir" "$@" && run_suites "$dir" "$how"
 }
-part_elf() { suites elf; }
-part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else skip qemu-aarch64; fi; }
+build_suites() ( # build_suites <dir> [flags...]
+    dir=$1/suites
+    shift
+    flags=("$@")
+    end=""
+    [ "${1:-}" != --win ] || end=.exe
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    for m in $(sed -n '/^\[test\]/,/^$/s/^stdlib = \[\(.*\)\]/\1/p' cyrius.cyml | tr -d '",') soorat-gltf; do
+        echo "include \"lib/$m.cyr\""
+    done > "$dir/head"
+    one_suite() {
+        local at
+        at="$dir/$(basename "$1" .tcyr)"
+        cat "$dir/head" "$1" > "$at.cyr"
+        cyrius build "${flags[@]}" "$at.cyr" "$at$end" > "$at.build" 2>&1 && ! grep -q 'warning:' "$at.build" \
+            || { grep -E 'warning:|error' "$at.build" | head -5; bad "building $1"; }
+    }
+    each one_suite tests/*.tcyr
+)
+run_suites() ( # run_suites <dir> <how to run> : each has to exit with 0 and to say at last that none of its checks failed
+    dir=$1/suites
+    how=$2
+    one_suite() {
+        local at exe
+        at="$dir/$(basename "$1" .tcyr)"
+        exe="$at"
+        [ ! -f "$at.exe" ] || exe="$at.exe"
+        # shellcheck disable=SC2086 # no word where it runs by itself
+        timeout 300 $how "$exe" > "$at.log" 2>&1 \
+            && tr -d '\r' < "$at.log" | grep -aE '^[0-9]+ passed, ' | tail -n 1 | grep -qE '^[1-9][0-9]* passed, 0 failed ' \
+            || { grep -a 'FAIL' "$at.log" | head -5; bad "the suite $1"; }
+    }
+    each one_suite tests/*.tcyr || exit 1
+    cat "$dir"/*.log | tr -d '\r' \
+        | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1; n++ } END { print s " checks in " n " suites" }'
+)
+
+part_elf() { suites "$OUT/elf" "" || exit 1; }
+part_aarch64() {
+    if [ -n "$ARM" ] && ! have "$ARM"; then skip "$ARM"; return; fi
+    suites "$OUT/aarch64" "$ARM" "${ARM_FLAGS[@]}" || exit 1
+    models "$OUT/aarch64" "$ARM" "${ARM_FLAGS[@]}" && same_bytes "$OUT/aarch64" || bad "the sample models on aarch64"
+}
+part_pe-build() {
+    build_suites "$OUT/pe" --win || exit 1
+    build_models "$OUT/pe" --win || bad "building the sample models for Windows"
+}
+part_pe-run() {
+    [ -z "$WINE" ] || wine_ready pe
+    run_suites "$OUT/pe" "$WINE" || exit 1
+    run_models "$OUT/pe" "$WINE" && same_bytes "$OUT/pe" || bad "the sample models on Windows"
+}
+part_pe() { if have "$WINE"; then part_pe-build; part_pe-run; else skip wine; fi; }
+
 # A Wine for one part, made once, with a server that stays until the part ends. When two parts share a server, or it
 # leaves between two programs, a program can meet it on its way out: "wine client error: Connection reset by peer".
 wine_ready() { # wine_ready <part>
@@ -72,38 +152,52 @@ wine_ready() { # wine_ready <part>
     wineserver -p
     trap 'wineserver -k' EXIT
 }
-part_pe() { if have wine; then wine_ready pe; suites pe --win; else skip wine; fi; }
 
-# Builds the sample models on one target: models <dir> <how to run> [flags...]. One file for each entry of MODELS, a glTF
-# file or a table.
+# The sample models on one target, in <dir>/models: one file for each entry of MODELS, a glTF file or a table.
+#   models <dir> <how to run> [flags...]
 kind() { case "$1" in *:table*) echo cyr ;; *) echo glb ;; esac; }
 models() {
-    local dir=$1 how=$2 i entry name exe command rest jobs=()
+    local dir=$1 how=$2
     shift 2
+    build_models "$dir" "$@" && run_models "$dir" "$how"
+}
+build_models() { # build_models <dir> [flags...]
+    local dir=$1/models i name end="" jobs=()
+    shift
+    [ "${1:-}" != --win ] || end=.exe
+    rm -rf "$dir"
     mkdir -p "$dir"
     for name in stool shapes solids edits radio nets urn cart; do
-        exe="$dir/$name"
-        [ "$how" != wine ] || exe="$exe.exe"
-        cyrius build "$@" "examples/$name.cyr" "$exe" > "$dir/$name.log" 2>&1 & jobs+=($!)
+        cyrius build "$@" "examples/$name.cyr" "$dir/$name$end" > "$dir/$name.log" 2>&1 & jobs+=($!)
     done
-    for i in "${jobs[@]}"; do wait "$i" || { tail -5 "$dir"/*.log; return 1; }; done
+    for i in "${jobs[@]}"; do wait "$i" || { tail -n 5 "$dir"/*.log; return 1; }; done
     ! grep -q 'warning:' "$dir"/*.log || { grep 'warning:' "$dir"/*.log | head -5; return 1; }
-    for i in "${!MODELS[@]}"; do
-        entry=${MODELS[$i]}
+}
+run_models() ( # run_models <dir> <how to run>
+    how=$2
+    cd "$1/models" || exit 1
+    one_model() {
+        local entry=${MODELS[$1]} exe command rest
         exe=${entry%%:*}
-        [ "$how" != wine ] || exe="$exe.exe"
+        [ ! -f "$exe.exe" ] || exe="$exe.exe"
         read -r command rest <<< "${entry#*:}"
         # shellcheck disable=SC2086 # the parameters are words
-        (cd "$dir" && $how ./"$exe" "$command" "$i.$(kind "$entry")" $rest > "$i.told" \
-            && $how ./"$exe" check $rest > "$i.check") || { cat "$dir/$i.check"; return 1; }
-    done
-}
+        $how ./"$exe" "$command" "$1.$(kind "$entry")" $rest > "$1.told" && $how ./"$exe" check $rest > "$1.check" \
+            || { cat "$1.told" "$1.check"; echo "$entry"; return 1; }
+    }
+    each one_model "${!MODELS[@]}"
+)
 sums() { # sums <dir> : a line for each of MODELS
     local i sum
     for i in "${!MODELS[@]}"; do
-        sum=$(sha256sum "$1/$i.$(kind "${MODELS[$i]}")") || return 1
+        sum=$(sha256sum "$1/models/$i.$(kind "${MODELS[$i]}")") || return 1
         echo "${sum%% *}  ${MODELS[$i]}"
     done
+}
+same_bytes() { # same_bytes <dir> : they are what tests/golden/models.sha256 says, on every target
+    sums "$1" > "$1/models.sums" || { echo "a sample model is missing"; return 1; }
+    diff "$1/models.sums" tests/golden/models.sha256 || { echo "the bytes of the sample models"; return 1; }
+    echo "${#MODELS[@]} files, nothing wrong with their models, and their bytes are the same as everywhere"
 }
 
 # `check` names each mistake of the broken models and exits with 1, and a command that can't be done leaves no file.
@@ -152,10 +246,7 @@ picture_current() {
 
 part_models() {
     local jobs=() t
-    rm -rf "$OUT/models"
-    models "$OUT/models/elf" "" & jobs+=($!)
-    ! have qemu-aarch64 || { models "$OUT/models/aarch64" qemu-aarch64 --aarch64 & jobs+=($!); }
-    ! have wine || { wine_ready models; models "$OUT/models/pe" wine --win & jobs+=($!); }
+    models "$OUT/elf" "" & jobs+=($!)
     # The order of the cart's rows, judged by drawing them. The example ends in its commands, so those are cut off.
     mkdir -p "$OUT/order"
     head -n -2 examples/cart.cyr | cat - tests/models/order.cyr > "$OUT/order/cart.cyr"
@@ -164,20 +255,15 @@ part_models() {
     pictures_missing & jobs+=($!)
     picture_current & jobs+=($!)
     for t in "${jobs[@]}"; do wait "$t" || bad "the sample models: building, checking, or the order of the cart's table"; done
-    for t in "$OUT"/models/*/; do
-        t=${t%/}
-        sums "$t" > "$t.sums" || bad "a sample model is missing on $(basename "$t")"
-        [ "$(wc -l < "$t.sums")" -eq "${#MODELS[@]}" ] || bad "not all sample models have a digest on $(basename "$t")"
-        diff "$t.sums" tests/golden/models.sha256 || bad "the bytes of the sample models on $(basename "$t")"
-    done
+    same_bytes "$OUT/elf" || bad "the sample models on elf"
     echo "3 mistakes named, and the cart's table drawn in the right order"
-    echo "${#MODELS[@]} files, nothing wrong with their models, the same bytes on: $(cd "$OUT/models" && echo */ | tr -d /)"
     if [ -z "$VALIDATOR" ]; then skip gltf_validator; return; fi
-    for t in "$OUT"/models/elf/*.glb; do
-        "$VALIDATOR" -o "$t" > "$t.json" 2> /dev/null || bad "Khronos's validator on $t"
-        grep -q '"numErrors": 0' "$t.json" && grep -q '"numWarnings": 0' "$t.json" || bad "Khronos's validator on $t"
-    done
+    each validated "$OUT"/elf/models/*.glb || exit 1
     echo "Khronos's validator: no errors, no warnings"
+}
+validated() { # validated <file.glb>
+    "$VALIDATOR" -o "$1" > "$1.json" 2> /dev/null && grep -q '"numErrors": 0' "$1.json" \
+        && grep -q '"numWarnings": 0' "$1.json" || bad "Khronos's validator on $1"
 }
 
 part_fuzz() {
@@ -209,7 +295,7 @@ view_ready() { # 0 when katachi-view is built and can draw; else says why not
     view_models & local models=$!
     sh scripts/build-view.sh > "$OUT/build-view.log" 2>&1 || { tail -5 "$OUT/build-view.log"; bad "building katachi-view"; }
     cp build/katachi-view "$OUT/katachi-view"
-    wait "$models" || { tail -3 "$OUT"/view/*.log; bad "building the models for katachi-view"; }
+    wait "$models" || { tail -n 3 "$OUT"/view/*.log; bad "building the models for katachi-view"; }
     if ! view "$OUT/view/b0.glb" "$OUT/view/b0.png" > "$OUT/view/b0.told"; then
         if grep -q 'there is no GPU' "$OUT/view.err"; then skip GPU or software driver; return 1; fi
         tail -5 "$OUT/view.err"
@@ -269,8 +355,8 @@ part_view() {
 
 if [ "${1:-}" = golden ]; then
     rm -rf "$OUT/golden"
-    models "$OUT/golden/elf" "" || exit 1
-    sums "$OUT/golden/elf" > tests/golden/models.sha256
+    models "$OUT/golden" "" || exit 1
+    sums "$OUT/golden" > tests/golden/models.sha256
     cat tests/golden/models.sha256
     exit 0
 fi
@@ -284,7 +370,12 @@ fi
 
 PARTS=("$@")
 [ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe models fuzz view)
-cyrius deps --features view > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+# lib/ is compared before anything could fill it again, or an edited file in it would never be seen. Windows only runs
+# what was built elsewhere.
+if [ "${PARTS[*]}" != pe-run ]; then
+    { cyrius deps --verify && cyrius deps --locked --features view; } > "$OUT/deps.log" 2>&1 \
+        || { tail -5 "$OUT/deps.log"; echo "FAILED: lib/ is not what cyrius.lock and the tags in cyrius.cyml say"; exit 1; }
+fi
 PIDS=()
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }

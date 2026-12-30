@@ -7,13 +7,17 @@ For work on katachi itself. To make models with it, see [writing a model](writin
 ```sh
 cyrius deps                                            # fill lib/ and cyrius.lock
 cyrius test                                            # the suites on this machine
-bash scripts/gates.sh                                  # everything: one to one and a half minutes
+bash scripts/gates.sh                                  # everything: one to two minutes
 bash scripts/gates.sh models                           # one part of it
 ```
 
 The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine), compares the bytes of the sample models on all three with
 `tests/golden/models.sha256`, checks them with Khronos's `gltf_validator`, fuzzes, and draws broken and whole models with `katachi-view`. What is not
 installed is skipped by name. In CI (where `CI` is set) that is a failure, because nobody reads the log of a gate that passed.
+
+On GitHub each part has a machine of its own ([ci.yml](../../.github/workflows/ci.yml)), and the platforms are real there: aarch64 runs on an aarch64 Linux, and the programs for Windows are built on Linux and
+run on Windows. A tag makes a release ([release.yml](../../.github/workflows/release.yml)). It looks first whether CI has passed that commit on `main`, and runs it only when it hasn't; so push `main`,
+wait until it is green, and then push the tag.
 
 ## Where things are
 
