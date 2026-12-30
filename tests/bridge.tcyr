@@ -342,9 +342,7 @@ fn refuse(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
     katachi_inset_chosen(m, b, KATACHI_COAT, 0.25, 0);
     for (var skip = 0; skip < 4; skip = skip + 1) {
         var three: KatachiChoice;
-        memset(&three, 0, sizeof(KatachiChoice));
-        three.part = 1;
-        three.what = KATACHI_EDGE;
+        katachi_choose_none(m, 1, KATACHI_EDGE, &three);
         for (var i = 0; i < 4; i = i + 1) {
             if (i != skip) { _katachi_choose(m, &three, katachi_chosen_face(a, i), katachi_chosen_corner(a, i)); }
         }
@@ -359,7 +357,12 @@ fn refuse(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
     katachi_choose_border(m, b, a);
     look(m, b, 0.0, 0.0, -1.0);
     katachi_inset_chosen(m, b, KATACHI_COAT, 0.25, 0);
-    refused(m, a, b, KATACHI_ERR_OUTLINE, "edges that have a face on both sides");
+    refused(m, a, b, KATACHI_ERR_CHOICE, "edges from before an inset");
+    look(m, a, 0.0, 0.0, 1.0);
+    var closed: KatachiChoice;
+    katachi_choose_border(m, a, &closed);
+    refused(m, &closed, b, KATACHI_ERR_OUTLINE, "edges that have a face on both sides");
+    katachi_choice_drop(&closed);
     # Two boxes, one above the other, both with their tops: the walls would have to turn around on the way.
     pair(m, a, b);
     for (var v = 0; v < 8; v = v + 1) {

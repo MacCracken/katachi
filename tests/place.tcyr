@@ -1,0 +1,215 @@
+# place.tcyr — textures on chosen faces: laid on, fitted, moved, turned and made larger; and where on the texture a line
+# of sight ends. All places are worked out by hand for a box of 2 by 1 by 4.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# 1 when corner `corner` of face `face` is at (u, v) in the texture, to a few last digits.
+fn is(m: *KatachiMesh, face, corner, u: f64, v: f64): i64 {
+    var at: f64[2];
+    if (katachi_face_uv(m, 1, face, corner, &at) == 0) { return 0; }
+    if (f64_abs(at[0] - u) < 0.00000000000001 && f64_abs(at[1] - v) < 0.00000000000001) { return 1; }
+    fmt_float(at[0], 6);
+    print(" ", 1);
+    fmt_float(at[1], 6);
+    println(" (that is where it is)");
+    return 0;
+}
+
+# A new box of 2 by 1 by 4 whose faces have a texture of 2 metres, and in `c` its front, and with `both` 1 its top.
+# Corner 0 of the front is at its lower left, and 2 at its upper right.
+fn box(m: *KatachiMesh, c: *KatachiChoice, both) {
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 1.0, 4.0);
+    katachi_uv_box(m, 1, 2.0);
+    look(m, c, 0.0, 0.0, 1.0);
+    if (both == 1) { also(m, 1, c, 0.0, 1.0, 0.0); }
+    return 0;
+}
+
+# The front and the top, together and each by itself.
+fn lays(m: *KatachiMesh, c: *KatachiChoice) {
+    test_group("fit");
+    box(m, c, 1);
+    assert_eq(katachi_uv_fit_chosen(m, c, KATACHI_BLOCK, 0.0, 0.0, 1.0, 1.0), KATACHI_ERR_NONE,
+      "front and top together");
+    # The front reaches from -1/2 to 1/2 and from -1/4 to 1/4, and the top from -1 to 1 downward.
+    assert(is(m, 0, 0, 0.0, 0.625) == 1 && is(m, 0, 2, 1.0, 0.375) == 1, "the front has a quarter of the height");
+    assert(is(m, 4, 0, 0.0, 1.0) == 1 && is(m, 4, 2, 1.0, 0.0) == 1, "and the top all of it");
+    assert(is(m, 1, 0, -1.0, 0.25) == 1, "the right side is as it was");
+    box(m, c, 1);
+    katachi_uv_fit_chosen(m, c, KATACHI_EACH, 0.0, 0.0, 1.0, 1.0);
+    assert(is(m, 0, 0, 0.0, 1.0) == 1 && is(m, 0, 2, 1.0, 0.0) == 1 && is(m, 4, 2, 1.0, 0.0) == 1,
+      "each has all of it");
+
+    test_group("flat, and by metres");
+    box(m, c, 1);
+    assert_eq(katachi_uv_flat_chosen(m, c, KATACHI_BLOCK, KATACHI_Z), KATACHI_ERR_NONE, "as seen from the front");
+    assert(is(m, 0, 0, 0.0, 1.0) == 1 && is(m, 4, 0, 0.0, 0.0) == 1 && is(m, 4, 2, 1.0, 0.0) == 1,
+      "the top is a line there");
+    assert_eq(katachi_uv_box_chosen(m, c, 4.0), KATACHI_ERR_NONE, "4 metres to a texture");
+    assert(is(m, 0, 2, 0.25, -0.125) == 1 && is(m, 4, 2, 0.25, -0.5) == 1 && is(m, 1, 0, -1.0, 0.25) == 1,
+      "on these two");
+    return 0;
+}
+
+# Moving, turning and scaling the picture on them.
+fn moves(m: *KatachiMesh, c: *KatachiChoice) {
+    test_group("moved");
+    box(m, c, 0);
+    katachi_uv_fit_chosen(m, c, KATACHI_EACH, 0.0, 0.0, 1.0, 1.0);
+    assert_eq(katachi_uv_move_chosen(m, c, 0.25, -0.5), KATACHI_ERR_NONE, "to the right and up");
+    assert(is(m, 0, 0, 0.25, 0.5) == 1 && is(m, 0, 2, 1.25, -0.5) == 1, "every corner");
+
+    test_group("turned");
+    katachi_uv_fit_chosen(m, c, KATACHI_EACH, 0.0, 0.0, 1.0, 1.0);
+    assert_eq(katachi_uv_turn_chosen(m, c, KATACHI_BLOCK, 90.0), KATACHI_ERR_NONE, "a quarter to the left");
+    assert(is(m, 0, 0, 0.0, 0.0) == 1 && is(m, 0, 1, 0.0, 1.0) == 1 && is(m, 0, 2, 1.0, 1.0) == 1,
+      "the picture's upper left corner is at the lower left now");
+    katachi_uv_turn_chosen(m, c, KATACHI_BLOCK, -30.0);
+    katachi_uv_turn_chosen(m, c, KATACHI_BLOCK, -60.0);
+    assert(is(m, 0, 0, 0.0, 1.0) == 1 && is(m, 0, 2, 1.0, 0.0) == 1, "and back in two steps, about the same middle");
+    box(m, c, 1);
+    katachi_uv_fit_chosen(m, c, KATACHI_EACH, 0.0, 0.0, 1.0, 1.0);
+    katachi_choice_drop(c);
+    look(m, c, 0.0, 0.0, 1.0);
+    katachi_uv_move_chosen(m, c, 1.0, 0.0);          # side by side: the top from 0 to 1, the front from 1 to 2
+    also(m, 1, c, 0.0, 1.0, 0.0);
+    katachi_uv_turn_chosen(m, c, KATACHI_EACH, 180.0);
+    assert(is(m, 0, 0, 2.0, 0.0) == 1 && is(m, 4, 0, 1.0, 0.0) == 1, "each about its own middle");
+    katachi_uv_turn_chosen(m, c, KATACHI_BLOCK, 180.0);
+    assert(is(m, 0, 0, 0.0, 1.0) == 1 && is(m, 4, 0, 1.0, 1.0) == 1, "or both about the one between them");
+
+    test_group("larger");
+    box(m, c, 0);
+    katachi_uv_fit_chosen(m, c, KATACHI_EACH, 0.0, 0.0, 1.0, 1.0);
+    assert_eq(katachi_uv_scale_chosen(m, c, KATACHI_EACH, 2.0, 4.0), KATACHI_ERR_NONE,
+      "twice as wide, four times as high");
+    assert(is(m, 0, 0, 0.25, 0.625) == 1 && is(m, 0, 2, 0.75, 0.375) == 1,
+      "so the face shows a half and a quarter of it");
+    katachi_uv_scale_chosen(m, c, KATACHI_EACH, -1.0, 1.0);
+    return assert(is(m, 0, 0, 0.75, 0.625) == 1, "and a mirror image");
+}
+
+# Asks for something that is refused with `code`, which has to change nothing.
+fn refused(m: *KatachiMesh, c: *KatachiChoice, which, how, x: f64, code, what: cstring) {
+    var k: KatachiBuf;
+    keep(m, &k);
+    var got = 0;
+    if (which == 0) { got = katachi_uv_fit_chosen(m, c, how, 0.0, x, 1.0, 1.0); }
+    if (which == 1) { got = katachi_uv_flat_chosen(m, c, how, f64_to(x)); }
+    if (which == 2) { got = katachi_uv_box_chosen(m, c, x); }
+    if (which == 3) { got = katachi_uv_move_chosen(m, c, x, 0.0); }
+    if (which == 4) { got = katachi_uv_turn_chosen(m, c, how, x); }
+    if (which == 5) { got = katachi_uv_scale_chosen(m, c, how, 1.0, x); }
+    assert(got == code && katachi_error(m) == code && unchanged(m, &k) == 1, what);
+    m.error = KATACHI_ERR_NONE;
+    return katachi_buf_drop(&k);
+}
+
+# Where a line of sight ends in the texture.
+fn picks(m: *KatachiMesh, c: *KatachiChoice) {
+    var w: KatachiShow;
+    var s: KatachiSight;
+    var hit: KatachiHit;
+    var eye: f64[3];
+    var way: f64[3];
+    test_group("where a pick is on the texture");
+    katachi_show_init(&w);
+    var right = 0;
+    for (var turned = 0; turned < 2; turned = turned + 1) {
+        box(m, c, 0);
+        katachi_uv_fit_chosen(m, c, KATACHI_EACH, 0.0, 0.0, 1.0, 1.0);
+        if (turned == 1) { katachi_uv_turn_chosen(m, c, KATACHI_EACH, 90.0); }
+        katachi_show(m, &w);
+        for (var i = 0; i < 25; i = i + 1) {
+            var x: f64 = 0.3 * f64_from(i % 5) - 0.7;
+            var y: f64 = 0.15 * f64_from(i / 5) - 0.33;
+            hvec3d_set(&eye, x, y, 9.0);
+            hvec3d_set(&way, 0.0, 0.0, -1.0);
+            katachi_sight(&s, &eye, &way, 0.0, 0.0);
+            if (katachi_pick(&w, &s, KATACHI_FACE, &hit) == 0) { continue; }
+            var u: f64 = (x + 1.0) / 2.0;            # the front is 2 wide and 1 high
+            var v: f64 = 0.5 - y;
+            if (turned == 1) {
+                var from: f64 = u;
+                u = 1.0 - v;
+                v = from;
+            }
+            right = right + (hit.face == 0 && f64_abs(hit.u - u) < 0.000001 && f64_abs(hit.v - v) < 0.000001);
+        }
+    }
+    assert_eq(right, 50, "is as far across and down as on the face");
+    # A disc of 9 corners is cut into triangles, and its lid has a round place in the texture.
+    katachi_drop(m);
+    katachi_cylinder(m, "disc", 1.0, 0.2, 9);
+    katachi_uv_flat(m, 1, KATACHI_Y);
+    katachi_show(m, &w);
+    var low: f64[2];
+    katachi_face_uv(m, 1, 0, 0, &low);
+    hvec3d_set(&eye, 0.21, 5.0, -0.4);
+    hvec3d_set(&way, 0.0, -1.0, 0.0);
+    katachi_sight(&s, &eye, &way, 0.0, 0.0);
+    katachi_pick(&w, &s, KATACHI_FACE, &hit);
+    # Seen from above, X goes right and Z down. The disc reaches from its lowest to its highest corner.
+    var reach: f64[4];
+    for (var v = 0; v < katachi_part_vertices(m, 1); v = v + 1) {
+        var p: f64[3];
+        katachi_vertex_place(m, 1, v, &p);
+        if (v == 0 || p[0] < reach[0]) { reach[0] = p[0]; }
+        if (v == 0 || p[2] < reach[1]) { reach[1] = p[2]; }
+        if (v == 0 || p[0] > reach[2]) { reach[2] = p[0]; }
+        if (v == 0 || p[2] > reach[3]) { reach[3] = p[2]; }
+    }
+    assert(f64_abs(hit.u - (0.21 - reach[0]) / (reach[2] - reach[0])) < 0.000001
+      && f64_abs(hit.v - (-0.4 - reach[1]) / (reach[3] - reach[1])) < 0.000001,
+      "also inside of a face of nine corners");
+    return katachi_show_drop(&w);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    memset(&c, 0, sizeof(KatachiChoice));
+    lays(&m, &c);
+    moves(&m, &c);
+    picks(&m, &c);
+
+    test_group("what is refused");
+    box(&m, &c, 1);
+    var zero: f64 = 0.0;
+    var nan: f64 = zero / zero;
+    for (var which = 0; which < 6; which = which + 1) {
+        if (which != 1) { refused(&m, &c, which, KATACHI_EACH, nan, KATACHI_ERR_SIZE, "no number"); }
+        if (which != 2 && which != 3) { refused(&m, &c, which, KATACHI_COAT, 1.0, KATACHI_ERR_SIZE, "a coat"); }
+    }
+    refused(&m, &c, 1, KATACHI_EACH, 3.0, KATACHI_ERR_SIZE, "a fourth axis");
+    refused(&m, &c, 2, 0, 0.0, KATACHI_ERR_SIZE, "a texture without a size");
+    refused(&m, &c, 5, KATACHI_EACH, 0.0, KATACHI_ERR_SIZE, "a picture without a height");
+    refused(&m, &c, 3, 0, 1000000000.0, KATACHI_ERR_SIZE, "too far away");
+    katachi_cut(&m, 1, KATACHI_CUT_CLOSE, 1.0, 0.0, 0.0, 0.0, 0);
+    for (var which = 0; which < 6; which = which + 1) {
+        refused(&m, &c, which, KATACHI_EACH, 1.0, KATACHI_ERR_CHOICE, "faces from before a cut");
+    }
+    katachi_choice_drop(&c);
+    katachi_choose_edges(&m, 1, &c);
+    refused(&m, &c, 3, 0, 1.0, KATACHI_ERR_CHOICE, "edges");
+    katachi_choice_drop(&c);
+    katachi_choose_none(&m, 1, KATACHI_FACE, &c);
+    assert_eq(katachi_uv_turn_chosen(&m, &c, KATACHI_BLOCK, 5.0) + katachi_uv_fit_chosen(&m, &c, KATACHI_EACH, 0.0,
+        0.0, 1.0,
+        1.0), 0, "nothing chosen is no error");
+
+    katachi_choice_drop(&c);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

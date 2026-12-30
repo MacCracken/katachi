@@ -503,7 +503,7 @@ fn dress(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
     katachi_links_drop(&l);
     katachi_choice_drop(w);
     part = box(m, c, 0.0, 1.0, 0.0);
-    katachi_uv_fit(m, part, KATACHI_ALL, 1.0, 0.0, 0.0, 1.0);        # mirrored
+    katachi_uv_fit(m, part, 1.0, 0.0, 0.0, 1.0);        # mirrored
     katachi_extrude_chosen(m, c, KATACHI_COAT, 0.25, w);
     folded = 1;
     for (var i = 0; i < 4; i = i + 1) {

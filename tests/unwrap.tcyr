@@ -34,7 +34,7 @@ fn promises(m: *KatachiMesh, bend: f64, stretch: f64): i64 {
     var size: f64 = 0.37;
     katachi_choose_bent(m, 1, bend, &seams);
     if (katachi_unwrap(m, &seams, stretch, size, &made) != KATACHI_ERR_NONE) { return 1; }
-    if (katachi_uv_scale(m, 1, KATACHI_ALL, &s) == 0) { bad = bad | 2; }
+    if (katachi_uv_size(m, 1, KATACHI_ALL, &s) == 0) { bad = bad | 2; }
     if (s[0] < size / stretch * 0.99999 || s[1] > size * stretch * 1.00001) { bad = bad | 4; }
     pieces(m, 1, &seams, &made, size, 1, &p);
     if (p.torn != 0) { bad = bad | 8; }
@@ -249,7 +249,7 @@ fn round_ones(m: *KatachiMesh) {
     for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
         var at: f64[3];
         katachi_face_middle(m, 1, k, &at);
-        katachi_uv_scale(m, 1, k, &s);
+        katachi_uv_size(m, 1, k, &s);
         var grows: f64 = 2.0 / (1.0 + at[1]) * f64_sqrt(0.75);
         if (at[1] < 0.5) { grows = 2.0 / (1.0 - at[1]) / 2.0; }
         n = n + 1;
@@ -511,19 +511,19 @@ fn around(m: *KatachiMesh) {
     test_group("how many metres one width of the texture covers");
     shape(m, 0);
     katachi_uv_box(m, 1, 0.25);
-    assert_eq(katachi_uv_scale(m, 1, KATACHI_ALL, &s), 1, "a box");
+    assert_eq(katachi_uv_size(m, 1, KATACHI_ALL, &s), 1, "a box");
     assert_close(s[0], 0.25, 1, "...with 0.25 metres to one width");
     assert_close(s[1], 0.25, 1, "...in every direction");
-    katachi_uv_flat(m, 1, 0, KATACHI_Z);
-    assert_eq(katachi_uv_scale(m, 1, 0, &s), 1, "its front, filled by one picture");
+    flat_face(m, 1, 0, KATACHI_Z);
+    assert_eq(katachi_uv_size(m, 1, 0, &s), 1, "its front, filled by one picture");
     assert_close(s[0], 1.0, 1, "...is 1 metre wide");
     assert_close(s[1], 2.0, 1, "...and 2 high");
-    katachi_uv_fit(m, 1, 0, 1.0, 0.0, 0.0, 1.0);
-    katachi_uv_scale(m, 1, 0, &s);
+    fit_face(m, 1, 0, 1.0, 0.0, 0.0, 1.0);
+    katachi_uv_size(m, 1, 0, &s);
     assert(close(s[0], 1.0, 1) == 1 && close(s[1], 2.0, 1) == 1, "...mirrored as well");
     katachi_turn(m, 1, KATACHI_Y, 30.0);
     katachi_uv_box(m, 1, 1.0);
-    katachi_uv_scale(m, 1, 0, &s);
+    katachi_uv_size(m, 1, 0, &s);
     assert_close(s[0], 1.0, 1, "turned by 30 degrees, what is laid on it straight");
     assert_close(s[1], 2.0 / f64_sqrt(3.0), 1, "...is longer by 1 / cos 30");
     katachi_drop(m);
@@ -536,15 +536,15 @@ fn around(m: *KatachiMesh) {
     katachi_choose_edges(m, 1, &c);
     katachi_unwrap(m, &c, 1.0, 1.0, 0);
     katachi_choice_drop(&c);
-    katachi_uv_scale(m, 1, 0, &s);
+    katachi_uv_size(m, 1, 0, &s);
     assert(close(s[0], 1.0, 10) == 1 && close(s[1], 1.0, 10) == 1, "a triangle without an area doesn't count");
     shape(m, 0);
     katachi_uv_box(m, 1, 1.0);
-    assert_eq(katachi_uv_scale(m, 1, 6, &s), 0, "there is no seventh face");
-    assert_eq(katachi_uv_scale(m, 1, -2, &s), 0, "...and none before the first");
-    assert_eq(katachi_uv_scale(m, 2, KATACHI_ALL, &s), 0, "...and no second part");
-    katachi_uv_fit(m, 1, 0, 0.5, 0.0, 0.5, 1.0);
-    return assert_eq(katachi_uv_scale(m, 1, 0, &s), 0, "a face without an area in the texture has no scale");
+    assert_eq(katachi_uv_size(m, 1, 6, &s), 0, "there is no seventh face");
+    assert_eq(katachi_uv_size(m, 1, -2, &s), 0, "...and none before the first");
+    assert_eq(katachi_uv_size(m, 2, KATACHI_ALL, &s), 0, "...and no second part");
+    fit_face(m, 1, 0, 0.5, 0.0, 0.5, 1.0);
+    return assert_eq(katachi_uv_size(m, 1, 0, &s), 0, "a face without an area in the texture has no scale");
 }
 
 # Asks for something that is refused with `code`, which has to change nothing.

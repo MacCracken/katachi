@@ -65,8 +65,21 @@ choice = "tunnel"
 material = "red"
 
 [[entries]]
+do = "choose_faces"
+part = "block"
+name = "around the front"
+---
+The bridge took two faces away, so the rim has other numbers now.
+
+[[entries]]
+do = "keep_looking"
+choice = "around the front"
+z = 1
+degrees = 5
+
+[[entries]]
 do = "choose_border"
-faces = "front rim"
+faces = "around the front"
 name = "ring"
 
 [[entries]]

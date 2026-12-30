@@ -29,7 +29,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_VIEW = 20;           # a table without a viewer, or with one inside the model
     KATACHI_ERR_IMAGE = 21;          # a picture that can't be read, or is no PNG or JPEG
     KATACHI_ERR_EXTRA = 22;          # numbers for the vertices that a file can't hold, or with a name that is taken
-    KATACHI_ERR_CHOICE = 23;         # faces chosen where edges are needed, or the other way around, or of another part
+    KATACHI_ERR_CHOICE = 23;         # a choice of the wrong kind or part, or one that is too old
     KATACHI_ERR_FOLD = 24;           # an edit that goes too far: a face would turn over, vanish or lie on another
     KATACHI_ERR_ROOM = 25;           # a picture with too few texels for its pieces and the gaps between them
     KATACHI_ERR_SOLID = 26;          # no such solid, one that is part of another, or one with nothing left
@@ -77,7 +77,7 @@ fn katachi_error_text(code): cstring {
         return "numbers for the vertices have no data, a size or kind that a file can't hold, or a name that is taken";
     }
     if (code == KATACHI_ERR_CHOICE) {
-        return "faces were chosen where edges are needed, or edges for faces, or the part has other faces now";
+        return "the choice is of the wrong kind, or from before an edit that gave other numbers: choose again";
     }
     if (code == KATACHI_ERR_FOLD) {
         return "an edit goes too far or not evenly: a face would turn over, vanish, be twisted or lie on another";

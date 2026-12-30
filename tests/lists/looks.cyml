@@ -55,15 +55,59 @@ size = 0.7
 [[entries]]
 do = "uv_flat"
 part = "board"
-face = 2
 axis = "y"
 
 [[entries]]
 do = "uv_fit"
 part = "board"
-face = 3
 left = 0.25
 bottom = 0.5
+
+[[entries]]
+do = "choose_faces"
+part = "board"
+name = "sides"
+
+[[entries]]
+do = "keep_looking"
+choice = "sides"
+z = 1
+degrees = 91
+
+[[entries]]
+do = "uv_box_chosen"
+choice = "sides"
+size = 0.5
+
+[[entries]]
+do = "uv_flat_chosen"
+choice = "sides"
+how = "each"
+axis = "x"
+
+[[entries]]
+do = "uv_fit_chosen"
+choice = "sides"
+how = "block"
+right = 0.5
+
+[[entries]]
+do = "uv_move_chosen"
+choice = "sides"
+v = 0.25
+
+[[entries]]
+do = "uv_turn_chosen"
+choice = "sides"
+how = "each"
+degrees = 30
+
+[[entries]]
+do = "uv_scale_chosen"
+choice = "sides"
+how = "block"
+u = 2
+v = 3
 
 [[entries]]
 do = "textured"

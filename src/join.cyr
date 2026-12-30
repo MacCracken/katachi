@@ -288,7 +288,9 @@ fn katachi_weld(m: *KatachiMesh, part, near: f64): i64 {
         bad = _katachi_weld_faces(m, part, &w);
         if (bad == KATACHI_ERR_NONE) { bad = _katachi_weld_pairs(m, part, &w); }
         if (bad == KATACHI_ERR_NONE) { bad = _katachi_weld_write(m, part, &w, &d); }
-        if (bad == KATACHI_ERR_NONE) { _katachi_draft_put(m, part, &d); }
+        if (bad == KATACHI_ERR_NONE) {
+            if (_katachi_draft_put(m, part, &d) == 1) { _katachi_renumbered(m, part, _KATACHI_NEW_ALL); }
+        }
     }
     if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, part, -1); }
     _katachi_pool_drop(_katachi_weld_pool(&w));

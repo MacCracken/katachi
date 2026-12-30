@@ -13,9 +13,11 @@ struct _KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; lit: f64; }     # 
 # how bright it is (src/bake.cyr), or 0 when that was never worked out.
 struct _KatachiFace { first; count; material; part; }            # first: its first corner
 # textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0. apart and
-# thinnest: see src/walls.cyr. gone: 1 for a part that was taken away and only has its number (src/join.cyr).
+# thinnest: see src/walls.cyr. gone: 1 for a part that was taken away and only has its number (src/join.cyr). rounds:
+# how often the numbers of its faces, edges and vertices have come to mean something else, a word for each
+# KatachiElement.
 struct _KatachiPart {
-    name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64; gone;
+    name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64; gone; rounds: i64[3];
 }
 
 # Where a table is seen from, and its units (src/table.cyr). from: a KatachiSide, or 0 when no viewer is set. The viewer
@@ -146,6 +148,27 @@ fn katachi_vertices(m: *KatachiMesh): i64 {
 fn katachi_faces(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_faces(m);
     return b.len;
+}
+
+# How often the numbers of what `what` says, a KatachiElement, have changed their meaning in `part`.
+fn _katachi_round(m: *KatachiMesh, part, what): i64 {
+    var p = _katachi_part_at(m, part);
+    return load64(p + offsetof(_KatachiPart, rounds) + 8 * what);
+}
+
+# What has got other numbers: only the edges, which are named by a corner of a face; the faces as well; or all.
+const _KATACHI_NEW_EDGES = 0;
+const _KATACHI_NEW_FACES = 1;
+const _KATACHI_NEW_ALL = 2;
+
+# Notes that numbers of `part` mean something else from now on. A choice from before is too old then (src/choose.cyr).
+fn _katachi_renumbered(m: *KatachiMesh, part, which): i64 {
+    var p = _katachi_part_at(m, part);
+    var rounds: *i64 = _katachi_i64s(p + offsetof(_KatachiPart, rounds));
+    rounds[KATACHI_EDGE] = rounds[KATACHI_EDGE] + 1;
+    if (which >= _KATACHI_NEW_FACES) { rounds[KATACHI_FACE] = rounds[KATACHI_FACE] + 1; }
+    if (which == _KATACHI_NEW_ALL) { rounds[KATACHI_VERTEX] = rounds[KATACHI_VERTEX] + 1; }
+    return 0;
 }
 
 # The name of part `id`, or 0 when there is none.

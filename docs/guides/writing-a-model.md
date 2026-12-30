@@ -139,16 +139,11 @@ katachi_choice_drop(&lid);
 | `katachi_keep_farthest(m, &c, x, y, z)` | those that lie farthest in this direction: the topmost for (0, 1, 0) |
 
 `katachi_choice_with` adds another choice and `katachi_choice_without` takes one away. What is chosen can be painted or sharpened, and `katachi_chosen(&c)`,
-`katachi_chosen_face(&c, i)`, `katachi_chosen_corner(&c, i)` and `katachi_chosen_vertex(&c, i)` give it to you one by one, such as for a place in a texture:
+`katachi_chosen_face(&c, i)`, `katachi_chosen_corner(&c, i)` and `katachi_chosen_vertex(&c, i)` give it to you one by one.
 
-```cyrius
-for (var i = 0; i < katachi_chosen(&c); i = i + 1) {
-    katachi_uv_flat(m, part, katachi_chosen_face(&c, i), KATACHI_Y);
-}
-```
-
-It is no error when nothing is left. A choice names the same faces after an edit, too. Faces that were added later are not in it. Edges are named by a face and a corner of it, so a cut through that face
-changes what they mean. Vertices keep their numbers there: choose those with `katachi_choose_from`, or choose again.
+It is no error when nothing is left. A choice of faces is good after a push or an inset, too; those that were added later are not in it. What gives faces, edges or vertices other numbers makes a choice too old, and
+then it is refused with `KATACHI_ERR_CHOICE`: choose again. After every edit that is so for edges, after deleting, welding and cutting something away for all three
+([which edits](../adr/0036-a-choice-knows-when-it-is-too-old.md)).
 
 ## Moving what is chosen
 
@@ -377,17 +372,25 @@ board, move a part before that call and back after it, as the legs of the [stool
 
 ## Places in a texture
 
-Every shape comes with places for its corners: u to the right and v down, 0 to 1 across the texture. These replace them. A face is a number in its
-part, or `KATACHI_ALL`.
+Every shape comes with places for its corners: u to the right and v down, 0 to 1 across the texture. These replace them.
 
 | Call | Does |
 |---|---|
 | `katachi_uv_box(m, part, size)` | lays the texture on each face from the side it looks to, `size` metres to one width: wood, stone |
-| `katachi_uv_flat(m, part, face, axis)` | projects it along an axis, so that the part fills it |
-| `katachi_uv_fit(m, part, face, left, top, right, bottom)` | stretches what a face has to a rectangle: one tile of many in an image |
+| `katachi_uv_flat(m, part, axis)` | projects it along an axis, so that the part fills it |
+| `katachi_uv_fit(m, part, left, top, right, bottom)` | stretches what the part has to a rectangle: one tile of many in an image |
+| `katachi_uv_box_chosen(m, &c, size)`, `katachi_uv_flat_chosen(m, &c, how, axis)`, `katachi_uv_fit_chosen(m, &c, how, …)` | the same for chosen faces |
+| `katachi_uv_move_chosen(m, &c, u, v)`, `katachi_uv_turn_chosen(m, &c, how, degrees)`, `katachi_uv_scale_chosen(m, &c, how, u, v)` | moves the picture on them, turns it, or makes it larger |
 | `katachi_unwrap(m, &seams, stretch, size, &made)` | cuts the part along seams and lays it flat, `size` metres to one width. See below |
 | `katachi_pack(m, material, how, texels, gap)` | puts all pieces of a material side by side into one picture. See below |
-| `katachi_uv_scale(m, part, face, &scale)` | reads how many metres one width covers there: 2 f64, where it is least and where most |
+| `katachi_uv_size(m, part, face, &size)` | reads how many metres one width covers there, on a face or for `KATACHI_ALL` on the part: 2 f64, where it is least and where most |
+
+`how` is `KATACHI_BLOCK` for one picture over all chosen faces, or `KATACHI_EACH` for the whole picture on each. Wood whose grain should run along a board instead of across it takes one more line:
+
+```cyrius
+katachi_uv_box(m, crate, 1.0);
+katachi_uv_turn_chosen(m, &boards, KATACHI_EACH, 90.0);
+```
 
 ### Laying a part flat
 
@@ -428,7 +431,7 @@ This takes every face that has the material `painted`, from all parts, and puts 
 
 - All pieces get the same factor. Lay a part flat with a smaller `size` first when it should get more texels than the others.
 - Copies get places of their own. Pack before `katachi_copy`, `katachi_mirror` or `katachi_repeat`, and they share those of the first.
-- `katachi_uv_scale` tells afterwards how many metres one width of the picture covers.
+- `katachi_uv_size` tells afterwards how many metres one width of the picture covers.
 - `KATACHI_ERR_ROOM` means that the gaps alone need more texels than there are.
 
 ## Fewer triangles

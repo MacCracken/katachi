@@ -106,6 +106,7 @@ fn katachi_delete_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoic
         made.what = KATACHI_EDGE;
     }
     if (_katachi_choice_ok(m, c, -1) == 0) { return m.error; }
+    _katachi_choice_fresh(m, made);
     if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
     var l: KatachiLinks;
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
@@ -122,7 +123,10 @@ fn katachi_delete_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoic
         if (left == 0) { _katachi_fail(m, KATACHI_ERR_EMPTY, c.part, -1); }
         elif (_katachi_delete_write(m, &l, gone, away, words, &d, made) != KATACHI_ERR_NONE) {
             _katachi_fail(m, d.bad, c.part, -1);
-        } else { _katachi_draft_put(m, c.part, &d); }
+        } elif (_katachi_draft_put(m, c.part, &d) == 1) {
+            _katachi_renumbered(m, c.part, _KATACHI_NEW_ALL);
+            _katachi_choice_fresh(m, made);
+        }
         fl_free(words);
     }
     _katachi_draft_drop(&d);
@@ -429,6 +433,7 @@ fn katachi_close_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice
         made.part = c.part;
     }
     if (_katachi_choice_ok(m, c, KATACHI_EDGE) == 0) { return m.error; }
+    _katachi_choice_fresh(m, made);
     if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
     var l: KatachiLinks;
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
@@ -457,7 +462,8 @@ fn katachi_close_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice
     for (var k = l.faces; k < _katachi_draft_count(d) && bad == KATACHI_ERR_NONE && made != 0; k = k + 1) {
         if (_katachi_choose(m, made, k, 0) == 0) { bad = KATACHI_ERR_MEMORY; }
     }
-    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, -1); } else { _katachi_draft_put(m, c.part, d); }
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, -1); }
+    elif (_katachi_draft_put(m, c.part, d) == 1) { _katachi_choice_fresh(m, made); }
     if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     if (seen != 0) { fl_free(seen); }
     _katachi_openings_drop(&o);

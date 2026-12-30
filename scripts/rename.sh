@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# rename.sh — brings a project that was written for katachi 0.5.0 or before to the names of 0.6.0.
+# rename.sh — brings a project that was written for katachi 0.6.0 or before to the names of 0.7.0.
 #
 #   bash scripts/rename.sh FOLDER            # says what it would change
 #   bash scripts/rename.sh FOLDER --write    # changes it
 #
 # It takes programs (.cyr, .tcyr, .bcyr, .fcyr), documents (.md, but no CHANGELOG), and those .cyml and .toml that are
-# lists of steps. lib/, dist/ and build/ are left alone. docs/guides/moving-to-0.6.md has the same names for people, and
-# tells what no script can do: the places for that are named at the end.
+# lists of steps. lib/, dist/ and build/ are left alone. docs/guides/moving-to-0.6.md and moving-to-0.7.md have the same
+# names for people, and tell what no script can do: the places for that are named at the end.
 set -u
 if [ $# -lt 1 ] || [ ! -d "$1" ] || { [ $# -gt 1 ] && [ "$2" != --write ]; }; then
     sed -n '4,5s/^# *//p' "$0" >&2
@@ -38,6 +38,7 @@ KATACHI_MAX_LISTED         KATACHI_MAX_LIST_STEPS
 KATACHI_TABLE_MOST         KATACHI_MAX_TABLE_TRIANGLES
 KATACHI_LAID               _KATACHI_LAID
 KATACHI_CUT_MORE           _KATACHI_CUT_MORE
+katachi_uv_scale           katachi_uv_size
 "
 # The library's own records: they got the _ that its own functions have.
 INNER="Bake Bevel BevelEnd Box Bridge CallWith Cell Corner Crossed Crossings CutLine Cutter Draft Edges Edit Face Glb Index
@@ -53,11 +54,13 @@ rules() {
     # The names of steps, in a program that makes a list or has one as a text.
     echo "s/(katachi_step_init\\([^,]+, *\")($PATHS)\"/\\1path_\\2\"/g"
     echo "s/(do = \\\\?\")($PATHS)(\\\\?\")/\\1path_\\2\\3/g"
+    # The number of a face is gone where it meant all of them.
+    echo "s/\\b(katachi_uv_(fit|flat)\\([^,()]+, [^,()]+), KATACHI_ALL,/\\1,/g"
 }
 
 # A list of steps, entry by entry: what an argument is called depends on the step. Notes stay as they are.
 list_of_steps() {
-    awk -v paths="^($PATHS)\$" '
+    awk -v paths="^($PATHS)\$" -v gone='\001' '
         function flush(   i, call, slider, what) {
             for (i = 1; i <= n && line[i] != "---"; i++) {
                 if (line[i] ~ /^do *= *"/) { call = line[i]; sub(/^do *= *"/, "", call); sub(/".*/, "", call) }
@@ -70,12 +73,14 @@ list_of_steps() {
                 if (call == "cut") { sub(/^far\>/, "distance", line[i]) }
                 if (call == "reduce") { sub(/^far\>/, "error", line[i]) }
                 if (call == "solid_torus") { sub(/^thick\>/, "tube", line[i]) }
+                if (call == "uv_fit" || call == "uv_flat") { if (line[i] ~ /^face *= *-1 *$/) { line[i] = gone } }
                 if (call == "choose_these") {
                     sub(/^edges *= *true/, "what = \"edge\"", line[i])
                     sub(/^edges *= *false/, "what = \"face\"", line[i])
                 }
             }
             for (i = 1; i <= n; i++) {
+                if (line[i] == gone) { continue }
                 print line[i]
                 # It had to say so only for edges.
                 if (call == "choose_these" && !what && line[i] ~ /^do *=/) { print "what = \"face\"" }
@@ -95,7 +100,7 @@ rules=$(rules)
 changed=0
 while read -r file; do
     case "/$file" in */lib/* | */dist/* | */build/* | */CHANGELOG.md) continue ;;
-        */moving-to-0.6.md | */0032-a-call-says-what-it-is-about.md) continue ;; # they have the old names on purpose
+        */moving-to-0.*.md | */0032-*.md | */0037-*.md) continue ;; # they have the old names on purpose
     esac
     [ -f "$file" ] && [ ! "$file" -ef "$here" ] || continue
     case "$file" in
@@ -118,6 +123,6 @@ if [ "$changed" != 0 ] && [ -d dist ]; then echo "write the bundles in dist/ aga
 # What a script can't decide: calls that take or return something else now, and the names of arguments in a program.
 {
     files | grep -E '\.(cyr|tcyr|bcyr|fcyr)$' | grep -vE '(^|/)(lib|dist|build)/' | tr '\n' '\0' | xargs -0 -r grep -nHE \
-        'katachi_(pack|edge_sharp|edge_bend|sight|steps_explain)\(|"(far|thick|edges|least|most)"|"[^"]*\b(far|thick|edges|least|most) = '
+        'katachi_uv_(fit|flat)\((([^,()]|\([^()]*\))+,){6}|katachi_uv_flat\(([^,()]+,){3}|katachi_(pack|edge_sharp|edge_bend|sight|steps_explain)\(|"(far|thick|edges|least|most)"|"[^"]*\b(far|thick|edges|least|most) = '
 } | sed 's/^/look at this one: /'
 exit 0

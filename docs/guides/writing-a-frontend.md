@@ -35,7 +35,7 @@ var s: KatachiSight;
 var hit: KatachiHit;
 katachi_sight(&s, &eye, &way, 0.0, 0.004);                    # eye and way: 3 f64 each
 if (katachi_pick(&w, &s, KATACHI_FACE, &hit) == 1) {
-    # hit.part and hit.face are under the mouse, hit.far metres away
+    # hit.part and hit.face are under the mouse, hit.far metres away, at hit.u and hit.v on the texture
 }
 ```
 

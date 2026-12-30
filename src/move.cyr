@@ -51,6 +51,9 @@ fn _katachi_apply(m: *KatachiMesh, part, t: *f64): i64 {
 
 # Turns the faces of `part` inside out: the corners go the other way around.
 fn _katachi_flip(m: *KatachiMesh, part): i64 {
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        if (part == KATACHI_ALL || part == i) { _katachi_renumbered(m, i, _KATACHI_NEW_EDGES); }
+    }
     for (var i = 0; i < katachi_faces(m); i = i + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, i);
         if (part != KATACHI_ALL && f.part != part) { continue; }

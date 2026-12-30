@@ -26,7 +26,7 @@ that mark.
 - **Positive** — An edit needs only one kind of argument, and a frontend can keep a choice as what the user has marked.
 - **Positive** — ayatsuri and other programs need no private function to read a mesh.
 - **Negative** — A choice holds numbers, so it can be older than its part. Every use looks at each of them first, and one that doesn't fit is refused with `KATACHI_ERR_CHOICE`. One that fits by chance is
-  not noticed.
+  not noticed. Since [ADR 0036](0036-a-choice-knows-when-it-is-too-old.md) it is.
 - **Negative** — The links are worked out again for each condition that needs them. For 1,024 faces that is under a millisecond.
 - **Neutral** — Angles and places have a tolerance: a thousand-millionth of a degree, or of the size. A part that was turned nine times by 40 degrees still has its upper side.
 

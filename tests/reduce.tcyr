@@ -270,7 +270,7 @@ fn flat(m: *KatachiMesh) {
             katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, f64_from(i) * 0.27, 0);
             katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, f64_from(i) * 0.27, 0);
         }
-        if (bare == 1) { katachi_uv_fit(m, 1, KATACHI_ALL, 0.0, 0.0, 0.0, 0.0); }
+        if (bare == 1) { katachi_uv_fit(m, 1, 0.0, 0.0, 0.0, 0.0); }
         assert(katachi_triangles(m, 1) > 200, "many triangles");
         katachi_reduce(m, 1, 0, 0.0);
         assert_eq(katachi_triangles(m, 1), 20, "...are the 20 of an L without them");
@@ -370,7 +370,7 @@ fn round_ones(m: *KatachiMesh) {
     katachi_unwrap(m, &c, 1.2, 1.0, &made);
     katachi_reduce(m, 1, 240, 1.0);
     assert_eq(katachi_triangles(m, 1), 240, "a quarter of its triangles");
-    katachi_uv_scale(m, 1, KATACHI_ALL, &s);
+    katachi_uv_size(m, 1, KATACHI_ALL, &s);
     assert(s[0] > 0.6 && s[1] < 1.6, "...and the picture is hardly more stretched than before");
     katachi_textured(m, 1, 1);
     assert_eq(found(m, KATACHI_UV_OVERLAP) + found(m, KATACHI_NO_UV), 0, "...nor folded");
@@ -558,7 +558,7 @@ fn to_the_end(m: *KatachiMesh) {
         katachi_choice_drop(&c);
         katachi_textured(m, 1, 1);
         katachi_reduce(m, 1, 100, 1000.0);
-        katachi_uv_scale(m, 1, KATACHI_ALL, &s);
+        katachi_uv_size(m, 1, KATACHI_ALL, &s);
         assert(s[0] > 0.25 && s[1] < 4.0, "it isn't stretched by much more than twice, both ways");
         var turned = 0;
         for (var i = 0; i < katachi_faces(m); i = i + 1) { turned = turned + (_katachi_uv_sum(m, i) >= 0.0); }
@@ -667,7 +667,7 @@ fn to_the_end(m: *KatachiMesh) {
     test_group("the tip of a cone");
     katachi_drop(m);
     katachi_cone(m, "cone", 0.5, 0.0, 1.0, 32);
-    katachi_uv_fit(m, 1, KATACHI_ALL, 0.0, 0.0, 0.0, 0.0);       # so that no seam holds it
+    katachi_uv_fit(m, 1, 0.0, 0.0, 0.0, 0.0);       # so that no seam holds it
     katachi_reduce(m, 1, 0, 1000.0);
     var tips = 0;
     for (var v = 0; v < katachi_vertices(m); v = v + 1) {

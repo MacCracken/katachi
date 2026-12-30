@@ -168,7 +168,7 @@ fn places(m: *KatachiMesh) {
             var y: f64 = f64_from(f / 3) / 2.0;
             var over: f64 = 0.0;
             if (f == 0 && round == 1) { over = 0.001; }
-            katachi_uv_fit(m, 1, f, x, y, x + 1.0 / 3.0 + over, y + 0.5);
+            fit_face(m, 1, f, x, y, x + 1.0 / 3.0 + over, y + 0.5);
         }
         if (round == 0) { clean(m, "six rectangles side by side"); }
         else { found(m, KATACHI_UV_OVERLAP, 1, &p, "one that reaches a thousandth into the next"); }

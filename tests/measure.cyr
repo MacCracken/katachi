@@ -105,6 +105,26 @@ fn marked_here(m: *KatachiMesh, part, face, corner): i64 {
     return c.sharp;
 }
 
+# Fits the texture of face `face` of the part into this rectangle: what the call for chosen faces does, for a face by
+# its number.
+fn fit_face(m: *KatachiMesh, part, face, left: f64, top: f64, right: f64, bottom: f64) {
+    var c: KatachiChoice;
+    katachi_choose_none(m, part, KATACHI_FACE, &c);
+    katachi_choice_add(m, &c, face, 0);
+    katachi_uv_fit_chosen(m, &c, KATACHI_BLOCK, left, top, right, bottom);
+    katachi_choice_drop(&c);
+    return m.error;
+}
+# Lays the texture on face `face` along `axis`, in the same way.
+fn flat_face(m: *KatachiMesh, part, face, axis) {
+    var c: KatachiChoice;
+    katachi_choose_none(m, part, KATACHI_FACE, &c);
+    katachi_choice_add(m, &c, face, 0);
+    katachi_uv_flat_chosen(m, &c, KATACHI_BLOCK, axis);
+    katachi_choice_drop(&c);
+    return m.error;
+}
+
 # Begins a suite. The freelist runs in its poison mode: new blocks are filled with rubbish, freed ones are watched, and
 # fl_live_count() counts. Without that mode it is always 0, and a check for leaks would check nothing.
 fn begin() {

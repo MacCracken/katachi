@@ -268,7 +268,7 @@ fn katachi_subdivide(m: *KatachiMesh, part, levels): i64 {
         memcpy(_katachi_draft_vertices(&d), _katachi_vertices(&own), sizeof(KatachiBuf));
         memcpy(_katachi_draft_corners(&d), _katachi_corners(&own), sizeof(KatachiBuf));
         memcpy(_katachi_draft_faces(&d), _katachi_faces(&own), sizeof(KatachiBuf));
-        _katachi_draft_put(m, part, &d);
+        if (_katachi_draft_put(m, part, &d) == 1) { _katachi_renumbered(m, part, _KATACHI_NEW_FACES); }
     } else { _katachi_fail(m, bad, part, which[0]); }
     katachi_drop(&own);
     return m.error;

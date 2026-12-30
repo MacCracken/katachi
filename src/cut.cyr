@@ -771,7 +771,12 @@ fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, distance: f64
             }
         }
         if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, part, -1); }
-        else { _katachi_draft_put(m, part, d); }
+        elif (_katachi_draft_put(m, part, d) == 1) {
+            # What the plane misses is what it was. A face that is divided has other corners.
+            if (_katachi_draft_count(_katachi_cut_gone(&e)) > 0) { _katachi_renumbered(m, part, _KATACHI_NEW_ALL); }
+            elif (_katachi_draft_count(_katachi_cut_rest(&e)) > 0) { _katachi_renumbered(m, part, _KATACHI_NEW_EDGES); }
+            _katachi_choice_fresh(m, made);
+        }
         if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     }
     katachi_choice_drop(&rim);

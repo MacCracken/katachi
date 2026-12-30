@@ -160,8 +160,15 @@ fn _katachi_calls_looks(): i64 {
     _katachi_call("paint", "m part:part material:material", &katachi_paint);
     _katachi_call("textured", "m part:part once:b", &katachi_textured);
     _katachi_call("uv_box", "m part:part size:n", &katachi_uv_box);
-    _katachi_call("uv_flat", "m part:part face:w axis:0x/y/z", &katachi_uv_flat);
-    _katachi_call("uv_fit", "m part:part face:w left:n0 top:n0 right:n1 bottom:n1", &katachi_uv_fit);
+    _katachi_call("uv_flat", "m part:part axis:0x/y/z", &katachi_uv_flat);
+    _katachi_call("uv_fit", "m part:part left:n0 top:n0 right:n1 bottom:n1", &katachi_uv_fit);
+    _katachi_call("uv_box_chosen", "m choice:choice size:n", &katachi_uv_box_chosen);
+    _katachi_call("uv_flat_chosen", "m choice:choice how:1block/each axis:0x/y/z", &katachi_uv_flat_chosen);
+    _katachi_call("uv_fit_chosen", "m choice:choice how:1block/each left:n0 top:n0 right:n1 bottom:n1",
+      &katachi_uv_fit_chosen);
+    _katachi_call("uv_move_chosen", "m choice:choice u:n0 v:n0", &katachi_uv_move_chosen);
+    _katachi_call("uv_turn_chosen", "m choice:choice how:1block/each degrees:n", &katachi_uv_turn_chosen);
+    _katachi_call("uv_scale_chosen", "m choice:choice how:1block/each u:n1 v:n1", &katachi_uv_scale_chosen);
     _katachi_call("unwrap", "m seams:choice stretch:n size:n made:choice+?", &katachi_unwrap);
     _katachi_call("pack", "m material:material how:0upright/turned texels:w gap:w", &katachi_pack);
     _katachi_call("light_sky", "m part:part bright:n far:n rays:w", &katachi_light_sky);

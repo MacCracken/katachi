@@ -25,7 +25,7 @@ that are as long the first is taken, on every target.
 **Pieces lie in a row, in their true size and upright.** `size` metres are one width, as in `katachi_uv_box`. Up is up on whatever stands. A pattern that repeats needs no more, and packing them into one
 picture is the next phase. They don't all begin at the same corner: there two of them could fit together by chance, and would be taken for one.
 
-`katachi_uv_scale` tells how many metres one width covers, where it is least and where most, on any face, however it got its place. So a model can check what it was promised.
+`katachi_uv_size` tells how many metres one width covers, where it is least and where most, on any face, however it got its place. So a model can check what it was promised.
 
 ## Consequences
 

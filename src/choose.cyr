@@ -9,12 +9,14 @@
 # A choice begins with everything and gets smaller with each condition. So a model says "the upper side" and is right
 # however many sides its parameters give it. What is left can be nothing; that is no error here.
 #
-# A choice holds numbers. The edits of src/edit.cyr give no face another one, so it names the same faces after them.
-# Those that were added later are not in it. Edges are named by the face and the corner where they start, and each is in
-# the choice once, by the first face that has it. Vertices are named by their numbers.
+# A choice holds numbers. Pushing and insetting give no face another one, so it names the same faces after them, and
+# those that were added later are not in it. What gives other numbers makes older choices too old: they are refused
+# then, with KATACHI_ERR_CHOICE, instead of meaning other faces. Edges are named by the face and the corner where they
+# start, and each is in the choice once, by the first face that has it. Vertices are named by their numbers.
 
-# what: a KatachiElement. list: a word for each, in growing order: the face * 2^32 + the corner, or the vertex.
-struct KatachiChoice { part; what; list: KatachiBuf; }
+# what: a KatachiElement. list: a word for each, in growing order: the face * 2^32 + the corner, or the vertex. round:
+# the part's own count when it was made (_katachi_round): when that has moved on, the numbers mean something else.
+struct KatachiChoice { part; what; list: KatachiBuf; round; }
 
 const _KATACHI_HAIR = 0.000000001;                   # degrees by which an angle may miss its limit through rounding
 
@@ -86,9 +88,15 @@ fn _katachi_choice_new(m: *KatachiMesh, part, what, c: *KatachiChoice): i64 {
         _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
         return 0;
     }
-    if (_katachi_is_part(m, part) == 1) { return 1; }
+    if (_katachi_is_part(m, part) == 1) { return _katachi_choice_fresh(m, c); }
     _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
     return 0;
+}
+
+# Notes that the numbers in the choice, which may be 0, are those that the part has now: 1.
+fn _katachi_choice_fresh(m: *KatachiMesh, c: *KatachiChoice): i64 {
+    if (c != 0) { c.round = _katachi_round(m, c.part, c.what); }
+    return 1;
 }
 
 # Adds a face or an edge at the end: 1, or 0 with an error noted.
@@ -393,10 +401,11 @@ fn _katachi_mark_edges(m: *KatachiMesh, c: *KatachiChoice, l: *KatachiLinks, end
 # ── conditions ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1 when the choice is one of `what`, a KatachiElement or -1 for any, and its part has all of them; or 0 with an error
-# noted. A choice may be older than the mesh it is used on, so each of them is looked at.
+# noted. A choice may be older than the numbers that the part has now, or of another mesh, so each of them is looked at.
 fn _katachi_choice_ok(m: *KatachiMesh, c: *KatachiChoice, what): i64 {
     if (m.error != KATACHI_ERR_NONE) { return 0; }
     var ok = (what == -1 || c.what == what) && _katachi_is_part(m, c.part) == 1;
+    if (ok == 1) { ok = c.round == _katachi_round(m, c.part, c.what); }
     for (var i = 0; ok == 1 && i < katachi_chosen(c); i = i + 1) {
         if (c.what == KATACHI_VERTEX) {
             ok = katachi_chosen_vertex(c, i) < katachi_part_vertices(m, c.part);

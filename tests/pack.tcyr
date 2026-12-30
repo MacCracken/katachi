@@ -87,7 +87,7 @@ fn unwrap_all(m: *KatachiMesh, bend: f64) {
 # A rectangle on the ground as a part of its own, which has its true size in the texture.
 fn tile(m: *KatachiMesh, wide: f64, deep: f64) {
     var part = katachi_plane(m, "tile", wide, deep);
-    return katachi_uv_fit(m, part, 0, 0.0, 0.0, wide, deep);
+    return fit_face(m, part, 0, 0.0, 0.0, wide, deep);
 }
 
 # How well the room is used, against what is best.
@@ -97,13 +97,13 @@ fn best(m: *KatachiMesh) {
     tile(m, 0.7, 0.7);
     assert_eq(katachi_pack(m, KATACHI_ALL, KATACHI_UPRIGHT, 512, 8), KATACHI_ERR_NONE, "it is put into the picture");
     # It can be 512 - 2 * 8 texels wide, and whole cells may cost one.
-    katachi_uv_scale(m, 1, 0, &s);
+    katachi_uv_size(m, 1, 0, &s);
     assert(0.7 / s[1] <= 496.0 / 512.0 && 0.7 / s[0] >= 495.0 / 512.0, "...as large as the gap leaves it");
     test_group("four squares");
     for (var i = 0; i < 3; i = i + 1) { tile(m, 0.7, 0.7); }
-    katachi_uv_fit(m, 1, 0, 0.0, 0.0, 0.7, 0.7);
+    fit_face(m, 1, 0, 0.0, 0.0, 0.7, 0.7);
     katachi_pack(m, KATACHI_ALL, KATACHI_UPRIGHT, 512, 8);
-    katachi_uv_scale(m, 3, 0, &s);
+    katachi_uv_size(m, 3, 0, &s);
     assert(0.7 / s[1] <= 244.0 / 512.0 && 0.7 / s[0] >= 242.0 / 512.0, "two by two, with one more gap between them");
     var piece: i64[4];
     for (var i = 0; i < 4; i = i + 1) { piece[i] = i; }
@@ -115,13 +115,13 @@ fn best(m: *KatachiMesh) {
     tile(m, 1.0, 0.45);
     tile(m, 0.45, 1.0);
     katachi_pack(m, KATACHI_ALL, KATACHI_UPRIGHT, 1024, 0);
-    katachi_uv_scale(m, 1, 0, &s);
+    katachi_uv_size(m, 1, 0, &s);
     var upright: f64 = 1.0 / s[1];
     assert(upright < 0.7, "one lies and one stands: together they are 1.45 wide");
-    katachi_uv_fit(m, 1, 0, 0.0, 0.0, 1.0, 0.45);
-    katachi_uv_fit(m, 2, 0, 0.0, 0.0, 0.45, 1.0);
+    fit_face(m, 1, 0, 0.0, 0.0, 1.0, 0.45);
+    fit_face(m, 2, 0, 0.0, 0.0, 0.45, 1.0);
     katachi_pack(m, KATACHI_ALL, KATACHI_TURNED, 1024, 0);
-    katachi_uv_scale(m, 1, 0, &s);
+    katachi_uv_size(m, 1, 0, &s);
     assert(1.0 / s[1] > 0.99, "when one may be turned, both fill the width");
 
     test_group("a hole is used");
@@ -138,10 +138,10 @@ fn best(m: *KatachiMesh) {
     tile(m, 0.7, 0.7);
     katachi_paint(m, 2, 1);
     assert_eq(katachi_pack(m, 2, KATACHI_UPRIGHT, 1024, 4), KATACHI_ERR_NONE, "the panel alone");
-    katachi_uv_scale(m, 1, 0, &s);
+    katachi_uv_size(m, 1, 0, &s);
     assert(0.8 / s[1] > 0.98, "...fills a picture of its own, though the frame went on from it");
     assert_eq(katachi_pack(m, 1, KATACHI_UPRIGHT, 1024, 4), KATACHI_ERR_NONE, "a frame, and a square that fits in");
-    katachi_uv_scale(m, 2, 0, &s);
+    katachi_uv_size(m, 2, 0, &s);
     assert(1.0 / s[1] > 0.98, "...lie in each other, so the frame fills the picture");
     var both: i64[6];
     memset(&both, 0, 48);
@@ -177,8 +177,8 @@ fn at_random(m: *KatachiMesh) {
                 part = katachi_cone(m, "ring", wide / 2.0, wide / 2.4, 0.01, 12);
                 katachi_cut(m, part, KATACHI_CUT_OPEN, 0.0, 1.0, 0.0, 0.003, 0);
                 katachi_cut(m, part, KATACHI_CUT_OPEN, 0.0, -1.0, 0.0, 0.003, 0);
-                katachi_uv_flat(m, part, KATACHI_ALL, KATACHI_Y);
-                katachi_uv_fit(m, part, KATACHI_ALL, 0.0, 0.0, wide, wide);
+                katachi_uv_flat(m, part, KATACHI_Y);
+                katachi_uv_fit(m, part, 0.0, 0.0, wide, wide);
             } else { tile(m, wide / 6.0, wide / 8.0); }
             if (i % 4 < 2) {
                 katachi_choose_bent(m, part, 45.0, &c);
@@ -323,7 +323,7 @@ fn promises(m: *KatachiMesh) {
     test_group("a picture that was laid on from one side");
     katachi_drop(m);
     katachi_box(m, "box", 1.0, 1.0, 1.0);
-    katachi_uv_flat(m, 1, KATACHI_ALL, KATACHI_Z);
+    katachi_uv_flat(m, 1, KATACHI_Z);
     katachi_textured(m, KATACHI_ALL, 1);
     assert_eq(found(m, KATACHI_UV_OVERLAP), 1, "front and back of a box lie on each other");
     katachi_pack(m, KATACHI_ALL, KATACHI_UPRIGHT, 128, 2);

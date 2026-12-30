@@ -190,6 +190,129 @@ fn kinds(m: *KatachiMesh, c: *KatachiChoice, d: *KatachiChoice) {
     return katachi_choice_drop(c);
 }
 
+# Does something to the first part that may give its faces, edges and vertices other numbers. 0 when it was refused.
+fn change(m: *KatachiMesh, what): i64 {
+    var c: KatachiChoice;
+    var d: KatachiChoice;
+    katachi_choose_faces(m, 1, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
+    if (what == 0) { katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.1, 0); }
+    if (what == 1) { katachi_inset_chosen(m, &c, KATACHI_COAT, 0.1, 0); }
+    if (what == 2) { katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 0.1, 0); }
+    if (what == 3) { katachi_cut(m, 1, KATACHI_CUT_CLOSE, 1.0, 0.0, 0.0, 0.1, 0); }
+    if (what == 4) { katachi_cut(m, 1, KATACHI_CUT_CLOSE, 1.0, 0.0, 0.0, 9.0, 0); }
+    if (what == 5) { katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 9.0, 0); }
+    if (what == 6) {
+        katachi_choose_bent(m, 1, 80.0, &d);
+        katachi_bevel_chosen(m, &d, 0.05, 1, 0);
+        katachi_choice_drop(&d);
+    }
+    if (what == 7) { katachi_subdivide(m, 1, 1); }
+    if (what == 8) { katachi_delete_chosen(m, &c, 0); }
+    if (what == 9) { katachi_weld(m, 1, 0.0); }
+    if (what == 10) {                                # its top becomes a ridge
+        katachi_scale_chosen(m, &c, KATACHI_MIDDLE, 0.0, 1.0, 1.0);
+        katachi_weld(m, 1, 0.0);
+    }
+    if (what == 11) { katachi_scale(m, 1, -1.0, 1.0, 1.0); }
+    if (what == 12) { katachi_scale(m, 1, 2.0, 1.0, 1.0); }
+    if (what == 13) { katachi_reduce(m, 1, 12, 0.0); }
+    if (what == 14) { katachi_join(m, 1, 2); }
+    if (what == 15) { katachi_move_chosen(m, &c, 0.0, 0.5, 0.0); }
+    katachi_choice_drop(&c);
+    return m.error == KATACHI_ERR_NONE;
+}
+
+# Choices from before an edit: which are good still, and which are refused because their numbers mean something else.
+fn old_ones(m: *KatachiMesh) {
+    test_group("choices that are older than an edit");
+    # For each change a digit for faces, edges and vertices: 1 when a choice of them is good afterwards.
+    var want = "101101101000111111101001000111000101111111111111";
+    var right = 0;
+    for (var what = 0; what < 16; what = what + 1) {
+        for (var kind = KATACHI_FACE; kind <= KATACHI_VERTEX; kind = kind + 1) {
+            var c: KatachiChoice;
+            var d: KatachiChoice;
+            katachi_drop(m);
+            katachi_box(m, "box", 1.0, 1.0, 1.0);
+            katachi_box(m, "other", 1.0, 1.0, 1.0);
+            katachi_choose_none(m, 1, kind, &c);
+            katachi_choice_add(m, &c, 0, 1);
+            if (change(m, what) == 0) { println("(refused)"); }
+            var good = katachi_choose_from(m, &c, kind, &d) == KATACHI_ERR_NONE;
+            if (good == 0 && katachi_error(m) != KATACHI_ERR_CHOICE) { good = 2; }
+            var same = good == load8(want + 3 * what + kind) - 48;
+            if (same == 0) { fmt_int(what); print(" ", 1); fmt_int(kind); println(" (is not as expected)"); }
+            right = right + same;
+            m.error = KATACHI_ERR_NONE;
+            katachi_choice_drop(&c);
+            katachi_choice_drop(&d);
+        }
+    }
+    assert_eq(right, 48, "are refused when their numbers mean something else, and else are good");
+
+    # What an edit gives back is good, also when the part had got other numbers before, and when nothing was chosen.
+    right = 0;
+    for (var what = 0; what < 20; what = what + 1) {
+        var c: KatachiChoice;
+        var made: KatachiChoice;
+        var d: KatachiChoice;
+        katachi_drop(m);
+        katachi_box(m, "box", 1.0, 1.0, 1.0);
+        katachi_cut(m, 1, KATACHI_CUT_CLOSE, 0.0, 1.0, 0.0, 0.2, 0);
+        if (what % 10 > 6 || what % 10 == 2) { katachi_choose_bent(m, 1, 80.0, &c); } else { katachi_choose_faces(m,
+              1, &c); }
+        if (what % 10 < 2 || what % 10 == 6) { katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0); }
+        if (what > 9) { katachi_choice_without(m, &c, &c); }
+        if (what % 10 == 0) { katachi_extrude_chosen(m, &c, KATACHI_COAT, 0.1, &made); }
+        if (what % 10 == 1) { katachi_inset_chosen(m, &c, KATACHI_COAT, 0.1, &made); }
+        if (what % 10 == 2) { katachi_bevel_chosen(m, &c, 0.05, 1, &made); }
+        if (what % 10 == 3) { katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, f64_from(what / 10), &made); }
+        if (what % 10 == 4) { katachi_cut(m, 1, KATACHI_CUT_OPEN, 1.0, 0.0, 0.0, f64_from(what / 10), &made); }
+        if (what % 10 == 5) { katachi_cut(m, 1, KATACHI_CUT_CLOSE, 1.0, 0.0, 0.0, f64_from(what / 10), &made); }
+        if (what % 10 == 6) { katachi_delete_chosen(m, &c, &made); }
+        if (what % 10 == 7) { katachi_unwrap(m, &c, 1.0, 1.0, &made); }
+        if (what % 10 == 8) {                        # a tunnel from the front to the back
+            katachi_choice_drop(&c);
+            katachi_choose_faces(m, 1, &c);
+            katachi_keep_looking(m, &c, 0.0, 0.0, 1.0, 1.0);
+            katachi_choose_faces(m, 1, &d);
+            katachi_keep_looking(m, &d, 0.0, 0.0, -1.0, 1.0);
+            katachi_inset_chosen(m, &c, KATACHI_COAT, 0.1, 0);
+            katachi_inset_chosen(m, &d, KATACHI_COAT, 0.1, 0);
+            katachi_bridge(m, &c, &d, &made);
+            katachi_choice_drop(&d);
+        }
+        if (what % 10 == 9) {                        # an opening that is closed again
+            katachi_choice_drop(&c);
+            katachi_choose_faces(m, 1, &d);
+            katachi_keep_looking(m, &d, 0.0, 1.0, 0.0, 1.0);
+            katachi_delete_chosen(m, &d, &c);
+            if (what > 9) { katachi_choice_without(m, &c, &c); }
+            katachi_close_chosen(m, &c, &made);
+            katachi_choice_drop(&d);
+        }
+        var good = katachi_error(m) == KATACHI_ERR_NONE;
+        good = good && katachi_choose_from(m, &made, made.what, &d) == KATACHI_ERR_NONE;
+        if (good == 0) { fmt_int(what); println(" (is too old at once)"); }
+        right = right + good;
+        m.error = KATACHI_ERR_NONE;
+        katachi_choice_drop(&c);
+        katachi_choice_drop(&made);
+        katachi_choice_drop(&d);
+    }
+    assert_eq(right, 20, "what an edit gives back is good for the next one");
+
+    # A bevel, after a cut that has given all faces other numbers.
+    var c: KatachiChoice;
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_cut(m, 1, KATACHI_CUT_CLOSE, 0.0, 1.0, 0.0, 0.2, 0);
+    katachi_choose_bent(m, 1, 80.0, &c);
+    assert_eq(katachi_bevel_chosen(m, &c, 0.05, 2, 0), KATACHI_ERR_NONE, "a new choice is good after a cut");
+    return katachi_choice_drop(&c);
+}
+
 # Runs the suite.
 fn main() {
     begin();
@@ -451,6 +574,7 @@ fn main() {
 
     vertices(&m, &c, &d);
     kinds(&m, &c, &d);
+    old_ones(&m);
 
     test_group("memory refused at every step");
     var steps = 0;

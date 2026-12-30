@@ -74,6 +74,10 @@ Bloodshot does everything in one repository. AGNOS already has owners for most o
 | Video editing | tazama |
 | Sound | dhvani, naad |
 | Placing models in a game | salai, kiran |
+| Bones and movements | [ayatsuri](https://github.com/MacCracken/ayatsuri) |
+| Painting textures, also on a model | rasa, the image editor, has the brush; katachi says where on the picture the mouse points; the frontend joins the two |
+| Sculpting with a brush | nobody yet. A library of its own (the maintainer, 2026-12-30), which takes a mesh from katachi and gives one back. It most likely begins with the port of salai, its first user, and gets its name then |
+| CAD: exact curved surfaces, exchange by STEP | the second module of that same library (the maintainer, 2026-12-30), with a bundle of its own, so that a program with brushes doesn't carry it |
 
 ### 1.4 Where it leads: a frontend
 
@@ -268,9 +272,9 @@ triangles, closed, no face the wrong way, its volume right to 4 parts in 100 mil
 
 ## 9. Not planned
 
-- Animation, simulation, sculpting with a brush, painting textures, rendering films: not in this library. Which of them the frontend gets is open (§1.4). Bones and movements are
+- Animation, simulation, sculpting with a brush, painting textures, rendering films: not in this library (§1.3). Bones and movements are
   [ayatsuri](https://github.com/MacCracken/ayatsuri)'s; the writer carries its numbers without knowing them ([ADR 0013](../adr/0013-vertices-carry-numbers.md)).
-- CAD exchange (STEP) and exact curved surfaces. That is a different kind of program.
+- CAD exchange (STEP) and exact curved surfaces: not in this library, but in the one for sculpting (§1.3).
 - Topology optimization, which the roadmap entry mentions. It needs a stress solver on top of the modeler.
 - Reading other formats for editing. A `.glb` can be checked and viewed, not turned back into a program.
 

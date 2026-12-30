@@ -29,7 +29,11 @@ fn tile(m: *KatachiMesh, part, face, x, y, w, h) {
         top = f64_from(y - h) / one;
         bottom = f64_from(y) / one;
     }
-    return katachi_uv_fit(m, part, face, f64_from(x) / one, top, f64_from(x + w) / one, bottom);
+    var one_face: KatachiChoice;
+    katachi_choose_none(m, part, KATACHI_FACE, &one_face);
+    katachi_choice_add(m, &one_face, face, 0);
+    katachi_uv_fit_chosen(m, &one_face, KATACHI_EACH, f64_from(x) / one, top, f64_from(x + w) / one, bottom);
+    return katachi_choice_drop(&one_face);
 }
 
 # The tub and what it stands on, in one piece: a profile turned in four steps, which makes it square, and stretched. Its
@@ -65,10 +69,9 @@ fn tub(m: *KatachiMesh, half: f64, rim: f64, bed: f64, long: f64) {
     var bed_only: KatachiChoice;                     # nothing else of the tub looks up
     katachi_choose_faces(m, part, &bed_only);
     katachi_keep_looking(m, &bed_only, 0.0, 1.0, 0.0, 1.0);
-    var floor = katachi_chosen_face(&bed_only, 0);
+    katachi_uv_flat_chosen(m, &bed_only, KATACHI_EACH, KATACHI_Y);           # a lathe gives its lids a round place
+    tile(m, part, katachi_chosen_face(&bed_only, 0), 32, 114, 16, 4);
     katachi_choice_drop(&bed_only);
-    katachi_uv_flat(m, part, floor, KATACHI_Y);      # a lathe gives its lids a round place
-    tile(m, part, floor, 32, 114, 16, 4);
     return part;
 }
 

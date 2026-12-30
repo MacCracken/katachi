@@ -96,7 +96,7 @@ part_hygiene() {
     done
     # The guide has every name that the script renames, and nothing here has an old one.
     for name in $(sed -n '/^NAMES="/,/^"/p' scripts/rename.sh | grep -oE '^(katachi|KATACHI)[a-zA-Z0-9_]+' | grep -vE 'LAID|CUT_MORE'); do
-        grep -q "\`$name\`" docs/guides/moving-to-0.6.md || bad "docs/guides/moving-to-0.6.md doesn't have $name"
+        grep -q "\`$name[(\`]" docs/guides/moving-to-0.*.md || bad "no guide to a new version has $name"
     done
     ! bash scripts/rename.sh . | grep -E ': [0-9]+ lines$' || bad "old names: bash scripts/rename.sh . --write"
     # The third one stands on abaco, and the list of what a bundle needs of the standard library depends on that. So each

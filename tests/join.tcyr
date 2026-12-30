@@ -44,8 +44,8 @@ fn all(m: *KatachiMesh) {
     katachi_scale(m, KATACHI_ALL, -1.0, 1.0, 1.0);
     katachi_paint(m, KATACHI_ALL, oak);
     katachi_sharpen(m, KATACHI_ALL, 30.0);
-    katachi_uv_flat(m, KATACHI_ALL, KATACHI_ALL, KATACHI_Y);
-    katachi_uv_fit(m, KATACHI_ALL, KATACHI_ALL, 0.0, 0.0, 0.5, 0.5);
+    katachi_uv_flat(m, KATACHI_ALL, KATACHI_Y);
+    katachi_uv_fit(m, KATACHI_ALL, 0.0, 0.0, 0.5, 0.5);
     katachi_uv_box(m, KATACHI_ALL, 1.0);
     katachi_textured(m, KATACHI_ALL, 0);
     katachi_apart(m, KATACHI_ALL);

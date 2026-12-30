@@ -16,7 +16,8 @@
 | **0.4.0** | Solids | M6 | 2026-12-30 |
 | **0.5.0** | Ready for the frontend | M7, katachi's half | 2026-12-30 |
 | **0.6.0** | What a hand does | M8 | 2026-12-30 |
-| **0.9.0** | Hardening | | next |
+| **0.7.0** | For games and windows | M9 | in work |
+| **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
 ## 0.1.0 — First models ✅
@@ -115,12 +116,29 @@ together with everything else, and because they decide what a choice looks like.
 - [x] **8.4 Making two parts one, and joining vertices** that lie on each other (2026-12-30). A part that went away leaves its number ([ADR 0035](../adr/0035-a-part-that-went-away-leaves-its-number.md)).
 - [x] **Release 0.6.0** (2026-12-30)
 
+## 0.7.0 — For games and windows (M9)
+
+Before the hardening the plan was compared with what games and a window like Blender's need (2026-12-30). Two things change what calls do and so have to come before 1.0.0. kiran's levels show models since its phase 8.1, with glass,
+holes and pieces that hang on each other, and katachi couldn't write any of these. The maintainer decided: the number of a face goes away from the calls for textures; what hangs on a part goes along with it; rings of
+edges can be cut as well as chosen; and a list says with a step that one thing stands on another.
+
+*Done when* a model with glass, glow and a wheel that hangs on it is made as a list, `check` finds nothing, and kiran shows the wheel turning about its own axle.
+
+- [x] **9.1 A choice that is too old is refused** (2026-12-30). It named other faces or edges then, without a word ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)).
+- [x] **9.2 Textures on chosen faces** (2026-12-30), moved, turned and scaled there; and a pick says where on the picture it is, for a program that paints ([ADR 0037](../adr/0037-textures-go-on-chosen-faces.md)).
+- [ ] **9.3 Glass, glow, and surfaces with holes.**
+- [ ] **9.4 Pivots, parts that hang on others, sizes, and a step that places.**
+- [ ] **9.5 Rings and rows of edges, and a cut along a ring; growing a choice; splitting faces off, doubling them, and turning them over.**
+- [ ] **Release 0.7.0**
+
+Left for later, as they can be added without breaking anything: cutting one part with another, moving a side while its neighbours stay in their planes, and sliders for colors and for yes and no.
+
 ## 0.9.0 — Hardening
 
-- [ ] **9.1 The calls once more.** What 0.6.0 added is read together with the rest. Whatever is still to change changes here.
-- [ ] **9.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
-- [ ] **9.3 Security audit** in `docs/audit/`, with everything that reads a file or a command line.
-- [ ] **9.4 Documents**: every public function, and the guides read against the code.
+- [ ] **10.1 The calls once more.** What 0.6.0 and 0.7.0 added is read together with the rest. Whatever is still to change changes here.
+- [ ] **10.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
+- [ ] **10.3 Security audit** in `docs/audit/`, with everything that reads a file or a command line.
+- [ ] **10.4 Documents**: every public function, and the guides read against the code.
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable
@@ -130,13 +148,14 @@ together with everything else, and because they decide what a choice looks like.
 - [ ] Every check of the plan's §6.3 has a model that fails it and one that just passes
 - [x] `katachi check` fuzzed with hostile files (2026-12-30)
 - [ ] Benchmarks recorded
-- [ ] Two consumers in use. The first is cyrius-mine-cart; the second is the frontend, or kiran after its port
+- [ ] Two consumers in use. The first is cyrius-mine-cart; the second is the frontend, or kiran, whose levels can name a `.glb` since its phase 8.1
 - [ ] The security audit has no open finding
 - [ ] From here on a call doesn't change its meaning without 2.0.0
 
 ## Out of scope for 1.0
 
-- Animation, simulation, sculpting with a brush, painting textures, rendering films. The frontend may get some of them; the library doesn't
+- Animation is [ayatsuri](https://github.com/MacCracken/ayatsuri)'s, painting textures rasa's, and sculpting with a brush would be a library of its own ([plan](plan.md#13-who-owns-what)). Simulation and rendering films aren't
+  planned here either
 - Making and compressing textures: [hada](https://github.com/MacCracken/hada)
-- CAD exchange and exact curved surfaces
+- CAD exchange and exact curved surfaces: a module of the library for sculpting ([plan](plan.md#13-who-owns-what))
 - Reading other formats for editing

@@ -138,6 +138,8 @@ fn boxes(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
     katachi_choice_drop(w);
     box(m, c);                                       # a room has only inner edges: the same box, turned inside out
     _katachi_flip(m, 1);
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
     assert_eq(katachi_bevel_chosen(m, c, 0.25, 4, w), KATACHI_ERR_NONE, "all edges of a room");
     assert(rounded(m) < 0.000000000000001, "...are round in the same way");
     katachi_choice_drop(w);

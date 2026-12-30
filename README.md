@@ -119,7 +119,7 @@ katachi makes shapes, and is meant to be the library under a frontend for modeli
 - [Decisions](docs/adr/README.md) and [notes on the code](docs/architecture/README.md)
 - [Writing a model](docs/guides/writing-a-model.md) and [looking at a model](docs/guides/looking-at-a-model.md)
 - [The tool `katachi`](docs/guides/using-the-tool.md): new models, checking any file, and lists of steps
-- [Moving to 0.6.0](docs/guides/moving-to-0.6.md): new names, and a script that brings older projects along
+- [Moving to 0.7.0](docs/guides/moving-to-0.7.md) and [to 0.6.0](docs/guides/moving-to-0.6.md): new names, and a script that brings older projects along
 - [Writing a program around katachi](docs/guides/writing-a-frontend.md): a window that shows models and changes them
 - [Getting started](docs/guides/getting-started.md) for work on katachi itself
 

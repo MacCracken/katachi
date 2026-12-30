@@ -901,7 +901,11 @@ fn _katachi_reduction_put(m: *KatachiMesh, r: *_KatachiReduction, from, to): i64
     if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + corners, sizeof(_KatachiCorner)); }
     if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + faces, sizeof(_KatachiFace)); }
     for (var part = from; part <= to && ok == 1; part = part + 1) {
-        ok = _katachi_draft_put(m, part, _katachi_reduction_new(drafts, part - from));
+        var d: *_KatachiDraft = _katachi_reduction_new(drafts, part - from);
+        var dv: *KatachiBuf = _katachi_draft_vertices(d);
+        var fewer = dv.len < katachi_part_vertices(m, part);         # else nothing of it was taken away
+        ok = _katachi_draft_put(m, part, d);
+        if (ok == 1 && fewer == 1) { _katachi_renumbered(m, part, _KATACHI_NEW_ALL); }
     }
     for (var part = from; part <= to && drafts != 0; part = part + 1) {
         _katachi_draft_drop(_katachi_reduction_new(drafts, part - from));

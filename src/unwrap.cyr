@@ -474,6 +474,7 @@ fn katachi_unwrap(m: *KatachiMesh, seams: *KatachiChoice, stretch: f64, size: f6
         made.what = KATACHI_EDGE;
     }
     if (_katachi_choice_ok(m, seams, 1) == 0) { return m.error; }
+    _katachi_choice_fresh(m, made);
     if (!(stretch >= 1.0) || _katachi_near(stretch) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     if (_katachi_length(m, size) == 0) { return m.error; }
     if (katachi_part_faces(m, seams.part) == 0) { return KATACHI_ERR_NONE; }
@@ -511,7 +512,7 @@ fn _katachi_net_seams(m: *KatachiMesh, n: *_KatachiNet, seams: *KatachiChoice, m
 # KATACHI_ALL: 2 f64 at `out`, where and in which direction it is least and most. Both are the same where a picture
 # isn't stretched. Triangles that have hardly an area don't count: rounding decides what theirs would be. 1, or 0 when
 # there is no such face, or one has no area, on the part or in the texture.
-fn katachi_uv_scale(m: *KatachiMesh, part, face, out: *f64): i64 {
+fn katachi_uv_size(m: *KatachiMesh, part, face, out: *f64): i64 {
     if (_katachi_is_part(m, part) == 0) { return 0; }
     var from = face;
     var to = face + 1;

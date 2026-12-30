@@ -160,9 +160,9 @@ fn tangents(m: *KatachiMesh) {
     katachi_turn(m, 1, KATACHI_X, 33.0);
     katachi_turn(m, 1, KATACHI_Y, 71.0);
     assert_eq(wrong(m, 1, 1.0), 0, "turned with the box");
-    katachi_uv_fit(m, 1, KATACHI_ALL, 1.0, 0.0, 0.0, 1.0);
+    katachi_uv_fit(m, 1, 1.0, 0.0, 0.0, 1.0);
     assert_eq(wrong(m, 1, -1.0), 0, "with the texture mirrored, up is still up");
-    katachi_uv_fit(m, 1, KATACHI_ALL, 0.0, 1.0, 1.0, 0.0);
+    katachi_uv_fit(m, 1, 0.0, 1.0, 1.0, 0.0);
     assert_eq(wrong(m, 1, 1.0), 0, "...and turned around by a second mirror");
 
     test_group("tangents on round shapes");

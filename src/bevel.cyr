@@ -93,6 +93,7 @@ fn _katachi_bevel_mark(m: *KatachiMesh, c: *KatachiChoice, b: *_KatachiBevel): i
         many[x.vertex] = many[x.vertex] + 1;
     }
     near.part = c.part;
+    _katachi_choice_fresh(m, near);
     for (var k = 0; k < p.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
         var n = katachi_face_corners(m, c.part, k);
         var here = 0;
@@ -763,6 +764,7 @@ fn katachi_bevel_chosen(m: *KatachiMesh, c: *KatachiChoice, width: f64, steps, m
     }
     if (_katachi_choice_ok(m, c, 1) == 0 || _katachi_length(m, width) == 0) { return m.error; }
     if (steps < 1 || steps > KATACHI_MAX_BEVEL_STEPS) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
+    _katachi_choice_fresh(m, made);
     if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
     b.steps = steps;
     b.width = width;
@@ -819,7 +821,10 @@ fn katachi_bevel_chosen(m: *KatachiMesh, c: *KatachiChoice, width: f64, steps, m
         }
     }
     if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, face[0]); }
-    else { _katachi_draft_put(m, c.part, d); }
+    elif (_katachi_draft_put(m, c.part, d) == 1) {
+        _katachi_renumbered(m, c.part, _KATACHI_NEW_EDGES);
+        _katachi_choice_fresh(m, made);
+    }
     if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     if (patches != 0) { fl_free(patches); }
     _katachi_edit_drop(&e);

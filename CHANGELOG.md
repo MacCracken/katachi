@@ -4,6 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+What games and windows still missed.
+
+### Breaking
+- **A choice that is too old is refused**, with `KATACHI_ERR_CHOICE`. After an edit that gives faces, edges or vertices other numbers it meant others until now, without a word. Choose again after such an edit
+  ([ADR 0036](docs/adr/0036-a-choice-knows-when-it-is-too-old.md)).
+- **`katachi_uv_fit` and `katachi_uv_flat` don't take the number of a face any more**, and `katachi_uv_scale` is `katachi_uv_size`. [A guide](docs/guides/moving-to-0.7.md) and `scripts/rename.sh` help
+  ([ADR 0037](docs/adr/0037-textures-go-on-chosen-faces.md)).
+
+### Added
+- **uv** — textures are laid on chosen faces, together or each by itself, with `katachi_uv_box_chosen`, `_flat_chosen` and `_fit_chosen`, and the picture there is moved, turned and scaled with `_move_chosen`, `_turn_chosen` and
+  `_scale_chosen`.
+- **pick** — a face that was picked has the place on its texture in `hit.u` and `hit.v`.
+
 ## [0.6.0] - 2026-12-30
 
 What a hand does in a window: what is chosen can be moved, turned, scaled and deleted, openings are closed and parts made one. And calls, arguments and files have the names now that they keep. Models that 0.5.0 made

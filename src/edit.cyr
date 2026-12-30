@@ -115,6 +115,7 @@ fn _katachi_edit_open(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *Kat
         made.part = c.part;
     }
     if (_katachi_choice_ok(m, c, 0) == 0) { return 0; }
+    _katachi_choice_fresh(m, made);
     if (how < KATACHI_COAT || how > KATACHI_EACH) {
         _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
         return 0;
@@ -899,6 +900,9 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit, made: 
             }
         }
     }
+    # An edge between a chosen face and another one has become two, and which of them has its name is chance.
+    _katachi_renumbered(m, e.part, _KATACHI_NEW_EDGES);
+    _katachi_choice_fresh(m, made);
     return 1;
 }
 

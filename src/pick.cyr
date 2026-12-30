@@ -23,8 +23,11 @@ struct KatachiSight { eye: f64[3]; way: f64[3]; across: f64[3]; up: f64[3]; wide
 # vertex, where that is asked for. corner: the corner of the face where the edge starts, or that has the vertex; -1 for
 # a face. vertex: the number of the vertex in its part, or -1. at: the place on the face or the edge, 3 f64. far: how
 # far from the eye that is along the line. off: how far beside the line, from 0 in the middle of the circle to 1 at its
-# rim. behind: 1 when it is a face and seen from its back.
-struct KatachiHit { what; part; face; corner; vertex; behind; at: f64[3]; far: f64; off: f64; }
+# rim. behind: 1 when it is a face and seen from its back. u, v: where on the texture a face was hit, as
+# katachi_face_uv has it, for a program that paints there.
+struct KatachiHit {
+    what; part; face; corner; vertex; behind; at: f64[3]; far: f64; off: f64; u: f64; v: f64;
+}
 
 # A box around the triangles order[from] to order[to - 1] of a part. first: the number of the box around one half of
 # them, and the next one is around the other: or 0 when it isn't divided. deep: how many boxes it is in.
@@ -470,6 +473,7 @@ fn katachi_pick(w: *KatachiShow, s: *KatachiSight, what, hit: *KatachiHit): i64 
         var at: *f64 = _katachi_hit_place(hit);
         for (var k = 0; k < 3; k = k + 1) { at[k] = eye[k] + far[0] * way[k]; }
         hit.behind = _katachi_looks_away(_katachi_picked_place(q, t), way);
+        _katachi_pick_uv(q, t, at, hit);
         return 1;
     }
     hit.off = 2.0;                                   # more than anything that counts
@@ -500,6 +504,42 @@ fn katachi_pick(w: *KatachiShow, s: *KatachiSight, what, hit: *KatachiHit): i64 
     if (hit.face < 0) { return _katachi_pick_none(hit); }
     if (what == KATACHI_EDGE) { hit.vertex = -1; }
     return 1;
+}
+
+# Where the place `at` in triangle `t` lies in the texture: its corners' places, weighed by the areas across from them.
+fn _katachi_pick_uv(q: *KatachiShowPart, t, at: *f64, hit: *KatachiHit): i64 {
+    var p: *f64 = _katachi_picked_place(q, t);
+    var n: f64[3];
+    var x: f64[3];
+    var sum: f64 = 0.0;
+    _katachi_pick_area(p, p + 3, p + 6, &n);
+    for (var i = 0; i < 3; i = i + 1) {
+        _katachi_pick_area(at, p + 3 * ((i + 1) % 3), p + 3 * ((i + 2) % 3), &x);
+        var part: f64 = _katachi_dot(&x, &n);
+        var corner = q.vertices.ptr + KATACHI_SHOW_VERTEX * load64(q.cut.ptr + 24 * t + 8 * i);
+        hit.u = hit.u + part * f32_to(load32(corner + 24));
+        hit.v = hit.v + part * f32_to(load32(corner + 28));
+        sum = sum + part;
+    }
+    if (sum > 0.0) {
+        hit.u = hit.u / sum;
+        hit.v = hit.v / sum;
+    }
+    return 0;
+}
+
+# The cross product of b - a and c - a, at `out`: as long as twice the triangle's area.
+fn _katachi_pick_area(a: *f64, b: *f64, c: *f64, out: *f64): i64 {
+    var x: f64[3];
+    var y: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        x[k] = b[k] - a[k];
+        y[k] = c[k] - a[k];
+    }
+    out[0] = x[1] * y[2] - x[2] * y[1];
+    out[1] = x[2] * y[0] - x[0] * y[2];
+    out[2] = x[0] * y[1] - x[1] * y[0];
+    return 0;
 }
 
 # Empties the hit but for its kind: 0.

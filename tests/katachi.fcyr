@@ -401,9 +401,7 @@ var reshaped = 0;
 # 1 when everything in `a` is in `b`, too.
 fn inside(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice): i64 {
     var rest: KatachiChoice;
-    memset(&rest, 0, sizeof(KatachiChoice));
-    rest.part = a.part;
-    rest.what = a.what;
+    if (katachi_choose_none(m, a.part, a.what, &rest) != KATACHI_ERR_NONE) { return 0; }
     if (katachi_choice_with(m, &rest, a) != KATACHI_ERR_NONE) { return 0; }
     var ok = katachi_choice_without(m, &rest, b) == KATACHI_ERR_NONE && katachi_chosen(&rest) == 0;
     katachi_choice_drop(&rest);
@@ -615,6 +613,32 @@ fn joined(m: *KatachiMesh, part) {
     return 0;
 }
 
+# Does something to the places of the faces that were chosen last, if they are any. Only places in the texture change,
+# and nothing at all when it is refused.
+fn textures(m: *KatachiMesh) {
+    var c: *KatachiChoice = faces();
+    var before = mesh_sum(m);
+    var good = writable(m);
+    var how = KATACHI_BLOCK + below(2) + 7 * (below(30) == 0);
+    var x: f64 = size() - size();
+    var k = below(6);
+    var bad = 0;
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (k == 0) { bad = katachi_uv_fit_chosen(m, c, how, x, 0.0, size(), 1.0); }
+    if (k == 1) { bad = katachi_uv_flat_chosen(m, c, how, below(3)); }
+    if (k == 2) { bad = katachi_uv_box_chosen(m, c, size()); }
+    if (k == 3) { bad = katachi_uv_move_chosen(m, c, x, size()); }
+    if (k == 4) { bad = katachi_uv_turn_chosen(m, c, how, 100.0 * x); }
+    if (k == 5) { bad = katachi_uv_scale_chosen(m, c, how, x, size()); }
+    if (bad == KATACHI_ERR_NONE) {
+        if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+        return 0;
+    }
+    if (mesh_sum(m) != before) { broken = broken + 1; }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    return 0;
+}
+
 var laid = 0;
 
 # 1 when a face of `part` has more corners than tests/pieces.cyr can count.
@@ -663,7 +687,7 @@ fn lay(m: *KatachiMesh, part) {
         var p: Pieces;
         var s: f64[2];
         laid = laid + 1;
-        var told = katachi_uv_scale(m, part, KATACHI_ALL, &s);
+        var told = katachi_uv_size(m, part, KATACHI_ALL, &s);
         pieces(m, part, &seams, &made, wide, 1, &p);
         # Where a face is thinner than what a place has digits for, its scale can't be told.
         var kept = told == 1 && s[0] >= wide / stretch * 0.9999 && s[1] <= wide * stretch * 1.0001;
@@ -937,8 +961,9 @@ fn step(m: *KatachiMesh) {
     if (k == 22) { katachi_repeat(m, part, below(5), size(), size(), 0.0); }
     if (k == 23) { katachi_around(m, part, below(5), below(3)); }
     if (k == 24) { katachi_uv_box(m, part, size()); }
-    if (k == 25) { katachi_uv_flat(m, part, below(4) - 1, below(3)); }
-    if (k == 26) { katachi_uv_fit(m, part, below(4) - 1, 0.0, size(), size(), 1.0); }
+    if (k == 25) { katachi_uv_flat(m, part, below(3)); }
+    if (k == 26) { katachi_uv_fit(m, part, 0.0, size(), size(), 1.0); }
+    if (k == 24 || k == 25 || k == 26) { textures(m); }
     if (k == 27) {
         katachi_textured(m, part, below(2));
         katachi_two_sided(m, below(3));

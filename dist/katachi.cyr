@@ -43,7 +43,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_VIEW = 20;           # a table without a viewer, or with one inside the model
     KATACHI_ERR_IMAGE = 21;          # a picture that can't be read, or is no PNG or JPEG
     KATACHI_ERR_EXTRA = 22;          # numbers for the vertices that a file can't hold, or with a name that is taken
-    KATACHI_ERR_CHOICE = 23;         # faces chosen where edges are needed, or the other way around, or of another part
+    KATACHI_ERR_CHOICE = 23;         # a choice of the wrong kind or part, or one that is too old
     KATACHI_ERR_FOLD = 24;           # an edit that goes too far: a face would turn over, vanish or lie on another
     KATACHI_ERR_ROOM = 25;           # a picture with too few texels for its pieces and the gaps between them
     KATACHI_ERR_SOLID = 26;          # no such solid, one that is part of another, or one with nothing left
@@ -91,7 +91,7 @@ fn katachi_error_text(code): cstring {
         return "numbers for the vertices have no data, a size or kind that a file can't hold, or a name that is taken";
     }
     if (code == KATACHI_ERR_CHOICE) {
-        return "faces were chosen where edges are needed, or edges for faces, or the part has other faces now";
+        return "the choice is of the wrong kind, or from before an edit that gave other numbers: choose again";
     }
     if (code == KATACHI_ERR_FOLD) {
         return "an edit goes too far or not evenly: a face would turn over, vanish, be twisted or lie on another";
@@ -584,9 +584,11 @@ struct _KatachiCorner { vertex; sharp; u: f64; v: f64; quiet; lit: f64; }     # 
 # how bright it is (src/bake.cyr), or 0 when that was never worked out.
 struct _KatachiFace { first; count; material; part; }            # first: its first corner
 # textured: see src/check.cyr. instead: the part in whose place this one is shown (src/table.cyr), or 0. apart and
-# thinnest: see src/walls.cyr. gone: 1 for a part that was taken away and only has its number (src/join.cyr).
+# thinnest: see src/walls.cyr. gone: 1 for a part that was taken away and only has its number (src/join.cyr). rounds:
+# how often the numbers of its faces, edges and vertices have come to mean something else, a word for each
+# KatachiElement.
 struct _KatachiPart {
-    name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64; gone;
+    name; first_vertex; vertices; first_face; faces; textured; instead; apart; thinnest: f64; gone; rounds: i64[3];
 }
 
 # Where a table is seen from, and its units (src/table.cyr). from: a KatachiSide, or 0 when no viewer is set. The viewer
@@ -717,6 +719,27 @@ fn katachi_vertices(m: *KatachiMesh): i64 {
 fn katachi_faces(m: *KatachiMesh): i64 {
     var b: *KatachiBuf = _katachi_faces(m);
     return b.len;
+}
+
+# How often the numbers of what `what` says, a KatachiElement, have changed their meaning in `part`.
+fn _katachi_round(m: *KatachiMesh, part, what): i64 {
+    var p = _katachi_part_at(m, part);
+    return load64(p + offsetof(_KatachiPart, rounds) + 8 * what);
+}
+
+# What has got other numbers: only the edges, which are named by a corner of a face; the faces as well; or all.
+const _KATACHI_NEW_EDGES = 0;
+const _KATACHI_NEW_FACES = 1;
+const _KATACHI_NEW_ALL = 2;
+
+# Notes that numbers of `part` mean something else from now on. A choice from before is too old then (src/choose.cyr).
+fn _katachi_renumbered(m: *KatachiMesh, part, which): i64 {
+    var p = _katachi_part_at(m, part);
+    var rounds: *i64 = _katachi_i64s(p + offsetof(_KatachiPart, rounds));
+    rounds[KATACHI_EDGE] = rounds[KATACHI_EDGE] + 1;
+    if (which >= _KATACHI_NEW_FACES) { rounds[KATACHI_FACE] = rounds[KATACHI_FACE] + 1; }
+    if (which == _KATACHI_NEW_ALL) { rounds[KATACHI_VERTEX] = rounds[KATACHI_VERTEX] + 1; }
+    return 0;
 }
 
 # The name of part `id`, or 0 when there is none.
@@ -1298,6 +1321,9 @@ fn _katachi_apply(m: *KatachiMesh, part, t: *f64): i64 {
 
 # Turns the faces of `part` inside out: the corners go the other way around.
 fn _katachi_flip(m: *KatachiMesh, part): i64 {
+    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+        if (part == KATACHI_ALL || part == i) { _katachi_renumbered(m, i, _KATACHI_NEW_EDGES); }
+    }
     for (var i = 0; i < katachi_faces(m); i = i + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, i);
         if (part != KATACHI_ALL && f.part != part) { continue; }
@@ -2587,164 +2613,6 @@ fn katachi_around(m: *KatachiMesh, part, count, axis): i64 {
     return _katachi_keep(m, have, have + 1);
 }
 
-# --- uv.cyr ---
-
-# uv.cyr — where a surface lies in its texture: projections, and fitting a face into a rectangle.
-#
-# u goes to the right and v down, 0 to 1 across the texture. Shapes come with places of their own; these replace them.
-
-# The place of position `v` seen along `axis`, from its positive end (side 1) or its negative one (side -1), at out:
-# u to the right and v down, in metres.
-fn _katachi_seen(v: *_KatachiVertex, axis, side: f64, out: *f64): i64 {
-    if (axis == KATACHI_X) {
-        out[0] = -side * v.z;
-        out[1] = -v.y;
-    }
-    if (axis == KATACHI_Y) {
-        out[0] = v.x;
-        out[1] = side * v.z;
-    }
-    if (axis == KATACHI_Z) {
-        out[0] = side * v.x;
-        out[1] = -v.y;
-    }
-    return 0;
-}
-
-# The smallest and largest u and v of face `k`, joined to those at `box` (left, top, right, bottom) unless `fresh` is 1.
-fn _katachi_uv_box(m: *KatachiMesh, k, box: *f64, fresh): i64 {
-    var f: *_KatachiFace = _katachi_face_at(m, k);
-    for (var i = f.first; i < f.first + f.count; i = i + 1) {
-        var c: *_KatachiCorner = _katachi_corner_at(m, i);
-        if (fresh == 1) {
-            box[0] = c.u;
-            box[1] = c.v;
-            box[2] = c.u;
-            box[3] = c.v;
-            fresh = 0;
-        }
-        if (c.u < box[0]) { box[0] = c.u; }
-        if (c.v < box[1]) { box[1] = c.v; }
-        if (c.u > box[2]) { box[2] = c.u; }
-        if (c.v > box[3]) { box[3] = c.v; }
-    }
-    return 0;
-}
-
-# A number between `from` and `to`, as far along as x is between low and high; the middle when those are the same.
-fn _katachi_across(x: f64, low: f64, high: f64, from: f64, to: f64): f64 {
-    if (high == low) { return (from + to) / 2.0; }
-    var t: f64 = (x - low) / (high - low);
-    return from * (1.0 - t) + to * t;                # exactly from and to at the ends
-}
-
-# The first face that number `face` of part `id` names, KATACHI_ALL being the whole part, and the one after the last, as
-# numbers in the mesh: 1, or 0 with an error noted.
-fn _katachi_which_faces(m: *KatachiMesh, id, face, first: *i64, end: *i64): i64 {
-    var p: *_KatachiPart = _katachi_part_at(m, id);
-    first[0] = p.first_face;
-    end[0] = p.first_face + p.faces;
-    if (face == KATACHI_ALL) { return 1; }
-    if (face < 0 || face >= p.faces) {
-        _katachi_fail(m, KATACHI_ERR_FACE, id, face);
-        return 0;
-    }
-    first[0] = p.first_face + face;
-    end[0] = first[0] + 1;
-    return 1;
-}
-
-# Stretches the texture place of face number `face` of `part` so that it fills the rectangle from (left, top) to
-# (right, bottom), or that of the whole part when `face` is KATACHI_ALL. left may lie to the right of right, which
-# mirrors it. A rectangle without width or height gives every corner the same color.
-fn katachi_uv_fit(m: *KatachiMesh, part, face, left: f64, top: f64, right: f64, bottom: f64): i64 {
-    var from: i64[1];
-    var to: i64[1];
-    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
-    if (_katachi_near(left) == 0 || _katachi_near(top) == 0 || _katachi_near(right) == 0
-      || _katachi_near(bottom) == 0) {
-        return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
-    }
-    var first: i64[1];
-    var end: i64[1];
-    for (var id = from[0]; id <= to[0]; id = id + 1) {
-        if (_katachi_is_part(m, id) == 0) { continue; }
-        if (_katachi_which_faces(m, id, face, &first, &end) == 0) { return m.error; }
-        var box: f64[4];
-        for (var k = first[0]; k < end[0]; k = k + 1) { _katachi_uv_box(m, k, &box, k == first[0]); }
-        for (var k = first[0]; k < end[0]; k = k + 1) {
-            var f: *_KatachiFace = _katachi_face_at(m, k);
-            for (var i = f.first; i < f.first + f.count; i = i + 1) {
-                var c: *_KatachiCorner = _katachi_corner_at(m, i);
-                c.u = _katachi_across(c.u, box[0], box[2], left, right) + 0.0;
-                c.v = _katachi_across(c.v, box[1], box[3], top, bottom) + 0.0;
-            }
-        }
-    }
-    return KATACHI_ERR_NONE;
-}
-
-# Lays the texture on face number `face` of `part`, or on the whole part for KATACHI_ALL, as a slide projector would
-# that stands far out on `axis`, on its positive side: what it shines on fills it. Faces that look away get it
-# mirrored.
-fn katachi_uv_flat(m: *KatachiMesh, part, face, axis): i64 {
-    var from: i64[1];
-    var to: i64[1];
-    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
-    if (axis < KATACHI_X || axis > KATACHI_Z) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
-    var at: f64[2];
-    var first: i64[1];
-    var end: i64[1];
-    for (var id = from[0]; id <= to[0]; id = id + 1) {
-        if (_katachi_is_part(m, id) == 0) { continue; }
-        if (_katachi_which_faces(m, id, face, &first, &end) == 0) { return m.error; }
-        for (var k = first[0]; k < end[0]; k = k + 1) {
-            var f: *_KatachiFace = _katachi_face_at(m, k);
-            for (var i = f.first; i < f.first + f.count; i = i + 1) {
-                var c: *_KatachiCorner = _katachi_corner_at(m, i);
-                _katachi_seen(_katachi_vertex_at(m, c.vertex), axis, 1.0, &at);
-                c.u = at[0];
-                c.v = at[1];
-            }
-        }
-        katachi_uv_fit(m, id, face, 0.0, 0.0, 1.0, 1.0);
-    }
-    return m.error;
-}
-
-# Lays the texture on each face of `part` straight from the side it looks to most, `size` metres to one width of the
-# texture. It repeats, and the right way around on every side: for wood, stone and the like.
-fn katachi_uv_box(m: *KatachiMesh, part, size: f64): i64 {
-    var from: i64[1];
-    var to: i64[1];
-    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
-    if (_katachi_length(m, size) == 0) { return m.error; }
-    var at: f64[2];
-    var normal: f64[3];
-    for (var id = from[0]; id <= to[0]; id = id + 1) {
-        var p: *_KatachiPart = _katachi_part_at(m, id);
-        for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
-            var f: *_KatachiFace = _katachi_face_at(m, k);
-            if (_katachi_face_normal(m, f, &normal) == 0) { continue; }
-            var axis = 0;
-            for (var j = 1; j < 3; j = j + 1) {
-                var here: f64 = f64_abs(normal[j]);
-                var best: f64 = f64_abs(normal[axis]);
-                if (here > best) { axis = j; }
-            }
-            var side: f64 = 1.0;
-            if (normal[axis] < 0.0) { side = -1.0; }
-            for (var i = f.first; i < f.first + f.count; i = i + 1) {
-                var c: *_KatachiCorner = _katachi_corner_at(m, i);
-                _katachi_seen(_katachi_vertex_at(m, c.vertex), axis, side, &at);
-                c.u = at[0] / size + 0.0;
-                c.v = at[1] / size + 0.0;
-            }
-        }
-    }
-    return m.error;
-}
-
 # --- normals.cyr ---
 
 # normals.cyr — the direction each corner faces, computed from the finished shape.
@@ -3459,12 +3327,14 @@ fn katachi_edge_bend(m: *KatachiMesh, l: *KatachiLinks, face, corner, out: *f64)
 # A choice begins with everything and gets smaller with each condition. So a model says "the upper side" and is right
 # however many sides its parameters give it. What is left can be nothing; that is no error here.
 #
-# A choice holds numbers. The edits of src/edit.cyr give no face another one, so it names the same faces after them.
-# Those that were added later are not in it. Edges are named by the face and the corner where they start, and each is in
-# the choice once, by the first face that has it. Vertices are named by their numbers.
+# A choice holds numbers. Pushing and insetting give no face another one, so it names the same faces after them, and
+# those that were added later are not in it. What gives other numbers makes older choices too old: they are refused
+# then, with KATACHI_ERR_CHOICE, instead of meaning other faces. Edges are named by the face and the corner where they
+# start, and each is in the choice once, by the first face that has it. Vertices are named by their numbers.
 
-# what: a KatachiElement. list: a word for each, in growing order: the face * 2^32 + the corner, or the vertex.
-struct KatachiChoice { part; what; list: KatachiBuf; }
+# what: a KatachiElement. list: a word for each, in growing order: the face * 2^32 + the corner, or the vertex. round:
+# the part's own count when it was made (_katachi_round): when that has moved on, the numbers mean something else.
+struct KatachiChoice { part; what; list: KatachiBuf; round; }
 
 const _KATACHI_HAIR = 0.000000001;                   # degrees by which an angle may miss its limit through rounding
 
@@ -3536,9 +3406,15 @@ fn _katachi_choice_new(m: *KatachiMesh, part, what, c: *KatachiChoice): i64 {
         _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
         return 0;
     }
-    if (_katachi_is_part(m, part) == 1) { return 1; }
+    if (_katachi_is_part(m, part) == 1) { return _katachi_choice_fresh(m, c); }
     _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
     return 0;
+}
+
+# Notes that the numbers in the choice, which may be 0, are those that the part has now: 1.
+fn _katachi_choice_fresh(m: *KatachiMesh, c: *KatachiChoice): i64 {
+    if (c != 0) { c.round = _katachi_round(m, c.part, c.what); }
+    return 1;
 }
 
 # Adds a face or an edge at the end: 1, or 0 with an error noted.
@@ -3843,10 +3719,11 @@ fn _katachi_mark_edges(m: *KatachiMesh, c: *KatachiChoice, l: *KatachiLinks, end
 # ── conditions ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1 when the choice is one of `what`, a KatachiElement or -1 for any, and its part has all of them; or 0 with an error
-# noted. A choice may be older than the mesh it is used on, so each of them is looked at.
+# noted. A choice may be older than the numbers that the part has now, or of another mesh, so each of them is looked at.
 fn _katachi_choice_ok(m: *KatachiMesh, c: *KatachiChoice, what): i64 {
     if (m.error != KATACHI_ERR_NONE) { return 0; }
     var ok = (what == -1 || c.what == what) && _katachi_is_part(m, c.part) == 1;
+    if (ok == 1) { ok = c.round == _katachi_round(m, c.part, c.what); }
     for (var i = 0; ok == 1 && i < katachi_chosen(c); i = i + 1) {
         if (c.what == KATACHI_VERTEX) {
             ok = katachi_chosen_vertex(c, i) < katachi_part_vertices(m, c.part);
@@ -4493,6 +4370,7 @@ fn _katachi_edit_open(m: *KatachiMesh, c: *KatachiChoice, how, inset, made: *Kat
         made.part = c.part;
     }
     if (_katachi_choice_ok(m, c, 0) == 0) { return 0; }
+    _katachi_choice_fresh(m, made);
     if (how < KATACHI_COAT || how > KATACHI_EACH) {
         _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
         return 0;
@@ -5277,6 +5155,9 @@ fn _katachi_edit_do(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit, made: 
             }
         }
     }
+    # An edge between a chosen face and another one has become two, and which of them has its name is chance.
+    _katachi_renumbered(m, e.part, _KATACHI_NEW_EDGES);
+    _katachi_choice_fresh(m, made);
     return 1;
 }
 
@@ -5331,6 +5212,323 @@ fn katachi_inset_chosen(m: *KatachiMesh, c: *KatachiChoice, how, width: f64, rim
     }
     _katachi_edit_drop(&e);
     return m.error;
+}
+
+# --- uv.cyr ---
+
+# uv.cyr — where a surface lies in its texture: projections, and fitting a face into a rectangle.
+#
+# u goes to the right and v down, 0 to 1 across the texture. Shapes come with places of their own; these replace them.
+
+# The place of position `v` seen along `axis`, from its positive end (side 1) or its negative one (side -1), at out:
+# u to the right and v down, in metres.
+fn _katachi_seen(v: *_KatachiVertex, axis, side: f64, out: *f64): i64 {
+    if (axis == KATACHI_X) {
+        out[0] = -side * v.z;
+        out[1] = -v.y;
+    }
+    if (axis == KATACHI_Y) {
+        out[0] = v.x;
+        out[1] = side * v.z;
+    }
+    if (axis == KATACHI_Z) {
+        out[0] = side * v.x;
+        out[1] = -v.y;
+    }
+    return 0;
+}
+
+# The smallest and largest u and v of face `f`, joined to those at `box` (left, top, right, bottom) unless `fresh` is 1.
+fn _katachi_uv_box(m: *KatachiMesh, f: *_KatachiFace, box: *f64, fresh): i64 {
+    for (var i = f.first; i < f.first + f.count; i = i + 1) {
+        var c: *_KatachiCorner = _katachi_corner_at(m, i);
+        if (fresh == 1) {
+            box[0] = c.u;
+            box[1] = c.v;
+            box[2] = c.u;
+            box[3] = c.v;
+            fresh = 0;
+        }
+        if (c.u < box[0]) { box[0] = c.u; }
+        if (c.v < box[1]) { box[1] = c.v; }
+        if (c.u > box[2]) { box[2] = c.u; }
+        if (c.v > box[3]) { box[3] = c.v; }
+    }
+    return 0;
+}
+
+# A number between `from` and `to`, as far along as x is between low and high; the middle when those are the same.
+fn _katachi_across(x: f64, low: f64, high: f64, from: f64, to: f64): f64 {
+    if (high == low) { return (from + to) / 2.0; }
+    var t: f64 = (x - low) / (high - low);
+    return from * (1.0 - t) + to * t;                # exactly from and to at the ends
+}
+
+# Whose places are changed: `c` is a choice of faces, or 0 for faces that follow each other, and `base` the number in
+# the mesh of the part's first face. So this is number `i` of them.
+fn _katachi_placed(m: *KatachiMesh, c: *KatachiChoice, base, i): *_KatachiFace {
+    if (c == 0) { return _katachi_face_at(m, base + i); }
+    return _katachi_face_at(m, base + katachi_chosen_face(c, i));
+}
+
+# The rectangle around the places of the faces `from` to `to` - 1, at `box`: left, top, right and bottom.
+fn _katachi_placed_box(m: *KatachiMesh, c: *KatachiChoice, base, from, to, box: *f64): i64 {
+    memset(box, 0, 32);
+    for (var i = from; i < to; i = i + 1) { _katachi_uv_box(m, _katachi_placed(m, c, base, i), box, i == from); }
+    return 0;
+}
+
+# Stretches these places so that their rectangle fills the one from (left, top) to (right, bottom).
+fn _katachi_place_fit(m: *KatachiMesh, c: *KatachiChoice, base, from, to, left: f64, top: f64, right: f64,
+  bottom: f64): i64 {
+    var box: f64[4];
+    _katachi_placed_box(m, c, base, from, to, &box);
+    for (var i = from; i < to; i = i + 1) {
+        var f: *_KatachiFace = _katachi_placed(m, c, base, i);
+        for (var k = f.first; k < f.first + f.count; k = k + 1) {
+            var a: *_KatachiCorner = _katachi_corner_at(m, k);
+            a.u = _katachi_across(a.u, box[0], box[2], left, right) + 0.0;
+            a.v = _katachi_across(a.v, box[1], box[3], top, bottom) + 0.0;
+        }
+    }
+    return 0;
+}
+
+# Lays the texture on these faces as they are seen along `axis`, so that they fill it.
+fn _katachi_place_flat(m: *KatachiMesh, c: *KatachiChoice, base, from, to, axis): i64 {
+    var at: f64[2];
+    for (var i = from; i < to; i = i + 1) {
+        var f: *_KatachiFace = _katachi_placed(m, c, base, i);
+        for (var k = f.first; k < f.first + f.count; k = k + 1) {
+            var a: *_KatachiCorner = _katachi_corner_at(m, k);
+            _katachi_seen(_katachi_vertex_at(m, a.vertex), axis, 1.0, &at);
+            a.u = at[0];
+            a.v = at[1];
+        }
+    }
+    return _katachi_place_fit(m, c, base, from, to, 0.0, 0.0, 1.0, 1.0);
+}
+
+# Lays the texture on face `f` straight from the side it looks to most, `size` metres to its width.
+fn _katachi_place_box(m: *KatachiMesh, f: *_KatachiFace, size: f64): i64 {
+    var at: f64[2];
+    var normal: f64[3];
+    if (_katachi_face_normal(m, f, &normal) == 0) { return 0; }
+    var axis = 0;
+    for (var j = 1; j < 3; j = j + 1) {
+        var here: f64 = f64_abs(normal[j]);
+        var best: f64 = f64_abs(normal[axis]);
+        if (here > best) { axis = j; }
+    }
+    var side: f64 = 1.0;
+    if (normal[axis] < 0.0) { side = -1.0; }
+    for (var i = f.first; i < f.first + f.count; i = i + 1) {
+        var c: *_KatachiCorner = _katachi_corner_at(m, i);
+        _katachi_seen(_katachi_vertex_at(m, c.vertex), axis, side, &at);
+        c.u = at[0] / size + 0.0;
+        c.v = at[1] / size + 0.0;
+    }
+    return 1;
+}
+
+# 1 when these can be the sides of a rectangle in a texture, or 0 with an error noted.
+fn _katachi_place_ok(m: *KatachiMesh, left: f64, top: f64, right: f64, bottom: f64): i64 {
+    if (_katachi_near(left) * _katachi_near(top) * _katachi_near(right) * _katachi_near(bottom) == 1) { return 1; }
+    _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+    return 0;
+}
+
+# ── whole parts ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Stretches the places of `part`, or of each part for KATACHI_ALL, so that they fill the rectangle from (left, top) to
+# (right, bottom). left may lie to the right of right, which mirrors them. A rectangle without width or height gives
+# every corner the same color. An error code.
+fn katachi_uv_fit(m: *KatachiMesh, part, left: f64, top: f64, right: f64, bottom: f64): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
+    if (_katachi_place_ok(m, left, top, right, bottom) == 0) { return m.error; }
+    for (var id = from[0]; id <= to[0]; id = id + 1) {
+        if (_katachi_is_part(m, id) == 0) { continue; }
+        var p: *_KatachiPart = _katachi_part_at(m, id);
+        _katachi_place_fit(m, 0, p.first_face, 0, p.faces, left, top, right, bottom);
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Lays the texture on `part` as a slide projector would that stands far out on `axis`, on its positive side: what it
+# shines on fills it. Faces that look away get it mirrored. An error code.
+fn katachi_uv_flat(m: *KatachiMesh, part, axis): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
+    if (axis < KATACHI_X || axis > KATACHI_Z) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    for (var id = from[0]; id <= to[0]; id = id + 1) {
+        if (_katachi_is_part(m, id) == 0) { continue; }
+        var p: *_KatachiPart = _katachi_part_at(m, id);
+        _katachi_place_flat(m, 0, p.first_face, 0, p.faces, axis);
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Lays the texture on each face of `part` straight from the side it looks to most, `size` metres to one width of the
+# texture. It repeats, and the right way around on every side: for wood, stone and the like.
+fn katachi_uv_box(m: *KatachiMesh, part, size: f64): i64 {
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_which(m, part, &from, &to) == 0) { return m.error; }
+    if (_katachi_length(m, size) == 0) { return m.error; }
+    for (var id = from[0]; id <= to[0]; id = id + 1) {
+        var p: *_KatachiPart = _katachi_part_at(m, id);
+        for (var k = 0; k < p.faces; k = k + 1) {
+            _katachi_place_box(m, _katachi_face_at(m, p.first_face + k), size);
+        }
+    }
+    return m.error;
+}
+
+# ── chosen faces ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The number in the mesh of the first face of the choice's part, when it is a choice of faces and `how` is KATACHI_BLOCK
+# or KATACHI_EACH: or -1 with an error noted.
+fn _katachi_placed_base(m: *KatachiMesh, c: *KatachiChoice, how): i64 {
+    if (_katachi_choice_ok(m, c, KATACHI_FACE) == 0) { return -1; }
+    if (how != KATACHI_BLOCK && how != KATACHI_EACH) {
+        _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+        return -1;
+    }
+    var p: *_KatachiPart = _katachi_part_at(m, c.part);
+    return p.first_face;
+}
+
+# Stretches the places of the chosen faces so that they fill the rectangle from (left, top) to (right, bottom), as
+# katachi_uv_fit does. `how` is KATACHI_BLOCK for all of them together, as one picture on several faces, or KATACHI_EACH
+# for every face by itself. An error code.
+fn katachi_uv_fit_chosen(m: *KatachiMesh, c: *KatachiChoice, how, left: f64, top: f64, right: f64,
+  bottom: f64): i64 {
+    var base = _katachi_placed_base(m, c, how);
+    if (base < 0 || _katachi_place_ok(m, left, top, right, bottom) == 0) { return m.error; }
+    var n = katachi_chosen(c);
+    if (how == KATACHI_BLOCK) { _katachi_place_fit(m, c, base, 0, n, left, top, right, bottom); }
+    else { for (var i = 0; i < n; i = i + 1) { _katachi_place_fit(m, c, base, i, i + 1, left, top, right, bottom); } }
+    return KATACHI_ERR_NONE;
+}
+
+# Lays the texture on the chosen faces along `axis`, as katachi_uv_flat does. `how` says whether they fill it together
+# or each by itself. An error code.
+fn katachi_uv_flat_chosen(m: *KatachiMesh, c: *KatachiChoice, how, axis): i64 {
+    var base = _katachi_placed_base(m, c, how);
+    if (base < 0) { return m.error; }
+    if (axis < KATACHI_X || axis > KATACHI_Z) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    var n = katachi_chosen(c);
+    if (how == KATACHI_BLOCK) { _katachi_place_flat(m, c, base, 0, n, axis); }
+    else { for (var i = 0; i < n; i = i + 1) { _katachi_place_flat(m, c, base, i, i + 1, axis); } }
+    return KATACHI_ERR_NONE;
+}
+
+# Lays the texture on the chosen faces, each from the side it looks to most, `size` metres to one width of it, as
+# katachi_uv_box does. An error code.
+fn katachi_uv_box_chosen(m: *KatachiMesh, c: *KatachiChoice, size: f64): i64 {
+    var base = _katachi_placed_base(m, c, KATACHI_EACH);
+    if (base < 0 || _katachi_length(m, size) == 0) { return m.error; }
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) { _katachi_place_box(m, _katachi_placed(m, c, base, i), size); }
+    return m.error;
+}
+
+# Moves the places of the faces `from` to `to` - 1 of the choice through the 2 × 2 matrix at `t`, seen from the middle
+# of all their corners, and then by (u, v). Only with `write` 1; else it only looks. 1, or 0 when one would land too far
+# away.
+fn _katachi_place_through(m: *KatachiMesh, c: *KatachiChoice, base, from, to, t: *f64, u: f64, v: f64, write): i64 {
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var n = 0;
+    for (var i = from; i < to; i = i + 1) {
+        var f: *_KatachiFace = _katachi_placed(m, c, base, i);
+        for (var k = f.first; k < f.first + f.count; k = k + 1) {
+            var a: *_KatachiCorner = _katachi_corner_at(m, k);
+            x = x + a.u;
+            y = y + a.v;
+            n = n + 1;
+        }
+    }
+    if (n > 0) {
+        x = x / f64_from(n);
+        y = y / f64_from(n);
+    }
+    for (var i = from; i < to; i = i + 1) {
+        var f: *_KatachiFace = _katachi_placed(m, c, base, i);
+        for (var k = f.first; k < f.first + f.count; k = k + 1) {
+            var a: *_KatachiCorner = _katachi_corner_at(m, k);
+            var p: f64 = t[0] * (a.u - x) + t[1] * (a.v - y) + x + u;
+            var q: f64 = t[2] * (a.u - x) + t[3] * (a.v - y) + y + v;
+            if (_katachi_near(p) == 0 || _katachi_near(q) == 0) { return 0; }
+            if (write == 0) { continue; }
+            a.u = p + 0.0;
+            a.v = q + 0.0;
+        }
+    }
+    return 1;
+}
+
+# The same for a whole choice, together or each face by itself: an error code, and then nothing has moved.
+fn _katachi_place_all(m: *KatachiMesh, c: *KatachiChoice, how, t: *f64, u: f64, v: f64): i64 {
+    var base = _katachi_placed_base(m, c, how);
+    if (base < 0) { return m.error; }
+    var n = katachi_chosen(c);
+    var step = 1;
+    if (how == KATACHI_BLOCK && n > 0) { step = n; }
+    for (var write = 0; write < 2; write = write + 1) {
+        for (var i = 0; i < n; i = i + step) {
+            if (_katachi_place_through(m, c, base, i, i + step, t, u, v, write) == 0) {
+                return _katachi_fail(m, KATACHI_ERR_SIZE, c.part, -1);
+            }
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Moves the places of the chosen faces in the texture by u to the right and v down, 1 being its whole width and height.
+# An error code.
+fn katachi_uv_move_chosen(m: *KatachiMesh, c: *KatachiChoice, u: f64, v: f64): i64 {
+    var t: f64[4];
+    t[0] = 1.0;
+    t[1] = 0.0;
+    t[2] = 0.0;
+    t[3] = 1.0;
+    return _katachi_place_all(m, c, KATACHI_BLOCK, &t, u, v);
+}
+
+# Turns the picture on the chosen faces by `degrees`, counter-clockwise for somebody who looks at them: so the grain of
+# wood runs another way. They keep their size, about the middle of all of them for a `how` of KATACHI_BLOCK, or each
+# about its own for KATACHI_EACH. The texture is taken as a square. An error code.
+fn katachi_uv_turn_chosen(m: *KatachiMesh, c: *KatachiChoice, how, degrees: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_near(degrees) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    var s: f64[1];
+    var q: f64[1];
+    var t: f64[4];
+    _katachi_sincos(degrees, &s, &q);
+    # The faces turn the other way than the picture on them, and v goes down.
+    t[0] = q[0];
+    t[1] = -s[0];
+    t[2] = s[0];
+    t[3] = q[0];
+    return _katachi_place_all(m, c, how, &t, 0.0, 0.0);
+}
+
+# Makes the picture on the chosen faces u times as wide and v times as high, about the middle of all of them or of each.
+# Less than 0 mirrors it. 0 is KATACHI_ERR_SIZE. An error code.
+fn katachi_uv_scale_chosen(m: *KatachiMesh, c: *KatachiChoice, how, u: f64, v: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_near(u) == 0 || _katachi_near(v) == 0 || u == 0.0 || v == 0.0) {
+        return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+    }
+    var t: f64[4];
+    t[0] = 1.0 / u;                                  # a picture twice as large needs half the place
+    t[1] = 0.0;
+    t[2] = 0.0;
+    t[3] = 1.0 / v;
+    return _katachi_place_all(m, c, how, &t, 0.0, 0.0);
 }
 
 # --- draft.cyr ---
@@ -6441,7 +6639,12 @@ fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, distance: f64
             }
         }
         if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, part, -1); }
-        else { _katachi_draft_put(m, part, d); }
+        elif (_katachi_draft_put(m, part, d) == 1) {
+            # What the plane misses is what it was. A face that is divided has other corners.
+            if (_katachi_draft_count(_katachi_cut_gone(&e)) > 0) { _katachi_renumbered(m, part, _KATACHI_NEW_ALL); }
+            elif (_katachi_draft_count(_katachi_cut_rest(&e)) > 0) { _katachi_renumbered(m, part, _KATACHI_NEW_EDGES); }
+            _katachi_choice_fresh(m, made);
+        }
         if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     }
     katachi_choice_drop(&rim);
@@ -6559,6 +6762,7 @@ fn katachi_delete_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoic
         made.what = KATACHI_EDGE;
     }
     if (_katachi_choice_ok(m, c, -1) == 0) { return m.error; }
+    _katachi_choice_fresh(m, made);
     if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
     var l: KatachiLinks;
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
@@ -6575,7 +6779,10 @@ fn katachi_delete_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoic
         if (left == 0) { _katachi_fail(m, KATACHI_ERR_EMPTY, c.part, -1); }
         elif (_katachi_delete_write(m, &l, gone, away, words, &d, made) != KATACHI_ERR_NONE) {
             _katachi_fail(m, d.bad, c.part, -1);
-        } else { _katachi_draft_put(m, c.part, &d); }
+        } elif (_katachi_draft_put(m, c.part, &d) == 1) {
+            _katachi_renumbered(m, c.part, _KATACHI_NEW_ALL);
+            _katachi_choice_fresh(m, made);
+        }
         fl_free(words);
     }
     _katachi_draft_drop(&d);
@@ -6882,6 +7089,7 @@ fn katachi_close_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice
         made.part = c.part;
     }
     if (_katachi_choice_ok(m, c, KATACHI_EDGE) == 0) { return m.error; }
+    _katachi_choice_fresh(m, made);
     if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
     var l: KatachiLinks;
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
@@ -6910,7 +7118,8 @@ fn katachi_close_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice
     for (var k = l.faces; k < _katachi_draft_count(d) && bad == KATACHI_ERR_NONE && made != 0; k = k + 1) {
         if (_katachi_choose(m, made, k, 0) == 0) { bad = KATACHI_ERR_MEMORY; }
     }
-    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, -1); } else { _katachi_draft_put(m, c.part, d); }
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, -1); }
+    elif (_katachi_draft_put(m, c.part, d) == 1) { _katachi_choice_fresh(m, made); }
     if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     if (seen != 0) { fl_free(seen); }
     _katachi_openings_drop(&o);
@@ -7328,7 +7537,10 @@ fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *
         }
     }
     if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, a.part, -1); }
-    else { _katachi_draft_put(m, a.part, _katachi_bridge_draft(&e)); }
+    elif (_katachi_draft_put(m, a.part, _katachi_bridge_draft(&e)) == 1) {
+        if (a.what == KATACHI_FACE || b.what == KATACHI_FACE) { _katachi_renumbered(m, a.part, _KATACHI_NEW_ALL); }
+        _katachi_choice_fresh(m, made);
+    }
     if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     _katachi_bridge_drop(&e);
     return m.error;
@@ -7431,6 +7643,7 @@ fn _katachi_bevel_mark(m: *KatachiMesh, c: *KatachiChoice, b: *_KatachiBevel): i
         many[x.vertex] = many[x.vertex] + 1;
     }
     near.part = c.part;
+    _katachi_choice_fresh(m, near);
     for (var k = 0; k < p.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
         var n = katachi_face_corners(m, c.part, k);
         var here = 0;
@@ -8101,6 +8314,7 @@ fn katachi_bevel_chosen(m: *KatachiMesh, c: *KatachiChoice, width: f64, steps, m
     }
     if (_katachi_choice_ok(m, c, 1) == 0 || _katachi_length(m, width) == 0) { return m.error; }
     if (steps < 1 || steps > KATACHI_MAX_BEVEL_STEPS) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
+    _katachi_choice_fresh(m, made);
     if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
     b.steps = steps;
     b.width = width;
@@ -8157,7 +8371,10 @@ fn katachi_bevel_chosen(m: *KatachiMesh, c: *KatachiChoice, width: f64, steps, m
         }
     }
     if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, face[0]); }
-    else { _katachi_draft_put(m, c.part, d); }
+    elif (_katachi_draft_put(m, c.part, d) == 1) {
+        _katachi_renumbered(m, c.part, _KATACHI_NEW_EDGES);
+        _katachi_choice_fresh(m, made);
+    }
     if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     if (patches != 0) { fl_free(patches); }
     _katachi_edit_drop(&e);
@@ -8437,7 +8654,7 @@ fn katachi_subdivide(m: *KatachiMesh, part, levels): i64 {
         memcpy(_katachi_draft_vertices(&d), _katachi_vertices(&own), sizeof(KatachiBuf));
         memcpy(_katachi_draft_corners(&d), _katachi_corners(&own), sizeof(KatachiBuf));
         memcpy(_katachi_draft_faces(&d), _katachi_faces(&own), sizeof(KatachiBuf));
-        _katachi_draft_put(m, part, &d);
+        if (_katachi_draft_put(m, part, &d) == 1) { _katachi_renumbered(m, part, _KATACHI_NEW_FACES); }
     } else { _katachi_fail(m, bad, part, which[0]); }
     katachi_drop(&own);
     return m.error;
@@ -9454,7 +9671,9 @@ fn katachi_weld(m: *KatachiMesh, part, near: f64): i64 {
         bad = _katachi_weld_faces(m, part, &w);
         if (bad == KATACHI_ERR_NONE) { bad = _katachi_weld_pairs(m, part, &w); }
         if (bad == KATACHI_ERR_NONE) { bad = _katachi_weld_write(m, part, &w, &d); }
-        if (bad == KATACHI_ERR_NONE) { _katachi_draft_put(m, part, &d); }
+        if (bad == KATACHI_ERR_NONE) {
+            if (_katachi_draft_put(m, part, &d) == 1) { _katachi_renumbered(m, part, _KATACHI_NEW_ALL); }
+        }
     }
     if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, part, -1); }
     _katachi_pool_drop(_katachi_weld_pool(&w));
@@ -10364,6 +10583,7 @@ fn katachi_unwrap(m: *KatachiMesh, seams: *KatachiChoice, stretch: f64, size: f6
         made.what = KATACHI_EDGE;
     }
     if (_katachi_choice_ok(m, seams, 1) == 0) { return m.error; }
+    _katachi_choice_fresh(m, made);
     if (!(stretch >= 1.0) || _katachi_near(stretch) == 0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     if (_katachi_length(m, size) == 0) { return m.error; }
     if (katachi_part_faces(m, seams.part) == 0) { return KATACHI_ERR_NONE; }
@@ -10401,7 +10621,7 @@ fn _katachi_net_seams(m: *KatachiMesh, n: *_KatachiNet, seams: *KatachiChoice, m
 # KATACHI_ALL: 2 f64 at `out`, where and in which direction it is least and most. Both are the same where a picture
 # isn't stretched. Triangles that have hardly an area don't count: rounding decides what theirs would be. 1, or 0 when
 # there is no such face, or one has no area, on the part or in the texture.
-fn katachi_uv_scale(m: *KatachiMesh, part, face, out: *f64): i64 {
+fn katachi_uv_size(m: *KatachiMesh, part, face, out: *f64): i64 {
     if (_katachi_is_part(m, part) == 0) { return 0; }
     var from = face;
     var to = face + 1;
@@ -13672,7 +13892,11 @@ fn _katachi_reduction_put(m: *KatachiMesh, r: *_KatachiReduction, from, to): i64
     if (ok == 1) { ok = _katachi_buf_room(cb, cb.len + corners, sizeof(_KatachiCorner)); }
     if (ok == 1) { ok = _katachi_buf_room(fb, fb.len + faces, sizeof(_KatachiFace)); }
     for (var part = from; part <= to && ok == 1; part = part + 1) {
-        ok = _katachi_draft_put(m, part, _katachi_reduction_new(drafts, part - from));
+        var d: *_KatachiDraft = _katachi_reduction_new(drafts, part - from);
+        var dv: *KatachiBuf = _katachi_draft_vertices(d);
+        var fewer = dv.len < katachi_part_vertices(m, part);         # else nothing of it was taken away
+        ok = _katachi_draft_put(m, part, d);
+        if (ok == 1 && fewer == 1) { _katachi_renumbered(m, part, _KATACHI_NEW_ALL); }
     }
     for (var part = from; part <= to && drafts != 0; part = part + 1) {
         _katachi_draft_drop(_katachi_reduction_new(drafts, part - from));
@@ -15109,8 +15333,11 @@ struct KatachiSight { eye: f64[3]; way: f64[3]; across: f64[3]; up: f64[3]; wide
 # vertex, where that is asked for. corner: the corner of the face where the edge starts, or that has the vertex; -1 for
 # a face. vertex: the number of the vertex in its part, or -1. at: the place on the face or the edge, 3 f64. far: how
 # far from the eye that is along the line. off: how far beside the line, from 0 in the middle of the circle to 1 at its
-# rim. behind: 1 when it is a face and seen from its back.
-struct KatachiHit { what; part; face; corner; vertex; behind; at: f64[3]; far: f64; off: f64; }
+# rim. behind: 1 when it is a face and seen from its back. u, v: where on the texture a face was hit, as
+# katachi_face_uv has it, for a program that paints there.
+struct KatachiHit {
+    what; part; face; corner; vertex; behind; at: f64[3]; far: f64; off: f64; u: f64; v: f64;
+}
 
 # A box around the triangles order[from] to order[to - 1] of a part. first: the number of the box around one half of
 # them, and the next one is around the other: or 0 when it isn't divided. deep: how many boxes it is in.
@@ -15556,6 +15783,7 @@ fn katachi_pick(w: *KatachiShow, s: *KatachiSight, what, hit: *KatachiHit): i64 
         var at: *f64 = _katachi_hit_place(hit);
         for (var k = 0; k < 3; k = k + 1) { at[k] = eye[k] + far[0] * way[k]; }
         hit.behind = _katachi_looks_away(_katachi_picked_place(q, t), way);
+        _katachi_pick_uv(q, t, at, hit);
         return 1;
     }
     hit.off = 2.0;                                   # more than anything that counts
@@ -15586,6 +15814,42 @@ fn katachi_pick(w: *KatachiShow, s: *KatachiSight, what, hit: *KatachiHit): i64 
     if (hit.face < 0) { return _katachi_pick_none(hit); }
     if (what == KATACHI_EDGE) { hit.vertex = -1; }
     return 1;
+}
+
+# Where the place `at` in triangle `t` lies in the texture: its corners' places, weighed by the areas across from them.
+fn _katachi_pick_uv(q: *KatachiShowPart, t, at: *f64, hit: *KatachiHit): i64 {
+    var p: *f64 = _katachi_picked_place(q, t);
+    var n: f64[3];
+    var x: f64[3];
+    var sum: f64 = 0.0;
+    _katachi_pick_area(p, p + 3, p + 6, &n);
+    for (var i = 0; i < 3; i = i + 1) {
+        _katachi_pick_area(at, p + 3 * ((i + 1) % 3), p + 3 * ((i + 2) % 3), &x);
+        var part: f64 = _katachi_dot(&x, &n);
+        var corner = q.vertices.ptr + KATACHI_SHOW_VERTEX * load64(q.cut.ptr + 24 * t + 8 * i);
+        hit.u = hit.u + part * f32_to(load32(corner + 24));
+        hit.v = hit.v + part * f32_to(load32(corner + 28));
+        sum = sum + part;
+    }
+    if (sum > 0.0) {
+        hit.u = hit.u / sum;
+        hit.v = hit.v / sum;
+    }
+    return 0;
+}
+
+# The cross product of b - a and c - a, at `out`: as long as twice the triangle's area.
+fn _katachi_pick_area(a: *f64, b: *f64, c: *f64, out: *f64): i64 {
+    var x: f64[3];
+    var y: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        x[k] = b[k] - a[k];
+        y[k] = c[k] - a[k];
+    }
+    out[0] = x[1] * y[2] - x[2] * y[1];
+    out[1] = x[2] * y[0] - x[0] * y[2];
+    out[2] = x[0] * y[1] - x[1] * y[0];
+    return 0;
 }
 
 # Empties the hit but for its kind: 0.

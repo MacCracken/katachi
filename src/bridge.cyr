@@ -405,7 +405,10 @@ fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *
         }
     }
     if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, a.part, -1); }
-    else { _katachi_draft_put(m, a.part, _katachi_bridge_draft(&e)); }
+    elif (_katachi_draft_put(m, a.part, _katachi_bridge_draft(&e)) == 1) {
+        if (a.what == KATACHI_FACE || b.what == KATACHI_FACE) { _katachi_renumbered(m, a.part, _KATACHI_NEW_ALL); }
+        _katachi_choice_fresh(m, made);
+    }
     if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
     _katachi_bridge_drop(&e);
     return m.error;
