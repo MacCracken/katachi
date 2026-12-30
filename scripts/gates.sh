@@ -90,6 +90,10 @@ part_hygiene() {
         <(sed -n '/^\[lib.solid\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_solid.cyr and [lib.solid] differ"
     diff <(cat src/lib.cyr src/lib_solid.cyr src/lib_steps.cyr | sed -n 's/^include "\(.*\)"$/\1/p') \
         <(sed -n '/^\[lib.steps\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_steps.cyr and [lib.steps] differ"
+    # The lists have every call of the table, so each is made with what a file gives it.
+    for name in $(grep -oE '_katachi_call\("[a-z0-9_]+"' src/calls.cyr | cut -d'"' -f2); do
+        grep -q "^do = \"$name\"" "${LISTS[@]}" || bad "no list has the step $name"
+    done
     # The guide has every name that the script renames, and nothing here has an old one.
     for name in $(sed -n '/^NAMES="/,/^"/p' scripts/rename.sh | grep -oE '^(katachi|KATACHI)[a-zA-Z0-9_]+' | grep -vE 'LAID|CUT_MORE'); do
         grep -q "\`$name\`" docs/guides/moving-to-0.6.md || bad "docs/guides/moving-to-0.6.md doesn't have $name"

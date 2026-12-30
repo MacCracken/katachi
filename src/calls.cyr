@@ -115,9 +115,12 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("vertex_to", "m part:part vertex:w x:n0 y:n0 z:n0", &katachi_vertex_to);
     _katachi_call("choose_faces", "m part:part name:choice+", &katachi_choose_faces);
     _katachi_call("choose_edges", "m part:part name:choice+", &katachi_choose_edges);
+    _katachi_call("choose_vertices", "m part:part name:choice+", &katachi_choose_vertices);
+    _katachi_call("choose_from", "m from:choice what:0face/edge/vertex name:choice+", &katachi_choose_from);
     _katachi_call("choose_bent", "m part:part degrees:n name:choice+", &katachi_choose_bent);
     _katachi_call("choose_border", "m faces:choice name:choice+", &katachi_choose_border);
-    _katachi_call("choose_these", "m part:part what:0face/edge these:ww # of:w name:choice+", &katachi_choose_these);
+    _katachi_call("choose_these", "m part:part what:0face/edge/vertex these:ww # of:w name:choice+",
+      &katachi_choose_these);
     _katachi_call("keep_looking", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_looking);
     _katachi_call("keep_running", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_running);
     _katachi_call("keep_bent", "m choice:choice from:n to:n", &katachi_keep_bent);
@@ -129,6 +132,10 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("paint_chosen", "m choice:choice material:material", &katachi_paint_chosen);
     _katachi_call("sharpen_chosen", "m choice:choice", &katachi_sharpen_chosen);
     _katachi_call("soften_chosen", "m choice:choice", &katachi_soften_chosen);
+    _katachi_call("move_chosen", "m choice:choice x:n0 y:n0 z:n0", &katachi_move_chosen);
+    _katachi_call("turn_chosen", "m choice:choice about:0middle/origin axis:0x/y/z degrees:n",
+      &katachi_turn_chosen);
+    _katachi_call("scale_chosen", "m choice:choice about:0middle/origin x:n1 y:n1 z:n1", &katachi_scale_chosen);
     _katachi_call("extrude_chosen", "m choice:choice how:0coat/block/each distance:n walls:choice+?",
       &katachi_extrude_chosen);
     _katachi_call("inset_chosen", "m choice:choice how:0coat/block/each width:n rim:choice+?", &katachi_inset_chosen);

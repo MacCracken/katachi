@@ -232,6 +232,9 @@ fn refuse(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
     katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
     refused(m, a, &c, KATACHI_ERR_CHOICE, "openings of two parts");
     katachi_choice_drop(&c);
+    katachi_choose_from(m, b, KATACHI_VERTEX, &c);
+    refused(m, a, &c, KATACHI_ERR_CHOICE, "an opening by its vertices");
+    katachi_choice_drop(&c);
     katachi_choose_faces(m, 1, &c);
     katachi_choice_without(m, &c, &c);
     refused(m, a, &c, KATACHI_ERR_OUTLINE, "nothing for the second one");

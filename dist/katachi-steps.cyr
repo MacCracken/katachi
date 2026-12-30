@@ -3432,7 +3432,7 @@ fn katachi_edge_bend(m: *KatachiMesh, l: *KatachiLinks, face, corner, out: *f64)
 
 # --- choose.cyr ---
 
-# choose.cyr — choosing faces or edges of a part by what they are like, and not by their numbers.
+# choose.cyr — choosing faces, edges or vertices of a part by what they are like, and not by their numbers.
 #
 #     var top: KatachiChoice;
 #     katachi_choose_faces(m, board, &top);            # all of them
@@ -3445,9 +3445,9 @@ fn katachi_edge_bend(m: *KatachiMesh, l: *KatachiLinks, face, corner, out: *f64)
 #
 # A choice holds numbers. The edits of src/edit.cyr give no face another one, so it names the same faces after them.
 # Those that were added later are not in it. Edges are named by the face and the corner where they start, and each is in
-# the choice once, by the first face that has it.
+# the choice once, by the first face that has it. Vertices are named by their numbers.
 
-# what: KATACHI_FACE or KATACHI_EDGE. list: a word for each, the face * 2^32 + the corner, in growing order.
+# what: a KatachiElement. list: a word for each, in growing order: the face * 2^32 + the corner, or the vertex.
 struct KatachiChoice { part; what; list: KatachiBuf; }
 
 const _KATACHI_HAIR = 0.000000001;                   # degrees by which an angle may miss its limit through rounding
@@ -3457,17 +3457,23 @@ fn _katachi_chosen(c: *KatachiChoice): *KatachiBuf { var p = c; return p + offse
 # Frees what the choice holds and leaves it empty.
 fn katachi_choice_drop(c: *KatachiChoice): i64 { return katachi_buf_drop(_katachi_chosen(c)); }
 
-# How many faces or edges are chosen.
+# How many faces, edges or vertices are chosen.
 #must_use
 fn katachi_chosen(c: *KatachiChoice): i64 {
     var b: *KatachiBuf = _katachi_chosen(c);
     return b.len;
 }
 
-# The face of number `i` of them, from 0, or -1. For an edge, the face that has it first.
+# Number `i` of the list, which has it.
+fn _katachi_chosen_word(c: *KatachiChoice, i): i64 {
+    var b: *KatachiBuf = _katachi_chosen(c);
+    return load64(b.ptr + 8 * i);
+}
+
+# The face of number `i` of them, from 0, or -1. For an edge, the face that has it first. A vertex has none.
 #must_use
 fn katachi_chosen_face(c: *KatachiChoice, i): i64 {
-    if (i < 0 || i >= katachi_chosen(c)) { return -1; }
+    if (i < 0 || i >= katachi_chosen(c) || c.what == KATACHI_VERTEX) { return -1; }
     var b: *KatachiBuf = _katachi_chosen(c);
     return load64(b.ptr + 8 * i) >> 32;
 }
@@ -3475,17 +3481,26 @@ fn katachi_chosen_face(c: *KatachiChoice, i): i64 {
 # The corner of that face where the edge starts, or -1. 0 for a face.
 #must_use
 fn katachi_chosen_corner(c: *KatachiChoice, i): i64 {
-    if (i < 0 || i >= katachi_chosen(c)) { return -1; }
+    if (i < 0 || i >= katachi_chosen(c) || c.what == KATACHI_VERTEX) { return -1; }
     var b: *KatachiBuf = _katachi_chosen(c);
     return load64(b.ptr + 8 * i) & 0xFFFFFFFF;
 }
 
+# The vertex of number `i` of them, by its number in the part, or -1 when this is no choice of vertices.
+#must_use
+fn katachi_chosen_vertex(c: *KatachiChoice, i): i64 {
+    if (i < 0 || i >= katachi_chosen(c) || c.what != KATACHI_VERTEX) { return -1; }
+    return _katachi_chosen_word(c, i);
+}
+
 # 1 when the face, or the edge that starts at that corner of it, is in the choice.
 #must_use
-fn _katachi_is_chosen(c: *KatachiChoice, face, corner): i64 {
+fn _katachi_is_chosen(c: *KatachiChoice, face, corner): i64 { return _katachi_has_word(c, (face << 32) + corner); }
+
+# 1 when the word `want` is in the list.
+fn _katachi_has_word(c: *KatachiChoice, want): i64 {
     var b: *KatachiBuf = _katachi_chosen(c);
     var list: *i64 = _katachi_i64s(b.ptr);
-    var want = (face << 32) + corner;
     var low = 0;
     var high = b.len;
     while (low < high) {
@@ -3501,7 +3516,7 @@ fn _katachi_choice_new(m: *KatachiMesh, part, what, c: *KatachiChoice): i64 {
     c.part = part;
     c.what = what;
     if (m.error != KATACHI_ERR_NONE) { return 0; }
-    if (what < KATACHI_FACE || what > KATACHI_EDGE) {
+    if (what < KATACHI_FACE || what > KATACHI_VERTEX) {
         _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
         return 0;
     }
@@ -3512,12 +3527,15 @@ fn _katachi_choice_new(m: *KatachiMesh, part, what, c: *KatachiChoice): i64 {
 
 # Adds a face or an edge at the end: 1, or 0 with an error noted.
 fn _katachi_choose(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
+    return _katachi_choose_word(m, c, (face << 32) + corner);
+}
+fn _katachi_choose_word(m: *KatachiMesh, c: *KatachiChoice, word): i64 {
     var p = _katachi_buf_add(_katachi_chosen(c), 1, 8);
     if (p == 0) {
         _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
         return 0;
     }
-    store64(p, (face << 32) + corner);
+    store64(p, word);
     return 1;
 }
 
@@ -3526,6 +3544,15 @@ fn katachi_choose_faces(m: *KatachiMesh, part, c: *KatachiChoice): i64 {
     if (_katachi_choice_new(m, part, 0, c) == 0) { return m.error; }
     for (var k = 0; k < katachi_part_faces(m, part); k = k + 1) {
         if (_katachi_choose(m, c, k, 0) == 0) { return m.error; }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Chooses all vertices of `part`, also those that no face has. An error code.
+fn katachi_choose_vertices(m: *KatachiMesh, part, c: *KatachiChoice): i64 {
+    if (_katachi_choice_new(m, part, KATACHI_VERTEX, c) == 0) { return m.error; }
+    for (var v = 0; v < katachi_part_vertices(m, part); v = v + 1) {
+        if (_katachi_choose_word(m, c, v) == 0) { return m.error; }
     }
     return KATACHI_ERR_NONE;
 }
@@ -3559,8 +3586,8 @@ fn katachi_choose_bent(m: *KatachiMesh, part, degrees: f64, c: *KatachiChoice): 
     return m.error;
 }
 
-# Begins a choice of faces or edges of `part` with nothing in it, for those that somebody picks one by one. `what` is
-# KATACHI_FACE or KATACHI_EDGE. An error code.
+# Begins a choice of faces, edges or vertices of `part` with nothing in it, for those that somebody picks one by one.
+# `what` is a KatachiElement. An error code.
 fn katachi_choose_none(m: *KatachiMesh, part, what, c: *KatachiChoice): i64 {
     _katachi_choice_new(m, part, what, c);
     return m.error;
@@ -3573,13 +3600,16 @@ fn katachi_choose_none(m: *KatachiMesh, part, what, c: *KatachiChoice): i64 {
 fn katachi_choose_these(m: *KatachiMesh, part, what, these: *i64, n, of, c: *KatachiChoice): i64 {
     if (_katachi_choice_new(m, part, what, c) == 0) { return m.error; }
     var step = 1 + (what == KATACHI_EDGE);
-    if (katachi_part_faces(m, part) != of || n < 0 || n % step != 0) {
+    var has = katachi_part_faces(m, part);
+    if (what == KATACHI_VERTEX) { has = katachi_part_vertices(m, part); }
+    if (has != of || n < 0 || n % step != 0) {
         return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
     }
     for (var i = 0; i < n && m.error == KATACHI_ERR_NONE; i = i + step) {
         var corner = 0;
         if (what == KATACHI_EDGE) { corner = these[i + 1]; }
-        katachi_choice_add(m, c, these[i], corner);
+        if (what == KATACHI_VERTEX) { _katachi_choice_put(m, c, these[i]); }
+        else { katachi_choice_add(m, c, these[i], corner); }
     }
     if (m.error != KATACHI_ERR_NONE) { katachi_choice_drop(c); }
     return m.error;
@@ -3606,8 +3636,8 @@ fn _katachi_edge_name(m: *KatachiMesh, part, face, corner): (i64, i64) {
     return (face, corner);
 }
 
-# Where a face, or the edge that starts at that corner of it, is in the choice or would have to be, and its word there:
-# or -1 and an error noted when the part has none.
+# Where a face, or the edge or the vertex at that corner of it, is in the choice or would have to be, and its word
+# there: or -1 and an error noted when the part has none.
 fn _katachi_choice_place(m: *KatachiMesh, c: *KatachiChoice, face, corner): (i64, i64) {
     if (_katachi_choice_ok(m, c, -1) == 0) { return (-1, 0); }
     if (c.what == KATACHI_FACE) { corner = 0; }
@@ -3616,18 +3646,35 @@ fn _katachi_choice_place(m: *KatachiMesh, c: *KatachiChoice, face, corner): (i64
         return (-1, 0);
     }
     if (c.what == KATACHI_EDGE) { face, corner = _katachi_edge_name(m, c.part, face, corner); }
-    var b: *KatachiBuf = _katachi_chosen(c);
     var word = (face << 32) + corner;
-    var i = 0;
-    while (i < b.len && load64(b.ptr + 8 * i) < word) { i = i + 1; }
-    return (i, word);
+    if (c.what == KATACHI_VERTEX) { word = katachi_face_vertex(m, c.part, face, corner); }
+    return (_katachi_word_place(c, word), word);
 }
 
-# Adds face `face` to the choice, or the edge that starts at its corner `corner`, by whichever of its two names. One
-# that is in it already stays in it once. An error code.
+# Where `word` is in the list, or would have to be.
+fn _katachi_word_place(c: *KatachiChoice, word): i64 {
+    var b: *KatachiBuf = _katachi_chosen(c);
+    var i = 0;
+    while (i < b.len && load64(b.ptr + 8 * i) < word) { i = i + 1; }
+    return i;
+}
+
+# Adds face `face` to the choice, or the edge that starts at its corner `corner`, by whichever of its two names, or the
+# vertex at that corner. katachi_pick gives both numbers. One that is in it already stays in it once. An error code.
 fn katachi_choice_add(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
     var i, word = _katachi_choice_place(m, c, face, corner);
     if (i < 0) { return m.error; }
+    return _katachi_word_add(m, c, i, word);
+}
+
+# Adds vertex `v` to a choice of vertices, by its number: an error code.
+fn _katachi_choice_put(m: *KatachiMesh, c: *KatachiChoice, v): i64 {
+    if (v < 0 || v >= katachi_part_vertices(m, c.part)) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    return _katachi_word_add(m, c, _katachi_word_place(c, v), v);
+}
+
+# Puts `word` to place `i` of the list, unless it is there: an error code.
+fn _katachi_word_add(m: *KatachiMesh, c: *KatachiChoice, i, word): i64 {
     var b: *KatachiBuf = _katachi_chosen(c);
     if (i < b.len) { if (load64(b.ptr + 8 * i) == word) { return KATACHI_ERR_NONE; } }
     if (_katachi_buf_room(b, b.len + 1, 8) == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
@@ -3636,7 +3683,7 @@ fn katachi_choice_add(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Takes that face or edge out of the choice again. One that isn't in it is no error. An error code.
+# Takes that face, edge or vertex out of the choice again. One that isn't in it is no error. An error code.
 fn katachi_choice_take(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64 {
     var i, word = _katachi_choice_place(m, c, face, corner);
     if (i < 0) { return m.error; }
@@ -3673,8 +3720,9 @@ fn _katachi_first_name(m: *KatachiMesh, l: *KatachiLinks, part, face, corner): i
 }
 
 # Chooses the edges around the chosen faces: those with one of these faces on the one side, and another face or none on
-# the other. An error code.
+# the other. `c` is another record than `faces`. An error code.
 fn katachi_choose_border(m: *KatachiMesh, faces: *KatachiChoice, c: *KatachiChoice): i64 {
+    if (c == faces) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
     var l: KatachiLinks;
     var part = faces.part;
     if (_katachi_choice_new(m, part, 1, c) == 0) { return m.error; }
@@ -3694,6 +3742,88 @@ fn katachi_choose_border(m: *KatachiMesh, faces: *KatachiChoice, c: *KatachiChoi
     return m.error;
 }
 
+# ── from one kind to another ────────────────────────────────────────────────────────────────────────────────────────
+
+# Chooses faces, edges or vertices, as `what` says, a KatachiElement, that belong to those in `from`. Of a larger thing
+# that is all of the smaller ones: the edges or vertices of the chosen faces, and the ends of the chosen edges. Of a
+# smaller one it is what is chosen all around: faces with all of their edges or vertices, and edges with both ends. `c`
+# is another record than `from`. An error code.
+fn katachi_choose_from(m: *KatachiMesh, from: *KatachiChoice, what, c: *KatachiChoice): i64 {
+    if (c == from) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    var l: KatachiLinks;
+    var part = from.part;
+    if (_katachi_choice_new(m, part, what, c) == 0 || _katachi_choice_ok(m, from, -1) == 0) { return m.error; }
+    if (what == from.what) { return katachi_choice_with(m, c, from); }
+    if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) { return m.error; }
+    # A word for each vertex, 1 when it belongs to one of them, and then one for each corner, 1 when the edge does that
+    # starts there.
+    var points = katachi_part_vertices(m, part);
+    var marks: *i64 = _katachi_i64s(_katachi_words(points + l.corners + 1));
+    if (marks == 0) { _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); } else {
+        _katachi_mark_vertices(m, from, marks);
+        _katachi_mark_edges(m, from, &l, marks, marks + points);
+        for (var k = 0; k < l.faces && what == KATACHI_FACE && m.error == KATACHI_ERR_NONE; k = k + 1) {
+            var whole = 1;
+            for (var i = 0; i < katachi_face_corners(m, part, k); i = i + 1) {
+                if (from.what == KATACHI_EDGE) { whole = whole * marks[points + _katachi_link(&l, k, i)]; }
+                else { whole = whole * marks[katachi_face_vertex(m, part, k, i)]; }
+            }
+            if (whole == 1) { _katachi_choose(m, c, k, 0); }
+        }
+        for (var k = 0; k < l.faces && what == KATACHI_EDGE && m.error == KATACHI_ERR_NONE; k = k + 1) {
+            for (var i = 0; i < katachi_face_corners(m, part, k) && m.error == KATACHI_ERR_NONE; i = i + 1) {
+                if (marks[points + _katachi_link(&l, k, i)] == 1 && _katachi_first_name(m, &l, part, k, i) == 1) {
+                    _katachi_choose(m, c, k, i);
+                }
+            }
+        }
+        for (var v = 0; v < points && what == KATACHI_VERTEX && m.error == KATACHI_ERR_NONE; v = v + 1) {
+            if (marks[v] == 1) { _katachi_choose_word(m, c, v); }
+        }
+        fl_free(marks);
+    }
+    katachi_links_drop(&l);
+    return m.error;
+}
+
+# Marks at `edges`, a word for each corner of the part, the edges that belong to what is chosen: those of its faces, its
+# edges themselves by every name they have, or those with both ends among its vertices, which are marked at `ends`.
+fn _katachi_mark_edges(m: *KatachiMesh, c: *KatachiChoice, l: *KatachiLinks, ends: *i64, edges: *i64): i64 {
+    for (var k = 0; k < l.faces; k = k + 1) {
+        var n = katachi_face_corners(m, c.part, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var is = 0;
+            if (c.what == KATACHI_VERTEX) {
+                is = ends[katachi_face_vertex(m, c.part, k, i)] * ends[katachi_face_vertex(m, c.part, k, (i + 1) % n)];
+            } elif (c.what == KATACHI_FACE) { is = _katachi_is_chosen(c, k, 0); }
+            else {
+                var face = k;
+                var corner = i;
+                var many = katachi_edge_faces(l, k, i);
+                if (many == 2) {
+                    var other, at = katachi_across(l, k, i);
+                    if (other < k || (other == k && at < i)) {
+                        face = other;
+                        corner = at;
+                    }
+                } elif (many > 2) { face, corner = _katachi_edge_name(m, c.part, k, i); }
+                is = _katachi_is_chosen(c, face, corner);
+            }
+            if (is == 0) { continue; }
+            edges[_katachi_link(l, k, i)] = 1;
+            if (c.what != KATACHI_FACE) { continue; }
+            # An edge may have its first name in a face that isn't chosen.
+            var other, at = katachi_across(l, k, i);
+            if (other >= 0) { edges[_katachi_link(l, other, at)] = 1; }
+            elif (katachi_edge_faces(l, k, i) > 2) {
+                other, at = _katachi_edge_name(m, c.part, k, i);
+                edges[_katachi_link(l, other, at)] = 1;
+            }
+        }
+    }
+    return 0;
+}
+
 # ── conditions ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1 when the choice is one of `what`, a KatachiElement or -1 for any, and its part has all of them; or 0 with an error
@@ -3702,6 +3832,10 @@ fn _katachi_choice_ok(m: *KatachiMesh, c: *KatachiChoice, what): i64 {
     if (m.error != KATACHI_ERR_NONE) { return 0; }
     var ok = (what == -1 || c.what == what) && c.part >= 1 && c.part <= katachi_parts(m);
     for (var i = 0; ok == 1 && i < katachi_chosen(c); i = i + 1) {
+        if (c.what == KATACHI_VERTEX) {
+            ok = katachi_chosen_vertex(c, i) < katachi_part_vertices(m, c.part);
+            continue;
+        }
         ok = katachi_chosen_corner(c, i) < katachi_face_corners(m, c.part, katachi_chosen_face(c, i));
     }
     if (ok == 1) { return 1; }
@@ -3749,9 +3883,10 @@ fn _katachi_chosen_ends(m: *KatachiMesh, c: *KatachiChoice, i): (i64, i64) {
     return (_katachi_corner_vertex(m, f.first + corner), _katachi_corner_vertex(m, _katachi_next(f, f.first + corner)));
 }
 
-# The middle of number `i` of the choice: 3 f64 at `out`.
+# The middle of number `i` of the choice, or where that vertex is: 3 f64 at `out`.
 fn _katachi_chosen_middle(m: *KatachiMesh, c: *KatachiChoice, i, out: *f64): i64 {
     if (c.what == KATACHI_FACE) { return katachi_face_middle(m, c.part, katachi_chosen_face(c, i), out); }
+    if (c.what == KATACHI_VERTEX) { return katachi_vertex_place(m, c.part, katachi_chosen_vertex(c, i), out); }
     var a, b = _katachi_chosen_ends(m, c, i);
     hvec3d_add(out, _katachi_vertex_at(m, a), _katachi_vertex_at(m, b));
     hvec3d_div(out, out, 2.0);
@@ -3943,8 +4078,8 @@ fn katachi_keep_open(m: *KatachiMesh, c: *KatachiChoice): i64 {
     return _katachi_kept(c, n);
 }
 
-# Keeps the faces or edges whose middle lies in the box from `low` to `high`, 3 f64 each, or on its sides, where a
-# thousand-millionth of the largest of these numbers is no matter. An error code.
+# Keeps the faces, edges or vertices whose middle lies in the box from `low` to `high`, 3 f64 each, or on its sides,
+# where a thousand-millionth of the largest of these numbers is no matter. An error code.
 fn katachi_keep_within(m: *KatachiMesh, c: *KatachiChoice, low: *f64, high: *f64): i64 {
     var at: f64[3];
     var hair: f64 = 0.0;
@@ -3969,8 +4104,8 @@ fn katachi_keep_within(m: *KatachiMesh, c: *KatachiChoice, low: *f64, high: *f64
     return _katachi_kept(c, n);
 }
 
-# Keeps the faces or edges whose middle lies farthest in the direction (x, y, z): the topmost for (0, 1, 0), whatever
-# the height is. All that lie as far, but for a thousand-millionth of the largest place, stay. An error code.
+# Keeps the faces, edges or vertices whose middle lies farthest in the direction (x, y, z): the topmost for (0, 1, 0),
+# whatever the height is. All that lie as far, but for a thousand-millionth of the largest place, stay. An error code.
 fn katachi_keep_farthest(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64): i64 {
     var way: f64[3];
     var at: f64[3];
@@ -4008,9 +4143,7 @@ fn katachi_choice_without(m: *KatachiMesh, c: *KatachiChoice, other: *KatachiCho
     if (_katachi_alike(m, c, other) == 0) { return m.error; }
     var n = 0;
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
-        if (_katachi_is_chosen(other, katachi_chosen_face(c, i), katachi_chosen_corner(c, i)) == 0) {
-            n = _katachi_stay(c, n, i);
-        }
+        if (_katachi_has_word(other, _katachi_chosen_word(c, i)) == 0) { n = _katachi_stay(c, n, i); }
     }
     return _katachi_kept(c, n);
 }
@@ -4031,7 +4164,7 @@ fn katachi_choice_with(m: *KatachiMesh, c: *KatachiChoice, other: *KatachiChoice
         if (k < b.len) { y = load64(b.ptr + 8 * k); }
         var next = x;
         if (y < x) { next = y; }
-        if (_katachi_choose(m, &both, next >> 32, next & 0xFFFFFFFF) == 0) {
+        if (_katachi_choose_word(m, &both, next) == 0) {
             katachi_choice_drop(&both);
             return m.error;
         }
@@ -4084,6 +4217,145 @@ fn katachi_soften_chosen(m: *KatachiMesh, c: *KatachiChoice): i64 {
     }
     katachi_links_drop(&l);
     return KATACHI_ERR_NONE;
+}
+
+# --- reshape.cyr ---
+
+# reshape.cyr — moving, turning and scaling what is chosen, as a hand does it in a window.
+#
+#     katachi_move_chosen(m, &top, 0.0, -0.4, 0.0);                       # a box gets lower
+#     katachi_scale_chosen(m, &top, KATACHI_MIDDLE, 0.5, 1.0, 0.5);       # ...and narrower towards its top
+#
+# The vertices of the chosen faces, edges or vertices go somewhere else, each once, and everything that hangs on them
+# goes along. Nothing is added and nothing gets another number; faces keep their corners, their places in the texture
+# and their marks. That is what sets these calls apart from the edits of src/edit.cyr, which make new faces.
+#
+# A hand may do what it likes. A face that ends up without an area, or a part turned inside out, is no error here:
+# katachi_check names it. While somebody drags a corner across an edge, the model has to go on and be seen.
+
+# What turning and scaling go by. Codes are append-only.
+enum KatachiAbout {
+    KATACHI_MIDDLE = 0;              # the mean of all places that are moved
+    KATACHI_ORIGIN = 1;              # the origin, as for a whole part
+}
+
+# Marks at `marks`, a word for each vertex of the choice's part, those of what is chosen: how many they are. The choice
+# has to fit.
+fn _katachi_mark_vertices(m: *KatachiMesh, c: *KatachiChoice, marks: *i64): i64 {
+    var many = 0;
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        var face = katachi_chosen_face(c, i);
+        var n = 1;                                   # so many vertices belong to this one
+        if (c.what == KATACHI_EDGE) { n = 2; }
+        if (c.what == KATACHI_FACE) { n = katachi_face_corners(m, c.part, face); }
+        for (var k = 0; k < n; k = k + 1) {
+            var v = katachi_chosen_vertex(c, i);
+            if (c.what == KATACHI_FACE) { v = katachi_face_vertex(m, c.part, face, k); }
+            if (c.what == KATACHI_EDGE) {
+                var corner = (katachi_chosen_corner(c, i) + k) % katachi_face_corners(m, c.part, face);
+                v = katachi_face_vertex(m, c.part, face, corner);
+            }
+            many = many + (marks[v] == 0);
+            marks[v] = 1;
+        }
+    }
+    return many;
+}
+
+# Moves the vertices of what is chosen through the 3 × 3 matrix at `t`, seen from the middle of them or from the origin,
+# and then by `by`, 3 f64. Nothing moves when one would land too far away. An error code.
+fn _katachi_reshape(m: *KatachiMesh, c: *KatachiChoice, about, t: *f64, by: *f64): i64 {
+    if (_katachi_choice_ok(m, c, -1) == 0) { return m.error; }
+    if (about != KATACHI_MIDDLE && about != KATACHI_ORIGIN) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    var p: *_KatachiPart = _katachi_part_at(m, c.part);
+    var marks: *i64 = _katachi_i64s(_katachi_words(p.vertices + 1));
+    if (marks == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    var many = _katachi_mark_vertices(m, c, marks);
+    var o: f64[3];
+    hvec3d_set(&o, 0.0, 0.0, 0.0);
+    if (about == KATACHI_MIDDLE && many > 0) {
+        for (var i = 0; i < p.vertices; i = i + 1) {
+            if (marks[i] == 1) { hvec3d_add(&o, &o, _katachi_vertex_at(m, p.first_vertex + i)); }
+        }
+        hvec3d_div(&o, &o, f64_from(many));
+    }
+    for (var pass = 0; pass < 2; pass = pass + 1) {
+        for (var i = 0; i < p.vertices; i = i + 1) {
+            if (marks[i] == 0) { continue; }
+            var v: *_KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
+            var a: f64 = v.x - o[0];
+            var b: f64 = v.y - o[1];
+            var d: f64 = v.z - o[2];
+            var x: f64 = t[0] * a + t[1] * b + t[2] * d + o[0] + by[0];
+            var y: f64 = t[3] * a + t[4] * b + t[5] * d + o[1] + by[1];
+            var z: f64 = t[6] * a + t[7] * b + t[8] * d + o[2] + by[2];
+            if (pass == 1) {
+                v.x = x + 0.0;
+                v.y = y + 0.0;
+                v.z = z + 0.0;
+            } elif (_katachi_near(x) == 0 || _katachi_near(y) == 0 || _katachi_near(z) == 0) {
+                fl_free(marks);
+                return _katachi_fail(m, KATACHI_ERR_SIZE, c.part, -1);
+            }
+        }
+    }
+    fl_free(marks);
+    return KATACHI_ERR_NONE;
+}
+
+# The matrix that has x, y and z on its diagonal, at `t`.
+fn _katachi_diagonal(t: *f64, x: f64, y: f64, z: f64): i64 {
+    memset(t, 0, 72);
+    t[0] = x;
+    t[4] = y;
+    t[8] = z;
+    return 0;
+}
+
+# Moves the chosen faces, edges or vertices by (x, y, z) metres. What hangs on them stretches. An error code.
+fn katachi_move_chosen(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64): i64 {
+    var t: f64[9];
+    var by: f64[3];
+    _katachi_diagonal(&t, 1.0, 1.0, 1.0);
+    hvec3d_set(&by, x, y, z);
+    return _katachi_reshape(m, c, KATACHI_ORIGIN, &t, &by);
+}
+
+# Turns them by `degrees` about an axis that runs along KATACHI_X, KATACHI_Y or KATACHI_Z: counter-clockwise for someone
+# the axis points at. `about` is a KatachiAbout and says through what it goes: with KATACHI_MIDDLE they stay where they
+# are. An error code.
+fn katachi_turn_chosen(m: *KatachiMesh, c: *KatachiChoice, about, axis, degrees: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (_katachi_near(degrees) == 0 || axis < KATACHI_X || axis > KATACHI_Z) {
+        return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+    }
+    var s: f64[1];
+    var q: f64[1];
+    var t: f64[9];
+    var by: f64[3];
+    _katachi_sincos(degrees, &s, &q);
+    memset(&t, 0, 72);
+    memset(&by, 0, 24);
+    var a = (axis + 1) % 3;                          # the turn goes from axis a towards axis b
+    var b = (axis + 2) % 3;
+    t[axis * 4] = 1.0;
+    t[a * 4] = q[0];
+    t[b * 4] = q[0];
+    t[a * 3 + b] = -s[0];
+    t[b * 3 + a] = s[0];
+    return _katachi_reshape(m, c, about, &t, &by);
+}
+
+# Makes them x, y and z times as large along the axes, seen from what `about` says, a KatachiAbout. 0 puts all of them
+# into one plane, which makes flat what isn't quite; less than 0 is KATACHI_ERR_SIZE. An error code.
+fn katachi_scale_chosen(m: *KatachiMesh, c: *KatachiChoice, about, x: f64, y: f64, z: f64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (!(x >= 0.0 && y >= 0.0 && z >= 0.0)) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    var t: f64[9];
+    var by: f64[3];
+    _katachi_diagonal(&t, x, y, z);
+    memset(&by, 0, 24);
+    return _katachi_reshape(m, c, about, &t, &by);
 }
 
 # --- edit.cyr ---
@@ -6513,7 +6785,9 @@ fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *
         made.part = a.part;
     }
     if (_katachi_choice_ok(m, a, -1) == 0 || _katachi_choice_ok(m, b, -1) == 0) { return m.error; }
-    if (a.part != b.part) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (a.part != b.part || a.what == KATACHI_VERTEX || b.what == KATACHI_VERTEX) {
+        return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
+    }
     if (katachi_chosen(a) == 0 || katachi_chosen(b) == 0) { return _katachi_fail(m, KATACHI_ERR_OUTLINE, a.part, -1); }
     var l: *KatachiLinks = _katachi_bridge_links(&e);
     if (katachi_links(m, a.part, l) != KATACHI_ERR_NONE) { return m.error; }
@@ -18277,9 +18551,12 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("vertex_to", "m part:part vertex:w x:n0 y:n0 z:n0", &katachi_vertex_to);
     _katachi_call("choose_faces", "m part:part name:choice+", &katachi_choose_faces);
     _katachi_call("choose_edges", "m part:part name:choice+", &katachi_choose_edges);
+    _katachi_call("choose_vertices", "m part:part name:choice+", &katachi_choose_vertices);
+    _katachi_call("choose_from", "m from:choice what:0face/edge/vertex name:choice+", &katachi_choose_from);
     _katachi_call("choose_bent", "m part:part degrees:n name:choice+", &katachi_choose_bent);
     _katachi_call("choose_border", "m faces:choice name:choice+", &katachi_choose_border);
-    _katachi_call("choose_these", "m part:part what:0face/edge these:ww # of:w name:choice+", &katachi_choose_these);
+    _katachi_call("choose_these", "m part:part what:0face/edge/vertex these:ww # of:w name:choice+",
+      &katachi_choose_these);
     _katachi_call("keep_looking", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_looking);
     _katachi_call("keep_running", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_running);
     _katachi_call("keep_bent", "m choice:choice from:n to:n", &katachi_keep_bent);
@@ -18291,6 +18568,10 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("paint_chosen", "m choice:choice material:material", &katachi_paint_chosen);
     _katachi_call("sharpen_chosen", "m choice:choice", &katachi_sharpen_chosen);
     _katachi_call("soften_chosen", "m choice:choice", &katachi_soften_chosen);
+    _katachi_call("move_chosen", "m choice:choice x:n0 y:n0 z:n0", &katachi_move_chosen);
+    _katachi_call("turn_chosen", "m choice:choice about:0middle/origin axis:0x/y/z degrees:n",
+      &katachi_turn_chosen);
+    _katachi_call("scale_chosen", "m choice:choice about:0middle/origin x:n1 y:n1 z:n1", &katachi_scale_chosen);
     _katachi_call("extrude_chosen", "m choice:choice how:0coat/block/each distance:n walls:choice+?",
       &katachi_extrude_chosen);
     _katachi_call("inset_chosen", "m choice:choice how:0coat/block/each width:n rim:choice+?", &katachi_inset_chosen);

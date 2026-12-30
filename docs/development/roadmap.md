@@ -109,7 +109,7 @@ together with everything else, and because they decide what a choice looks like.
 
 - [x] **8.1 Names and shapes of the calls are settled** (2026-12-30). A call says what it is about, one thing has one name, and `scripts/rename.sh` brings older projects along
       ([ADR 0032](../adr/0032-a-call-says-what-it-is-about.md), [guide](../guides/moving-to-0.6.md)). Materials, pictures and sliders can be read, which a window needs.
-- [ ] **8.2 Choosing vertices, and moving, turning and scaling what is chosen**: faces, edges or vertices.
+- [x] **8.2 Choosing vertices, and moving, turning and scaling what is chosen** (2026-12-30): faces, edges or vertices ([ADR 0033](../adr/0033-a-hand-is-believed.md)).
 - [ ] **8.3 Deleting chosen faces, and closing an opening.**
 - [ ] **8.4 Making two parts one, and joining vertices** that lie on each other.
 - [ ] **Release 0.6.0**

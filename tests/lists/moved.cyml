@@ -1,0 +1,115 @@
+# What a hand does: choosing by clicks, and moving, turning and scaling what is chosen.
+name = "moved"
+
+[[entries]]
+slider = "lean"
+value = 12
+low = -45
+high = 45
+
+[[entries]]
+do = "box"
+name = "block"
+width = 1
+height = 1
+depth = 1
+
+[[entries]]
+do = "choose_faces"
+part = "block"
+name = "top"
+
+[[entries]]
+do = "keep_looking"
+choice = "top"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "scale_chosen"
+choice = "top"
+about = "middle"
+x = 0.6
+z = 0.5
+---
+Narrower towards its top.
+
+[[entries]]
+do = "turn_chosen"
+choice = "top"
+about = "middle"
+axis = "x"
+degrees = "lean"
+
+[[entries]]
+do = "choose_from"
+from = "top"
+what = "vertex"
+name = "corners"
+
+[[entries]]
+do = "keep_farthest"
+choice = "corners"
+x = 1
+
+[[entries]]
+do = "move_chosen"
+choice = "corners"
+y = "0.1 + lean / 200"
+
+[[entries]]
+do = "cylinder"
+name = "log"
+radius = 0.4
+height = 1
+segments = 9
+
+[[entries]]
+do = "move"
+part = "log"
+x = 1.5
+
+[[entries]]
+do = "choose_vertices"
+part = "log"
+name = "ends"
+
+[[entries]]
+do = "keep_farthest"
+choice = "ends"
+y = 1
+
+[[entries]]
+do = "scale_chosen"
+choice = "ends"
+about = "middle"
+x = 0.5
+z = 0.5
+
+[[entries]]
+do = "choose_these"
+part = "log"
+what = "vertex"
+these = [0, 2]
+of = 18
+name = "clicked"
+---
+Two vertices, by their numbers.
+
+[[entries]]
+do = "move_chosen"
+choice = "clicked"
+y = -0.05
+
+[[entries]]
+do = "choose_from"
+from = "ends"
+what = "edge"
+name = "rim"
+
+[[entries]]
+do = "turn_chosen"
+choice = "rim"
+about = "origin"
+axis = "y"
+degrees = 5

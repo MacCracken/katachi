@@ -103,7 +103,7 @@ katachi_solid_drop(&s);
 
 A project that uses solids lists `dist/katachi-solid.cyr` instead of `dist/katachi.cyr`. It has everything of the other one.
 
-## Choosing faces and edges
+## Choosing faces, edges and vertices
 
 A face has a number in its part, but the number changes with the parameters: with one more side, the lid of a cylinder has another one. So choose by what the
 face is like. A choice begins with all faces, or all edges, and every condition takes some away.
@@ -123,10 +123,11 @@ katachi_choice_drop(&lid);
 
 | Begins with | |
 |---|---|
-| `katachi_choose_faces(m, part, &c)`, `katachi_choose_edges(m, part, &c)` | all of them |
+| `katachi_choose_faces(m, part, &c)`, `katachi_choose_edges`, `katachi_choose_vertices` | all of them |
 | `katachi_choose_bent(m, part, degrees, &c)` | the edges where the surface bends by so many degrees or more, outward or inward |
 | `katachi_choose_border(m, &faces, &c)` | the edges that have one of these faces on one side only |
-| `katachi_choose_none(m, part, what, &c)` | nothing. `what` is `KATACHI_FACE` or `KATACHI_EDGE`. `katachi_choice_add(m, &c, face, corner)` and `katachi_choice_take` put in and out what somebody clicked on |
+| `katachi_choose_none(m, part, what, &c)` | nothing. `what` is `KATACHI_FACE`, `KATACHI_EDGE` or `KATACHI_VERTEX`. `katachi_choice_add(m, &c, face, corner)` and `katachi_choice_take` put in and out what somebody clicked on |
+| `katachi_choose_from(m, &other, what, &c)` | what belongs to another choice: the edges or vertices of its faces, or the faces and edges that are chosen all around |
 
 | Keeps | |
 |---|---|
@@ -134,11 +135,11 @@ katachi_choice_drop(&lid);
 | `katachi_keep_running(m, &c, x, y, z, degrees)` | edges that run along it, either way |
 | `katachi_keep_bent(m, &c, from, to)` | edges where the surface bends by this many degrees: 0 is flat, 90 the edge of a box, -90 an inner corner |
 | `katachi_keep_open(m, &c)` | edges with a face on one side only |
-| `katachi_keep_within(m, &c, &low, &high)` | faces or edges whose middle lies in this box |
+| `katachi_keep_within(m, &c, &low, &high)` | faces, edges or vertices whose middle lies in this box |
 | `katachi_keep_farthest(m, &c, x, y, z)` | those that lie farthest in this direction: the topmost for (0, 1, 0) |
 
 `katachi_choice_with` adds another choice and `katachi_choice_without` takes one away. What is chosen can be painted or sharpened, and `katachi_chosen(&c)`,
-`katachi_chosen_face(&c, i)` and `katachi_chosen_corner(&c, i)` give it to you one by one, such as for a place in a texture:
+`katachi_chosen_face(&c, i)`, `katachi_chosen_corner(&c, i)` and `katachi_chosen_vertex(&c, i)` give it to you one by one, such as for a place in a texture:
 
 ```cyrius
 for (var i = 0; i < katachi_chosen(&c); i = i + 1) {
@@ -147,6 +148,24 @@ for (var i = 0; i < katachi_chosen(&c); i = i + 1) {
 ```
 
 It is no error when nothing is left. A choice names the same faces after an edit, too. Faces that were added later are not in it.
+
+## Moving what is chosen
+
+Chosen faces, edges or vertices can go somewhere else, and what hangs on them goes along:
+
+```cyrius
+katachi_move_chosen(m, &top, 0.0, -0.1, 0.0);                # the box is 10 cm lower
+katachi_scale_chosen(m, &top, KATACHI_MIDDLE, 0.5, 1.0, 0.5);        # and gets narrower towards its top
+```
+
+| Call | Does |
+|---|---|
+| `katachi_move_chosen(m, &c, x, y, z)` | moves them by so many metres |
+| `katachi_turn_chosen(m, &c, about, axis, degrees)` | turns them about an axis through their middle, `KATACHI_MIDDLE`, or through the origin, `KATACHI_ORIGIN` |
+| `katachi_scale_chosen(m, &c, about, x, y, z)` | makes them so many times as large. 0 puts them into one plane |
+
+Nothing is added and no number changes; that is the difference to pushing, which makes walls. These calls don't look at what comes of it: a corner that goes too far turns a face over or makes it flat, and `check` tells
+([ADR 0033](../adr/0033-a-hand-is-believed.md)). A side with more than three corners is only flat as long as they lie in one plane, so move all four or three of them.
 
 ## Pushing and insetting faces
 
@@ -187,7 +206,7 @@ picture is where it was. Edges are sharp where they bend by more than 30 degrees
 
 - The inset is too wide for the face, or the push turns a face over.
 - A wall would lie on its neighbour. The top of a box can't be pushed in along the sides, nor a step up along the wall beside it. Inset it first, push both sides of the corner out as a coat, or make the
-  box lower with `katachi_cut`.
+  box lower with `katachi_move_chosen`.
 - Two flat neighbours were pushed `KATACHI_EACH`, which would leave a gap of no width between them.
 - The faces bend so that a coat can't have one thickness, or a rim one width. That happens on irregular surfaces. `KATACHI_BLOCK` still pushes them, and `KATACHI_EACH` insets them.
 

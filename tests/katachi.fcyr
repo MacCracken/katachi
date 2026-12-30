@@ -395,6 +395,81 @@ fn subdivide(m: *KatachiMesh, part) {
     return 0;
 }
 
+var reshaped = 0;
+
+# 1 when everything in `a` is in `b`, too.
+fn inside(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice): i64 {
+    var rest: KatachiChoice;
+    memset(&rest, 0, sizeof(KatachiChoice));
+    rest.part = a.part;
+    rest.what = a.what;
+    if (katachi_choice_with(m, &rest, a) != KATACHI_ERR_NONE) { return 0; }
+    var ok = katachi_choice_without(m, &rest, b) == KATACHI_ERR_NONE && katachi_chosen(&rest) == 0;
+    katachi_choice_drop(&rest);
+    return ok;
+}
+
+# Moves, turns or scales some faces, edges or vertices. What is refused changes nothing. What is done moves what is
+# chosen and nothing else, and no face, corner, mark or place in the texture changes. From one kind to a smaller one and
+# back again loses nothing, and to a larger one and back adds nothing.
+fn reshape(m: *KatachiMesh, part) {
+    if (katachi_parts(m) == 0) { katachi_cylinder(m, "log", size(), size(), count()); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (below(8) > 0 && katachi_parts(m) > 0) { part = 1 + below(katachi_parts(m)); }
+    if (katachi_part_faces(m, part) > 200) { return 0; }
+    var c: KatachiChoice;
+    var d: KatachiChoice;
+    var e: KatachiChoice;
+    memset(&e, 0, sizeof(KatachiChoice));
+    var kind = below(3);
+    if (kind == KATACHI_FACE) { katachi_choose_faces(m, part, &c); }
+    if (kind == KATACHI_EDGE) { katachi_choose_edges(m, part, &c); }
+    if (kind == KATACHI_VERTEX) { katachi_choose_vertices(m, part, &c); }
+    if (below(4) > 0) { katachi_keep_farthest(m, &c, size() - size(), size() - size(), size() - size()); }
+    var other = below(3);
+    if (katachi_choose_from(m, &c, other, &d) == KATACHI_ERR_NONE) {
+        if (katachi_choose_from(m, &d, kind, &e) != KATACHI_ERR_NONE) { broken = broken + 1; }
+        if (other >= kind && inside(m, &c, &e) == 0) { broken = broken + 1; }
+        if (other <= kind && inside(m, &e, &c) == 0) { broken = broken + 1; }
+    }
+    katachi_choice_drop(&d);
+    katachi_choice_drop(&e);
+    var points = katachi_part_vertices(m, part);
+    var was: *f64 = _katachi_f64s(fl_alloc(24 * points + 32));
+    for (var v = 0; v < points; v = v + 1) { katachi_vertex_place(m, part, v, was + 3 * v); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    var before = mesh_sum(m);
+    var x: f64 = size() - size() / f64_from(1 + below(3));
+    var way = below(3);
+    var bad = 0;
+    if (way == 0) { bad = katachi_move_chosen(m, &c, x, size() - size(), 0.0); }
+    if (way == 1) { bad = katachi_turn_chosen(m, &c, below(2) + (below(30) == 0), below(3), x * 100.0); }
+    if (way == 2) { bad = katachi_scale_chosen(m, &c, below(2), x + size(), 1.0, f64_abs(x)); }
+    if (bad != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    } else {
+        reshaped = reshaped + 1;
+        katachi_choose_from(m, &c, KATACHI_VERTEX, &d);
+        for (var v = 0; v < points; v = v + 1) {
+            var at: f64[3];
+            katachi_vertex_place(m, part, v, &at);
+            if (memeq(&at, was + 3 * v, 24) != 1 && _katachi_has_word(&d, v) == 0) { broken = broken + 1; }
+            katachi_vertex_to(m, part, v, was[3 * v], was[3 * v + 1], was[3 * v + 2]);
+        }
+        if (mesh_sum(m) != before) { broken = broken + 1; }
+        for (var v = 0; v < points; v = v + 1) {
+            if (way == 0 && _katachi_has_word(&d, v) == 1) {
+                katachi_vertex_to(m, part, v, was[3 * v] + x, was[3 * v + 1], was[3 * v + 2]);
+            }
+        }
+        katachi_choice_drop(&d);
+    }
+    fl_free(was);
+    return katachi_choice_drop(&c);
+}
+
 var laid = 0;
 
 # 1 when a face of `part` has more corners than tests/pieces.cyr can count.
@@ -673,7 +748,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(57);
+    var k = below(61);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -690,7 +765,8 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 55) { light(m, part); }
+    if (k >= 57) { reshape(m, part); }
+    if (k >= 55 && k < 57) { light(m, part); }
     if (k >= 52 && k < 55) { reduce(m, part); }
     if (k >= 50 && k < 52) { pack(m); }
     if (k >= 47 && k < 50) { lay(m, part); }
@@ -1008,6 +1084,8 @@ fn main() {
     print(" bridges, ", 10);
     fmt_int(bevels);
     print(" bevels, ", 9);
+    fmt_int(reshaped);
+    print(" moved, ", 8);
     fmt_int(levels);
     print(" made finer, ", 13);
     fmt_int(laid);

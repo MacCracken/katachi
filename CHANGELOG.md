@@ -18,6 +18,9 @@ What a hand does in a window, and the names that stay.
   - Records that only the library uses begin with `_`.
 
 ### Added
+- **reshape** — `katachi_move_chosen`, `katachi_turn_chosen` and `katachi_scale_chosen` move chosen faces, edges or vertices, about their middle or the origin
+  ([ADR 0033](docs/adr/0033-a-hand-is-believed.md)).
+- **choose** — vertices can be chosen, by `katachi_choose_vertices`, by numbers or by clicks, and `katachi_choose_from` goes from faces to edges to vertices and back.
 - **material, image** — `katachi_material_at` and `katachi_image_at` read a material and a picture: what a window needs to draw them.
 - **params** — `katachi_param_at` reads a parameter or a slider by its number, with its range and its help, for a panel that shows them all.
 - **steps** — what `katachi_steps_explain` writes can be used as a text as it is: a 0 follows it.

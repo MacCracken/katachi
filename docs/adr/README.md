@@ -53,3 +53,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0030](0030-a-window-gets-numbers-of-its-own.md) | A window gets numbers of its own, quick and nearly the same, and only for what has changed | — |
 | [0031](0031-the-tool-believes-nothing-in-a-file.md) | The tool checks any .glb, believes nothing that is in it, and says what it is | — |
 | [0032](0032-a-call-says-what-it-is-about.md) | A call says what it is about, and one thing has one name | — |
+| [0033](0033-a-hand-is-believed.md) | What a hand moves goes where it says, and mistakes are found afterwards | — |

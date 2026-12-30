@@ -27,9 +27,10 @@
   [0025](../adr/0025-a-solid-becomes-a-closed-mesh.md) and [0026](../adr/0026-edges-are-where-two-sheets-meet.md)). [The bracket](../../examples/bracket.cyr) shows it. **katachi's half of M7 is done**, and that is 0.5.0:
   picking ([ADR 0027](../adr/0027-an-edge-is-picked-as-it-is-seen.md)), models as lists of steps whose changes can be taken back ([0028](../adr/0028-a-model-can-be-a-list-of-steps.md),
   [0029](../adr/0029-a-change-holds-what-comes-in-its-place.md)), triangles that keep up with a slider ([0030](../adr/0030-a-window-gets-numbers-of-its-own.md)), and the tool `katachi`
-  ([0031](../adr/0031-the-tool-believes-nothing-in-a-file.md)). [view/list.cyr](../../view/list.cyr) shows it without a window. **Next: 0.6.0**, what a hand does in a window (M8), of which 8.1, the names that stay, is done ([ADR 0032](../adr/0032-a-call-says-what-it-is-about.md)); then 0.9.0, hardening
+  ([0031](../adr/0031-the-tool-believes-nothing-in-a-file.md)). [view/list.cyr](../../view/list.cyr) shows it without a window. **Next: 0.6.0**, what a hand does in a window (M8), of which 8.1, the names that stay, and 8.2, moving what is chosen, are done
+  ([ADR 0032](../adr/0032-a-call-says-what-it-is-about.md), [0033](../adr/0033-a-hand-is-believed.md)); then 0.9.0, hardening
   ([roadmap](roadmap.md)).
-- Not possible yet: moving a face along its neighbours, to where they have grown or shrunk with it. Pushing the top of a box in along its sides is refused; a cut with a lid makes it lower.
+- Not possible yet: moving a face so that the sides beside it stay in their planes. `katachi_move_chosen` moves it, and they lean along.
 - `check` finds every mistake that the plan names, in models and in any `.glb`.
 
 ## Toolchain
@@ -42,8 +43,8 @@
 
 ## Tests
 
-- 35 suites with 2,776 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
-- 20 sample models, a table and 5 lists of steps, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- 36 suites with 2,835 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
+- 20 sample models, a table and 6 lists of steps, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
 - 4 fuzzers under poisoned memory: 6,000 damaged lists and 4,000 damaged files for the tool, 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions, 200 parts laid flat, 120 textures packed, 300 reductions and 160 lightings, and 1,280 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
   files for `katachi-view`'s reader

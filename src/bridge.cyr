@@ -355,7 +355,9 @@ fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *
         made.part = a.part;
     }
     if (_katachi_choice_ok(m, a, -1) == 0 || _katachi_choice_ok(m, b, -1) == 0) { return m.error; }
-    if (a.part != b.part) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (a.part != b.part || a.what == KATACHI_VERTEX || b.what == KATACHI_VERTEX) {
+        return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
+    }
     if (katachi_chosen(a) == 0 || katachi_chosen(b) == 0) { return _katachi_fail(m, KATACHI_ERR_OUTLINE, a.part, -1); }
     var l: *KatachiLinks = _katachi_bridge_links(&e);
     if (katachi_links(m, a.part, l) != KATACHI_ERR_NONE) { return m.error; }

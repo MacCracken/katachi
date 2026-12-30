@@ -1,0 +1,254 @@
+# reshape.tcyr — moving, turning and scaling chosen faces, edges and vertices. Volumes are those of the box, the frustum
+# and the pyramid that must come out, and places are worked out by hand.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+var had: *f64 = 0;                                   # where the vertices of the first part were
+
+# Notes where all vertices of the first part are.
+fn note(m: *KatachiMesh) {
+    if (had != 0) { fl_free(had); }
+    had = _katachi_f64s(fl_alloc(24 * katachi_part_vertices(m, 1) + 8));
+    for (var i = 0; i < katachi_part_vertices(m, 1); i = i + 1) { katachi_vertex_place(m, 1, i, had + 3 * i); }
+    return 0;
+}
+
+# How many vertices of the first part aren't where they were.
+fn moved(m: *KatachiMesh): i64 {
+    var n = 0;
+    var at: f64[3];
+    for (var i = 0; i < katachi_part_vertices(m, 1); i = i + 1) {
+        katachi_vertex_place(m, 1, i, &at);
+        n = n + (at[0] != had[3 * i] || at[1] != had[3 * i + 1] || at[2] != had[3 * i + 2]);
+    }
+    return n;
+}
+
+# A new box of 2 by 1 by 3 around (x, 0, 0), and what looks up in `c`.
+fn box(m: *KatachiMesh, c: *KatachiChoice, x: f64) {
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    katachi_move(m, 1, x, 0.0, 0.0);
+    look(m, c, 0.0, 1.0, 0.0);
+    return note(m);
+}
+
+# 1 when the first part is closed, in one piece, with 8 vertices and 6 faces, and has this volume.
+fn is_box(m: *KatachiMesh, volume: f64): i64 {
+    var k: Measure;
+    measure(m, 1, 1, &k);
+    return k.open == 0 && k.euler == 2 && katachi_part_vertices(m, 1) == 8 && katachi_part_faces(m, 1) == 6
+    && close(k.volume, volume, 1) == 1;
+}
+
+# 1 when some vertex of the first part is exactly at (x, y, z).
+fn is_at(m: *KatachiMesh, x: f64, y: f64, z: f64): i64 {
+    var at: f64[3];
+    for (var i = 0; i < katachi_part_vertices(m, 1); i = i + 1) {
+        katachi_vertex_place(m, 1, i, &at);
+        if (at[0] == x && at[1] == y && at[2] == z) { return 1; }
+    }
+    return 0;
+}
+
+# Asks for a movement that is refused with `code`, which has to change nothing. which: 0 moves, 1 turns, 2 scales.
+fn refused(m: *KatachiMesh, c: *KatachiChoice, which, about, axis, x: f64, code, what: cstring) {
+    var k: KatachiBuf;
+    keep(m, &k);
+    var got = 0;
+    if (which == 0) { got = katachi_move_chosen(m, c, 0.0, x, 0.0); }
+    if (which == 1) { got = katachi_turn_chosen(m, c, about, axis, x); }
+    if (which == 2) { got = katachi_scale_chosen(m, c, about, 1.0, x, 1.0); }
+    assert(got == code && katachi_error(m) == code && unchanged(m, &k) == 1, what);
+    m.error = KATACHI_ERR_NONE;
+    return katachi_buf_drop(&k);
+}
+
+# Faces, edges and vertices, moved.
+fn moves(m: *KatachiMesh, c: *KatachiChoice) {
+    test_group("a side of a box");
+    box(m, c, 0.0);
+    var corners: *KatachiBuf = _katachi_corners(m);
+    var was: KatachiBuf;
+    katachi_buf_init(&was);
+    var ok = _katachi_buf_bytes(&was, corners.ptr, corners.len * sizeof(_KatachiCorner));
+    assert_eq(katachi_move_chosen(m, c, 0.0, -0.25, 0.0), KATACHI_ERR_NONE, "its top goes down");
+    assert(is_box(m, 4.5) == 1 && moved(m) == 4, "and it is a lower box: 2 by 0.75 by 3");
+    assert_eq(ok * memeq(was.ptr, corners.ptr, was.len), 1, "corners, texture and marks are as they were");
+    katachi_buf_drop(&was);
+    assert_eq(katachi_chosen(c), 1, "the choice still names it");
+    katachi_move_chosen(m, c, 0.5, 0.25, 0.0);
+    assert(is_box(m, 6.0) == 1 && is_at(m, 1.5, 0.5, 1.5) == 1,
+      "up again and to the side: it leans, as large as before");
+
+    test_group("an edge");
+    box(m, c, 0.0);
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_running(m, c, 1.0, 0.0, 0.0, 1.0);
+    katachi_keep_farthest(m, c, 0.0, 1.0, 1.0);
+    katachi_move_chosen(m, c, 0.0, 1.0, 0.0);
+    assert(katachi_chosen(c) == 1 && moved(m) == 2, "has two ends");
+    assert(is_box(m, 9.0) == 1, "a wedge of 3 by 1 by 2, half filled, lies on the box");
+
+    test_group("a vertex");
+    katachi_drop(m);
+    katachi_cone(m, "pyramid", 1.0, 0.0, 3.0, 4);
+    note(m);
+    katachi_choice_drop(c);
+    katachi_choose_vertices(m, 1, c);
+    katachi_keep_farthest(m, c, 0.0, 1.0, 0.0);
+    katachi_move_chosen(m, c, 5.0, 1.0, 0.0);
+    var k: Measure;
+    measure(m, 1, 1, &k);
+    assert(katachi_chosen(c) == 1 && moved(m) == 1, "the tip alone");
+    assert_close(k.volume, 2.6666666666666665, 2, "a pyramid on a square of 2, now 4 high, wherever its tip is");
+
+    test_group("the same by faces, edges and vertices");
+    var ways = 0;
+    for (var what = KATACHI_FACE; what <= KATACHI_VERTEX; what = what + 1) {
+        var d: KatachiChoice;
+        box(m, c, 0.0);
+        katachi_choose_from(m, c, what, &d);
+        katachi_move_chosen(m, &d, 0.0, -0.5, 0.25);
+        ways = ways + (is_box(m, 3.0) == 1 && moved(m) == 4);
+        katachi_choice_drop(&d);
+    }
+    assert_eq(ways, 3, "three names for four vertices");
+    return 0;
+}
+
+# Turning and scaling.
+fn turns(m: *KatachiMesh, c: *KatachiChoice) {
+    var at: f64[3];
+    test_group("smaller towards its top");
+    box(m, c, 7.0);
+    assert_eq(katachi_scale_chosen(m, c, KATACHI_MIDDLE, 0.5, 1.0, 0.5), KATACHI_ERR_NONE, "half as wide and deep");
+    assert(is_box(m, 3.5) == 1, "a frustum: 1/3 of (6 + 1.5 + the root of 9)");
+    assert(is_at(m, 7.5, 0.5, 0.75) == 1 && is_at(m, 6.5, 0.5, -0.75) == 1, "around its own middle");
+    box(m, c, 7.0);
+    katachi_scale_chosen(m, c, KATACHI_ORIGIN, 2.0, 2.0, 2.0);
+    assert(is_at(m, 16.0, 1.0, 3.0) == 1 && is_at(m, 12.0, 1.0, -3.0) == 1 && moved(m) == 4, "or seen from the origin");
+
+    test_group("a quarter turn");
+    box(m, c, 7.0);
+    assert_eq(katachi_turn_chosen(m, c, KATACHI_MIDDLE, KATACHI_Y, 90.0), KATACHI_ERR_NONE, "of the top");
+    var right = 0;
+    for (var i = 0; i < 8; i = i + 1) {
+        katachi_vertex_place(m, 1, i, &at);
+        if (had[3 * i + 1] < 0.0) { right = right + (at[0] == had[3 * i] && at[2] == had[3 * i + 2]); }
+        else { right = right + (at[0] == 7.0 + had[3 * i + 2] && at[2] == 7.0 - had[3 * i] && at[1] == 0.5); }
+    }
+    assert_eq(right, 8, "Z goes to X, exactly, and the lower side stays");
+    box(m, c, 7.0);
+    katachi_turn_chosen(m, c, KATACHI_ORIGIN, KATACHI_Y, 90.0);
+    assert(is_at(m, 1.5, 0.5, -8.0) == 1 && is_at(m, -1.5, 0.5, -6.0) == 1, "or about the axis itself");
+
+    test_group("flat");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 12, 9);
+    katachi_choice_drop(c);
+    katachi_choose_vertices(m, 1, c);
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&low, -2.0, 0.5, -2.0);
+    hvec3d_set(&high, 2.0, 2.0, 2.0);
+    katachi_keep_within(m, c, &low, &high);
+    var sum: f64 = 0.0;
+    var n = katachi_chosen(c);
+    for (var i = 0; i < n; i = i + 1) {
+        katachi_vertex_place(m, 1, katachi_chosen_vertex(c, i), &at);
+        sum = sum + at[1];
+    }
+    katachi_scale_chosen(m, c, KATACHI_MIDDLE, 1.0, 0.0, 1.0);
+    right = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        katachi_vertex_place(m, 1, katachi_chosen_vertex(c, i), &at);
+        right = right + close(at[1], sum / f64_from(n), 1);
+    }
+    assert(n == 37 && right == n, "the top of a ball, three rings and the pole, at the mean of their heights");
+
+    test_group("all of a part");
+    var same = 0;
+    for (var round = 0; round < 3; round = round + 1) {
+        box(m, c, 7.0);
+        katachi_copy(m, 1);
+        katachi_choice_drop(c);
+        katachi_choose_vertices(m, 1, c);
+        if (round == 0) {
+            katachi_turn(m, 2, KATACHI_Z, 33.0);
+            katachi_turn_chosen(m, c, KATACHI_ORIGIN, KATACHI_Z, 33.0);
+        }
+        if (round == 1) {
+            katachi_scale(m, 2, 1.1, 0.3, 7.7);
+            katachi_scale_chosen(m, c, KATACHI_ORIGIN, 1.1, 0.3, 7.7);
+        }
+        if (round == 2) {
+            katachi_move(m, 2, 0.1, 0.2, 0.3);
+            katachi_move_chosen(m, c, 0.1, 0.2, 0.3);
+        }
+        for (var i = 0; i < 8; i = i + 1) {
+            var b: f64[3];
+            katachi_vertex_place(m, 1, i, &at);
+            katachi_vertex_place(m, 2, i, &b);
+            same = same + (memeq(&at, &b, 24) == 1);
+        }
+    }
+    assert_eq(same, 24, "is what the calls for parts do, to the last digit");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    katachi_init(&m);
+    memset(&c, 0, sizeof(KatachiChoice));
+    moves(&m, &c);
+    turns(&m, &c);
+
+    test_group("what is refused, and nothing moves");
+    box(&m, &c, 0.0);
+    var zero: f64 = 0.0;
+    var nan: f64 = zero / zero;
+    refused(&m, &c, 0, 0, 0, nan, KATACHI_ERR_SIZE, "by no number");
+    refused(&m, &c, 0, 0, 0, 100000000000.0, KATACHI_ERR_SIZE, "out of the world");
+    refused(&m, &c, 1, KATACHI_MIDDLE, 3, 10.0, KATACHI_ERR_SIZE, "about a fourth axis");
+    refused(&m, &c, 1, KATACHI_MIDDLE, KATACHI_X, nan, KATACHI_ERR_SIZE, "by no angle");
+    refused(&m, &c, 1, 2, KATACHI_X, 10.0, KATACHI_ERR_SIZE, "about something else");
+    refused(&m, &c, 2, KATACHI_MIDDLE, 0, -1.0, KATACHI_ERR_SIZE, "a mirror image: its faces would look inward");
+    refused(&m, &c, 2, KATACHI_MIDDLE, 0, nan, KATACHI_ERR_SIZE, "times no number");
+    refused(&m, &c, 2, -1, 0, 1.0, KATACHI_ERR_SIZE, "from somewhere else");
+    fl_fail_after(0);
+    var code = katachi_move_chosen(&m, &c, 1.0, 1.0, 1.0);
+    fl_fail_after(-1);
+    assert(code == KATACHI_ERR_MEMORY && moved(&m) == 0, "without memory");
+    m.error = KATACHI_ERR_NONE;
+    c.part = 2;
+    refused(&m, &c, 0, 0, 0, 1.0, KATACHI_ERR_CHOICE, "a part that isn't there");
+    katachi_choice_drop(&c);
+    katachi_cylinder(&m, "log", 1.0, 1.0, 12);
+    katachi_choose_vertices(&m, 2, &c);
+    c.part = 1;
+    refused(&m, &c, 0, 0, 0, 1.0, KATACHI_ERR_CHOICE, "vertices that a box doesn't have");
+    katachi_choice_drop(&c);
+    katachi_choose_none(&m, 1, KATACHI_EDGE, &c);
+    note(&m);
+    assert(katachi_move_chosen(&m, &c, 1.0, 1.0, 1.0) == KATACHI_ERR_NONE && moved(&m) == 0,
+      "nothing chosen is no error");
+    m.error = KATACHI_ERR_FLAT;
+    assert_eq(katachi_move_chosen(&m, &c, 1.0, 1.0, 1.0), KATACHI_ERR_FLAT, "an error from before stays");
+
+    katachi_choice_drop(&c);
+    katachi_drop(&m);
+    fl_free(had);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

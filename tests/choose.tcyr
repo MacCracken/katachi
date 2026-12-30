@@ -55,6 +55,141 @@ fn fresh(m: *KatachiMesh, faces: *KatachiChoice, edges: *KatachiChoice) {
     return katachi_choose_edges(m, box, edges);
 }
 
+# Choosing vertices.
+fn vertices(m: *KatachiMesh, c: *KatachiChoice, d: *KatachiChoice) {
+    var low: f64[3];
+    var high: f64[3];
+    test_group("vertices");
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    katachi_choose_vertices(m, 1, c);
+    assert_eq(katachi_chosen(c) * 100 + katachi_chosen_vertex(c, 0) * 10 + katachi_chosen_vertex(c, 7), 807,
+      "all eight");
+    assert_eq(katachi_chosen_face(c, 3) + katachi_chosen_corner(c, 3), -2, "...which are no faces");
+    assert_eq(katachi_chosen_vertex(c, 8) + katachi_chosen_vertex(c, -1), -2, "...and there is no ninth");
+    hvec3d_set(&low, 0.0, -1.0, -2.0);
+    hvec3d_set(&high, 1.0, 1.0, 2.0);
+    katachi_keep_within(m, c, &low, &high);
+    assert_eq(katachi_chosen(c), 4, "four are on the right");
+    katachi_choose_vertices(m, 1, d);
+    katachi_keep_farthest(m, d, 0.0, 1.0, 0.0);
+    assert_eq(katachi_chosen(d), 4, "four are at the top");
+    katachi_choice_with(m, d, c);
+    assert_eq(katachi_chosen(d), 6, "six are one or the other");
+    katachi_choice_without(m, d, c);
+    assert_eq(katachi_chosen(d), 2, "two are only at the top");
+    assert_eq(katachi_keep_looking(m, d, 0.0, 1.0, 0.0, 9.0), KATACHI_ERR_CHOICE, "a vertex looks nowhere");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(c);
+    katachi_choice_drop(d);
+
+    test_group("vertices that somebody clicks on");
+    katachi_choose_none(m, 1, KATACHI_VERTEX, c);
+    var v = katachi_face_vertex(m, 1, 0, 2);
+    var names = 0;
+    for (var k = 0; k < 6; k = k + 1) {
+        for (var i = 0; i < 4; i = i + 1) {
+            if (katachi_face_vertex(m, 1, k, i) != v) { continue; }
+            names = names + 1;
+            katachi_choice_add(m, c, k, i);
+        }
+    }
+    assert_eq(names * 100 + katachi_chosen(c) * 10 + (katachi_chosen_vertex(c, 0) == v), 311,
+      "one that three faces have is chosen once");
+    katachi_choice_add(m, c, 0, 0);
+    katachi_choice_take(m, c, 0, 2);
+    assert(katachi_chosen(c) == 1 && katachi_chosen_vertex(c, 0) == katachi_face_vertex(m, 1, 0, 0), "in and out");
+    katachi_choice_drop(c);
+    var these: i64[3];
+    these[0] = 7;
+    these[1] = 0;
+    these[2] = 7;
+    katachi_choose_these(m, 1, KATACHI_VERTEX, &these, 3, 8, c);
+    assert_eq(katachi_chosen(c) * 100 + katachi_chosen_vertex(c, 0) * 10 + katachi_chosen_vertex(c, 1), 207,
+      "by number");
+    katachi_choice_drop(c);
+    assert_eq(katachi_choose_these(m, 1, KATACHI_VERTEX, &these, 3, 6, c), KATACHI_ERR_CHOICE, "it had six then");
+    m.error = KATACHI_ERR_NONE;
+    these[1] = 8;
+    assert_eq(katachi_choose_these(m, 1, KATACHI_VERTEX, &these, 3, 8, c), KATACHI_ERR_CHOICE, "a ninth");
+    m.error = KATACHI_ERR_NONE;
+    return assert_eq(katachi_chosen(c), 0, "...and then nothing is chosen");
+}
+
+# How many of `what` belong to what is in `c`.
+fn as(m: *KatachiMesh, c: *KatachiChoice, what): i64 {
+    var d: KatachiChoice;
+    var n = -1;
+    if (katachi_choose_from(m, c, what, &d) == KATACHI_ERR_NONE) { n = katachi_chosen(&d); }
+    # What comes out has the names that katachi_choose_edges gives.
+    var all: KatachiChoice;
+    if (what == KATACHI_EDGE) {
+        katachi_choose_edges(m, c.part, &all);
+        var many = katachi_chosen(&all);
+        katachi_choice_without(m, &all, &d);
+        if (katachi_chosen(&all) != many - n) { n = -1; }
+        katachi_choice_drop(&all);
+    }
+    katachi_choice_drop(&d);
+    return n;
+}
+
+# From faces to edges to vertices, and back.
+fn kinds(m: *KatachiMesh, c: *KatachiChoice, d: *KatachiChoice) {
+    test_group("from one kind to another");
+    katachi_drop(m);
+    katachi_cylinder(m, "log", 1.0, 2.0, 12);
+    katachi_choose_faces(m, 1, c);
+    katachi_keep_looking(m, c, 0.0, 1.0, 0.0, 1.0);
+    assert_eq(as(m, c, KATACHI_FACE) * 10000 + as(m, c, KATACHI_EDGE) * 100 + as(m, c, KATACHI_VERTEX), 11212,
+      "a lid of twelve sides has twelve edges and vertices");
+    katachi_choose_from(m, c, KATACHI_EDGE, d);
+    assert_eq(as(m, d, KATACHI_FACE) * 100 + as(m, d, KATACHI_VERTEX), 112, "its edges lead to it, and to their ends");
+    katachi_choice_drop(d);
+    katachi_choose_from(m, c, KATACHI_VERTEX, d);
+    assert_eq(as(m, d, KATACHI_FACE) * 100 + as(m, d, KATACHI_EDGE), 112, "and so do its vertices");
+    katachi_choice_drop(c);
+    katachi_choice_drop(d);
+    katachi_choose_edges(m, 1, c);
+    katachi_keep_running(m, c, 0.0, 1.0, 0.0, 1.0);
+    assert_eq(katachi_chosen(c) * 1000 + as(m, c, KATACHI_FACE) * 100 + as(m, c, KATACHI_VERTEX), 12024,
+      "the edges that go up touch every vertex, and no face has only them");
+    katachi_choice_drop(c);
+
+    test_group("an edge of three faces");
+    katachi_drop(m);
+    katachi_part(m, "fan");
+    katachi_vertex(m, 0.0, 0.0, 0.0);
+    katachi_vertex(m, 0.0, 1.0, 0.0);
+    for (var i = 0; i < 3; i = i + 1) {
+        var x: f64 = f64_from(i - 1);
+        var z: f64 = f64_from(i % 2);
+        var a = katachi_vertex(m, x, 0.0, z);
+        katachi_vertex(m, x, 1.0, z);
+        _katachi_small(m, 0, a, a + 1, 1);
+    }
+    var right = 0;
+    for (var i = 0; i < 3; i = i + 1) {
+        katachi_choose_none(m, 1, KATACHI_FACE, c);
+        katachi_choice_add(m, c, i, 0);
+        right = right + (as(m, c, KATACHI_EDGE) == 4 && as(m, c, KATACHI_VERTEX) == 4);
+        katachi_choose_from(m, c, KATACHI_EDGE, d);
+        right = right + (as(m, d, KATACHI_FACE) == 1 && as(m, d, KATACHI_VERTEX) == 4);
+        katachi_choice_drop(d);
+        katachi_choice_drop(c);
+    }
+    assert_eq(right, 6, "belongs to each of them");
+
+    test_group("kinds that there aren't");
+    katachi_choose_faces(m, 1, c);
+    assert_eq(katachi_choose_from(m, c, 3, d), KATACHI_ERR_CHOICE, "a fourth one");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_choose_from(m, c, KATACHI_EDGE, c), KATACHI_ERR_CHOICE, "into itself");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_chosen(c), 3, "...which it survives");
+    return katachi_choice_drop(c);
+}
+
 # Runs the suite.
 fn main() {
     begin();
@@ -314,6 +449,9 @@ fn main() {
     katachi_choice_drop(&c);
     katachi_choice_drop(&d);
 
+    vertices(&m, &c, &d);
+    kinds(&m, &c, &d);
+
     test_group("memory refused at every step");
     var steps = 0;
     var clean = 1;
@@ -327,7 +465,12 @@ fn main() {
         katachi_choose_border(&m, &c, &d);
         katachi_keep_bent(&m, &d, -180.0, 180.0);
         katachi_choice_with(&m, &d, &d);
+        var e: KatachiChoice;
+        memset(&e, 0, sizeof(KatachiChoice));
+        katachi_choose_from(&m, &d, KATACHI_VERTEX, &e);
         fl_fail_after(-1);
+        if (katachi_chosen(&e) != 8 * (m.error == KATACHI_ERR_NONE)) { clean = clean * (m.error != KATACHI_ERR_NONE); }
+        katachi_choice_drop(&e);
         var code = katachi_error(&m);
         var left = katachi_chosen(&d);
         katachi_choice_drop(&c);
