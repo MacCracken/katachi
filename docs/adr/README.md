@@ -44,3 +44,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0021](0021-a-reduction-takes-vertices-away.md) | A reduction takes vertices away and keeps the places of the others | — |
 | [0022](0022-light-is-kept-at-the-corners.md) | Baked light is one brightness at each corner, and everything is in its way | — |
 | [0023](0023-no-place-is-inside-twice.md) | No place may be inside of a part twice, and between parts the model decides | — |
+| [0024](0024-a-solid-knows-which-surface-decides.md) | A solid is made of distances, and knows which surface decides | — |

@@ -187,7 +187,7 @@ Nothing has been filed. Each row is checked against the target's issues and CHAN
 | Part | Contents | Needs |
 |---|---|---|
 | `dist/katachi.cyr` | meshes, shapes, editing, UVs, checks, parameters, glTF writer, the commands of a model | hisab, standard library |
-| `dist/katachi-solid.cyr` | solids and their mesher (M6) | the above |
+| `dist/katachi-solid.cyr` | the same, and solids with their mesher (M6) | the same |
 | `katachi` | the tool: `new` (a starter model), `check` for any `.glb`. With 0.5.0; a model checks itself since M3 | the above, soorat's glTF bundle |
 | `katachi-view` | `.glb` to PNG | soorat's GPU bundles, mabda |
 

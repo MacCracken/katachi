@@ -1,0 +1,545 @@
+# distance.cyr — how far a place in space is from a solid, less than 0 inside, and what decides about it there.
+#
+# The distance to a shape is exact. When solids are joined it is the smaller of the two distances, when one is cut from
+# the other the larger of the one and the other's opposite, and so on. It never changes by more than the way one goes,
+# so a place that is 1 cm away has nothing within 1 cm: that is how the mesher (src/mesher.cyr) skips empty space.
+#
+# With the distance comes the direction in which it grows, which on the surface is the way the surface looks, and the
+# sheet: the one smooth surface that decides at this place, such as the third side of a box that was cut from another
+# solid. A sheet goes on beyond its edges, as a plane does. Where two of them meet is an edge of the solid, and the
+# mesher finds it as the place that lies on both.
+#
+# The distances of a ball, a box and a rod are also in hisab, and so is the blend. They come without a direction and
+# without a sheet, so they are the measure in the tests here.
+
+const _KATACHI_TINY = 0.000000001;                   # of a shape's size: as good as on its surface
+
+# What is known about a place. d: the distance. x, y, z: the direction in which it grows. sheet: see KatachiSheet. leaf:
+# the shape whose surface is the nearest.
+struct KatachiProbe { d: f64; x: f64; y: f64; z: f64; sheet; leaf; }
+
+# A smooth sheet of the surface of `node`. For a shape `a` says which of its own: see _katachi_probe_shape. Of what is
+# made of others, `a` and `b` are the sheets of these, and one of them is -1 where only the other one decides.
+struct KatachiSheet { node; a; b; next; }
+
+# A solid that is being looked at. sheets: those that were met. heads: a table to find them, by _KATACHI_HEADS places.
+# bad: 1 when memory was refused.
+struct KatachiSpace { solid: *KatachiSolid; sheets: KatachiBuf; heads: *i64; bad; }
+const _KATACHI_HEADS = 1024;
+
+fn _katachi_space_sheets(w: *KatachiSpace): *KatachiBuf { var p = w; return p + offsetof(KatachiSpace, sheets); }
+
+# Sheet `i`, from 0.
+fn _katachi_sheet(w: *KatachiSpace, i): *KatachiSheet {
+    var b: *KatachiBuf = _katachi_space_sheets(w);
+    return b.ptr + i * sizeof(KatachiSheet);
+}
+
+# Begins to look at `s`: 1, or 0 when memory is refused. To be dropped either way.
+fn _katachi_space(w: *KatachiSpace, s: *KatachiSolid): i64 {
+    memset(w, 0, sizeof(KatachiSpace));
+    w.solid = s;
+    w.heads = _katachi_i64s(_katachi_words(_KATACHI_HEADS));
+    w.bad = w.heads == 0;
+    return w.bad == 0;
+}
+
+# Frees what the field holds.
+fn _katachi_space_drop(w: *KatachiSpace): i64 {
+    if (w.heads != 0) { fl_free(w.heads); }
+    w.heads = 0;
+    return katachi_buf_drop(_katachi_space_sheets(w));
+}
+
+# The number of the sheet (node, a, b): that which it had before, or a new one.
+fn _katachi_sheet_of(w: *KatachiSpace, node, a, b): i64 {
+    if (w.heads == 0) { return 0; }
+    var at = ((node * 31 + a + 1) * 1009 + b + 1) & (_KATACHI_HEADS - 1);
+    var i = w.heads[at] - 1;
+    while (i >= 0) {
+        var p: *KatachiSheet = _katachi_sheet(w, i);
+        if (p.node == node && p.a == a && p.b == b) { return i; }
+        i = p.next - 1;
+    }
+    var sheets: *KatachiBuf = _katachi_space_sheets(w);
+    if (_katachi_buf_add(sheets, 1, sizeof(KatachiSheet)) == 0) {
+        w.bad = 1;
+        return 0;
+    }
+    i = sheets.len - 1;
+    var p: *KatachiSheet = _katachi_sheet(w, i);
+    p.node = node;
+    p.a = a;
+    p.b = b;
+    p.next = w.heads[at];
+    w.heads[at] = i + 1;
+    return i;
+}
+
+# ── outlines ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# How far (x, y) is from the outline of `n`, and at `out` the direction, 2 f64. Gives the distance and what decides:
+# line i, or for its first corner the number of lines more.
+fn _katachi_probe_outline(s: *KatachiSolid, n: *KatachiNode, x: f64, y: f64, out: *f64): (f64, i64) {
+    var best: f64 = 0.0;
+    var which = -1;
+    for (var i = 0; i < n.many; i = i + 1) {
+        var l: *KatachiLine = _katachi_solid_line(s, n.first + i);
+        if (l.axis == 1) { continue; }
+        var px: f64 = x - l.ax;
+        var py: f64 = y - l.ay;
+        var along: f64 = px * l.dx + py * l.dy;
+        var far: f64 = px * l.dy - py * l.dx;
+        var code = i;
+        far = far * far;
+        # Level with its end it is still the line. That matters on the axis, where a turned shape has no corner.
+        if (along < 0.0) {
+            far = px * px + py * py;
+            code = n.many + i;
+        } elif (along > l.long) {
+            var e: *KatachiLine = _katachi_solid_line(s, l.after);
+            far = (x - e.ax) * (x - e.ax) + (y - e.ay) * (y - e.ay);
+            code = n.many + l.after - n.first;
+        }
+        if (which < 0 || far < best) {
+            best = far;
+            which = code;
+        }
+    }
+    if (which >= n.many && f64_sqrt(best) <= n.size * _KATACHI_TINY) {
+        which = which - n.many;                      # on the corner itself: one of its lines, and not the axis
+        var l: *KatachiLine = _katachi_solid_line(s, n.first + which);
+        if (l.axis == 1) { which = l.before - n.first; }
+    }
+    var d: f64 = _katachi_outline_sheet(s, n, which, x, y, out);
+    return (d, which);
+}
+
+# The same for one line, which goes on beyond its ends, or for one corner: the distance.
+fn _katachi_outline_sheet(s: *KatachiSolid, n: *KatachiNode, which, x: f64, y: f64, out: *f64): f64 {
+    var at = which;
+    if (which >= n.many) { at = which - n.many; }
+    var l: *KatachiLine = _katachi_solid_line(s, n.first + at);
+    var px: f64 = x - l.ax;
+    var py: f64 = y - l.ay;
+    out[0] = l.dy;
+    out[1] = -l.dx;
+    if (which < n.many) { return px * l.dy - py * l.dx; }
+    var far: f64 = f64_sqrt(px * px + py * py);
+    if (far > 0.0) {
+        out[0] = l.tip * px / far;
+        out[1] = l.tip * py / far;
+    }
+    return l.tip * far;
+}
+
+# ── one shape ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Puts the direction (x, y, z), `long` long, into `out`; up when it has no length.
+fn _katachi_probe_to(out: *KatachiProbe, x: f64, y: f64, z: f64, long: f64): i64 {
+    out.x = 0.0;
+    out.y = 1.0;
+    out.z = 0.0;
+    if (long > 0.0) {
+        out.x = x / long;
+        out.y = y / long;
+        out.z = z / long;
+    }
+    return 0;
+}
+
+# A box, seen from (x, y, z). which: a side, 1 to 6, or 0 for the rounded space around its edges, or -1 to find out. The
+# side that decided, or 0.
+fn _katachi_probe_block(n: *KatachiNode, x: f64, y: f64, z: f64, which, out: *KatachiProbe): i64 {
+    var p: f64[3];
+    var far: f64[3];
+    hvec3d_set(&p, x, y, z);
+    hvec3d_set(&far, f64_abs(x) - n.x, f64_abs(y) - n.y, f64_abs(z) - n.z);
+    if (which < 0) {
+        var k = 0;
+        if (far[1] > far[k]) { k = 1; }
+        if (far[2] > far[k]) { k = 2; }
+        var near: f64 = n.size * _KATACHI_TINY;      # beyond one side only, or as good as that
+        which = 0;
+        if (far[(k + 1) % 3] <= near && far[(k + 2) % 3] <= near) { which = 2 * k + 1 + (p[k] < 0.0); }
+    }
+    var way: f64[3];
+    hvec3d_set(&way, 0.0, 0.0, 0.0);
+    if (which > 0) {
+        var k = (which - 1) / 2;
+        way[k] = 1.0;
+        out.d = p[k];
+        if (which % 2 == 0) {
+            way[k] = -1.0;
+            out.d = -p[k];
+        }
+        if (k == 0) { out.d = out.d - n.x; }
+        if (k == 1) { out.d = out.d - n.y; }
+        if (k == 2) { out.d = out.d - n.z; }
+        out.x = way[0];
+        out.y = way[1];
+        out.z = way[2];
+        return which;
+    }
+    for (var k = 0; k < 3; k = k + 1) {
+        if (far[k] > 0.0) {
+            way[k] = far[k];
+            if (p[k] < 0.0) { way[k] = -far[k]; }
+        }
+    }
+    out.d = hvec3d_length(&way);
+    _katachi_probe_to(out, way[0], way[1], way[2], out.d);
+    return 0;
+}
+
+# An outline that has a depth: `a` is the distance to its outline and `g` the direction, `sub` what decided there, and
+# `b` how far (0, 0, z) is beyond its front or its back. which: -1 to find out, or 0 for the side, 1 for the front, 2
+# for the back, 3 for the rounded space between the side and the front and 4 for that at the back. Gives which it was.
+fn _katachi_probe_slab(n: *KatachiNode, a: f64, g: *f64, z: f64, which, out: *KatachiProbe): i64 {
+    var b: f64 = f64_abs(z) - n.z;
+    var up: f64 = 1.0;
+    if (which < 0) {
+        var near: f64 = n.size * _KATACHI_TINY;
+        which = 0;
+        if (b > a) { which = 1; }
+        if (a > near && b > near) { which = 3; }
+        if (which > 0 && z < 0.0) { which = which + 1; }
+    }
+    if (which == 2 || which == 4) { up = -1.0; }
+    b = up * z - n.z;
+    if (which == 0) {
+        out.d = a;
+        out.x = g[0];
+        out.y = g[1];
+        out.z = 0.0;
+        return 0;
+    }
+    if (which < 3) {
+        out.d = b;
+        out.x = 0.0;
+        out.y = 0.0;
+        out.z = up;
+        return which;
+    }
+    out.d = f64_sqrt(a * a + b * b);
+    _katachi_probe_to(out, a * g[0], a * g[1], up * b, out.d);
+    return which;
+}
+
+# How far (x, y, z) is from the shape `n`, in its own frame. which: -1 to find out which of its sheets decides, or that
+# sheet. Gives the sheet.
+#   a ball, a rod and a ring have only one, 0. A box: see above. A turned outline: the line or corner that decides.
+#   An outline with a depth: that, and which of the five it is, times twice the number of its lines.
+fn _katachi_probe_shape(s: *KatachiSolid, n: *KatachiNode, x: f64, y: f64, z: f64, which, out: *KatachiProbe): i64 {
+    var g: f64[2];
+    if (n.kind == _KATACHI_BLOCK) { return _katachi_probe_block(n, x, y, z, which, out); }
+    if (n.kind == _KATACHI_BALL) {
+        var long: f64 = f64_sqrt(x * x + y * y + z * z);
+        out.d = long - n.x;
+        _katachi_probe_to(out, x, y, z, long);
+        return 0;
+    }
+    if (n.kind == _KATACHI_PILL) {
+        if (y > n.y) { y = y - n.y; }
+        elif (y < -n.y) { y = y + n.y; }
+        else { y = 0.0; }
+        var long: f64 = f64_sqrt(x * x + y * y + z * z);
+        out.d = long - n.x;
+        _katachi_probe_to(out, x, y, z, long);
+        return 0;
+    }
+    if (n.kind == _KATACHI_SLAB) {
+        var a: f64 = 0.0;
+        var sub = 0;
+        if (which < 0) { a, sub = _katachi_probe_outline(s, n, x, y, &g); }
+        else {
+            sub = which % (2 * n.many);
+            a = _katachi_outline_sheet(s, n, sub, x, y, &g);
+            which = which / (2 * n.many);
+        }
+        return _katachi_probe_slab(n, a, &g, z, which, out) * 2 * n.many + sub;
+    }
+    var out_x: f64 = 1.0;                            # the way out from the axis
+    var out_z: f64 = 0.0;
+    var wide: f64 = f64_sqrt(x * x + z * z);
+    if (wide > 0.0) {
+        out_x = x / wide;
+        out_z = z / wide;
+    }
+    if (n.kind == _KATACHI_RING) {
+        var long: f64 = f64_sqrt((wide - n.x) * (wide - n.x) + y * y);
+        out.d = long - n.y;
+        _katachi_probe_to(out, (wide - n.x) * out_x, y, (wide - n.x) * out_z, long);
+        return 0;
+    }
+    var far: f64 = 0.0;
+    if (which < 0) { far, which = _katachi_probe_outline(s, n, wide, y, &g); }
+    else { far = _katachi_outline_sheet(s, n, which, wide, y, &g); }
+    out.d = far;
+    out.x = g[0] * out_x;
+    out.y = g[1];
+    out.z = g[0] * out_z;
+    return which;
+}
+
+# ── what is made of others ──────────────────────────────────────────────────────────────────────────────────────────
+
+# Turns what `a` says around: the distance to the space beside it.
+fn _katachi_probe_back(a: *KatachiProbe): i64 {
+    a.d = -a.d;
+    a.x = -a.x;
+    a.y = -a.y;
+    a.z = -a.z;
+    return 0;
+}
+
+# The smaller one of what `a` and `b` say, blended over `soft`, at `a`. Gives 0 when `a` alone decided, 1 for `b`, and 2
+# for both. blend: 1 when both have to, whatever they say.
+fn _katachi_probe_least(a: *KatachiProbe, b: *KatachiProbe, soft: f64, blend): i64 {
+    if (blend == 0 && (soft == 0.0 || f64_abs(a.d - b.d) >= soft)) {
+        if (a.d <= b.d) { return 0; }
+        memcpy(a, b, sizeof(KatachiProbe));
+        return 1;
+    }
+    var h: f64 = 0.5 + 0.5 * (b.d - a.d) / soft;     # how much `a` counts
+    var o: f64 = 1.0 - h;
+    if (b.d < a.d) { a.leaf = b.leaf; }
+    a.d = h * a.d + o * b.d - soft * h * o;
+    a.x = h * a.x + o * b.x;
+    a.y = h * a.y + o * b.y;
+    a.z = h * a.z + o * b.z;
+    return 2;
+}
+
+# How far (x, y, z) is from the wide box of number `i`, by the longest of the three ways: the solid is no nearer than
+# that. 0 inside of the box, which says nothing about the solid.
+fn _katachi_solid_beyond(s: *KatachiSolid, i, x: f64, y: f64, z: f64): f64 {
+    var b: *f64 = _katachi_solid_frame(s, i) + 19;
+    var far: f64 = 0.0;
+    if (b[0] - x > far) { far = b[0] - x; }
+    if (b[1] - y > far) { far = b[1] - y; }
+    if (b[2] - z > far) { far = b[2] - z; }
+    if (x - b[3] > far) { far = x - b[3]; }
+    if (y - b[4] > far) { far = y - b[4]; }
+    if (z - b[5] > far) { far = z - b[5]; }
+    return far;
+}
+
+# What the two parts of `n` say together about (x, y, z) in its frame, at `out`. sheet: see _katachi_probe; when one is
+# given, `a` and `b` are those of the parts. Gives the sheets that decided, -1 for a part that doesn't matter here.
+fn _katachi_probe_pair(w: *KatachiSpace, n: *KatachiNode, x: f64, y: f64, z: f64, sheet, a, b,
+    out: *KatachiProbe): (i64, i64) {
+    var s: *KatachiSolid = w.solid;
+    var other: KatachiProbe;
+    var ask_a = sheet < 0 || a != -1;
+    var ask_b = sheet < 0 || b != -1;
+    var first = 0;                                   # 1 when `a` was asked, and `second` for `b`
+    var second = 0;
+    if (sheet < 0) {
+        a = sheet;
+        b = sheet;
+        # A part whose box is farther away than what the other one says needn't be asked: it would change nothing.
+        # Inside of its box nothing is known.
+        var la: f64 = _katachi_solid_beyond(s, n.a, x, y, z);
+        var lb: f64 = _katachi_solid_beyond(s, n.b, x, y, z);
+        if (n.kind == _KATACHI_JOIN && la > lb) {
+            _katachi_probe(w, n.b, x, y, z, b, &other);
+            second = 1;
+            if (la > 0.0 && la > other.d + n.soft) { ask_a = 0; }
+        } else {
+            _katachi_probe(w, n.a, x, y, z, a, out);
+            first = 1;
+            if (lb > 0.0) {
+                if (n.kind == _KATACHI_JOIN && lb > out.d + n.soft) { ask_b = 0; }
+                if (n.kind == _KATACHI_CUT && lb + out.d > n.soft) { ask_b = 0; }
+            }
+        }
+    }
+    if (ask_a == 1 && first == 0) { _katachi_probe(w, n.a, x, y, z, a, out); }
+    if (ask_b == 0) { return (out.sheet, -1); }
+    if (second == 0) { _katachi_probe(w, n.b, x, y, z, b, &other); }
+    b = other.sheet;
+    if (n.kind == _KATACHI_CUT) {
+        if (ask_a == 1) {                            # what an unpainted solid cuts keeps its own material
+            var cutter: *KatachiNode = _katachi_solid_node(s, other.leaf);
+            if (cutter.material == 0) { other.leaf = out.leaf; }
+        }
+        _katachi_probe_back(&other);
+    }
+    if (ask_a == 0) {
+        memcpy(out, &other, sizeof(KatachiProbe));
+        return (-1, b);
+    }
+    a = out.sheet;
+    # The largest one is the opposite of the smallest of their opposites.
+    if (n.kind != _KATACHI_JOIN) {
+        _katachi_probe_back(out);
+        _katachi_probe_back(&other);
+    }
+    var who = _katachi_probe_least(out, &other, n.soft, sheet >= 0);
+    if (n.kind != _KATACHI_JOIN) { _katachi_probe_back(out); }
+    if (who == 0) { b = -1; }
+    if (who == 1) { a = -1; }
+    return (a, b);
+}
+
+# How far (x, y, z) is from number `i`, at `out`. sheet: -1 to find out which one decides, and its number is there after
+# it; or _KATACHI_NO_SHEET for the same without a number, which is faster; or the sheet that is to decide.
+const _KATACHI_NO_SHEET = -2;
+fn _katachi_probe(w: *KatachiSpace, i, x: f64, y: f64, z: f64, sheet, out: *KatachiProbe): i64 {
+    var s: *KatachiSolid = w.solid;
+    var n: *KatachiNode = _katachi_solid_node(s, i);
+    var f: *f64 = _katachi_solid_frame(s, i);
+    var a = sheet;                                   # what its parts are to decide by
+    var b = sheet;
+    if (sheet >= 0) {
+        var given: *KatachiSheet = _katachi_sheet(w, sheet);
+        a = given.a;
+        b = given.b;
+    }
+    x = (x - f[9]) / f[12];
+    y = (y - f[10]) / f[12];
+    z = (z - f[11]) / f[12];
+    var px: f64 = f[0] * x + f[3] * y + f[6] * z;
+    var py: f64 = f[1] * x + f[4] * y + f[7] * z;
+    var pz: f64 = f[2] * x + f[5] * y + f[8] * z;
+    if (n.a == 0) {
+        if (sheet < 0) { a = -1; }
+        a = _katachi_probe_shape(s, n, px, py, pz, a, out);
+        b = -1;
+        out.leaf = i;
+    } elif (n.b != 0) {
+        a, b = _katachi_probe_pair(w, n, px, py, pz, sheet, a, b, out);
+    } else {
+        var inner = sheet >= 0 && a == -1;           # the inner side of a wall
+        if (inner == 1) { a = b; }
+        _katachi_probe(w, n.a, px, py, pz, a, out);
+        a = out.sheet;
+        b = -1;
+        if (n.kind == _KATACHI_GROW) { out.d = out.d - n.x; }
+        elif (inner == 1 || (sheet < 0 && out.d < -n.x / 2.0)) {
+            out.d = out.d + n.x;
+            _katachi_probe_back(out);
+            b = a;
+            a = -1;
+        }
+    }
+    out.d = out.d * f[12];
+    px = out.x;
+    py = out.y;
+    pz = out.z;
+    out.x = f[0] * px + f[1] * py + f[2] * pz;
+    out.y = f[3] * px + f[4] * py + f[5] * pz;
+    out.z = f[6] * px + f[7] * py + f[8] * pz;
+    out.sheet = sheet;
+    if (sheet == -1) { out.sheet = _katachi_sheet_of(w, i, a, b); }
+    return 0;
+}
+
+# ── boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Everything has two boxes. All of the solid is in the narrow one: there the mesher looks for it. The wide one says how
+# near the solid can be: a place where the distance is r is no farther than r from the wide box. They differ for what
+# two solids have in common. That is where their boxes meet, but a little away from it both can still be near.
+
+# The box of the shape `n` in its own frame, its low corner and its high one at `b`, 6 f64.
+fn _katachi_shape_box(s: *KatachiSolid, n: *KatachiNode, b: *f64): i64 {
+    if (n.kind == _KATACHI_BALL) { hvec3d_set(b + 3, n.x, n.x, n.x); }
+    if (n.kind == _KATACHI_BLOCK) { hvec3d_set(b + 3, n.x, n.y, n.z); }
+    if (n.kind == _KATACHI_PILL) { hvec3d_set(b + 3, n.x, n.y + n.x, n.x); }
+    if (n.kind == _KATACHI_RING) { hvec3d_set(b + 3, n.x + n.y, n.y, n.x + n.y); }
+    hvec3d_set(b, -b[3], -b[4], -b[5]);
+    for (var i = 0; i < n.many; i = i + 1) {
+        var l: *KatachiLine = _katachi_solid_line(s, n.first + i);
+        if (i == 0) {
+            hvec3d_set(b, l.ax, l.ay, -n.z);
+            hvec3d_set(b + 3, l.ax, l.ay, n.z);
+        }
+        b[0] = f64_min(b[0], l.ax);
+        b[1] = f64_min(b[1], l.ay);
+        b[3] = f64_max(b[3], l.ax);
+        b[4] = f64_max(b[4], l.ay);
+    }
+    if (n.kind == _KATACHI_TURNED) {
+        b[0] = -b[3];
+        b[2] = -b[3];
+        b[5] = b[3];
+    }
+    return 0;
+}
+
+# The boxes of the combination `n` in its own frame, the narrow one at `b` and the wide one at `b` + 6, from those of
+# its parts.
+fn _katachi_pair_box(s: *KatachiSolid, n: *KatachiNode, b: *f64): i64 {
+    var p: *f64 = _katachi_solid_frame(s, n.a) + 13;
+    memcpy(b, p, 96);
+    if (n.kind == _KATACHI_CUT || n.kind == _KATACHI_HOLLOW) { return 0; }
+    var more: f64 = n.soft / 4.0;                    # so much a blend adds
+    if (n.kind == _KATACHI_GROW) { more = f64_max(n.x, 0.0); }
+    if (n.b != 0) {
+        var q: *f64 = _katachi_solid_frame(s, n.b) + 13;
+        for (var k = 0; k < 9; k = k + 1) {
+            if (k == 3) { k = 6; }
+            if (n.kind == _KATACHI_COMMON) {
+                b[k] = f64_max(p[k], q[k]);
+                b[k + 3] = f64_max(f64_min(p[k + 3], q[k + 3]), b[k]);   # one without a size when nothing is left
+            } else {
+                b[k] = f64_min(p[k], q[k]);
+                b[k + 3] = f64_max(p[k + 3], q[k + 3]);
+            }
+        }
+    }
+    if (n.kind == _KATACHI_COMMON) {                 # no nearer than the first one is
+        memcpy(b + 6, p + 6, 48);
+        return 0;
+    }
+    if (more > 0.0) { memcpy(b, b + 6, 48); }
+    for (var k = 0; k < 12; k = k + 1) {
+        if (k % 6 < 3) { b[k] = b[k] - more; } else { b[k] = b[k] + more; }
+    }
+    return 0;
+}
+
+# Works out the boxes of everything in `s`, when something was moved: what others are made of comes before them.
+fn _katachi_solid_ready(s: *KatachiSolid): i64 {
+    if (s.stale == 0) { return 0; }
+    for (var i = 1; i <= _katachi_solid_count(s); i = i + 1) {
+        var n: *KatachiNode = _katachi_solid_node(s, i);
+        var f: *f64 = _katachi_solid_frame(s, i);
+        var b: f64[12];
+        memset(&b, 0, 96);
+        if (n.a == 0) {
+            _katachi_shape_box(s, n, &b);
+            memcpy(&b + 48, &b, 48);
+        } else { _katachi_pair_box(s, n, &b); }
+        for (var o = 0; o < 12; o = o + 6) {
+            for (var k = 0; k < 3; k = k + 1) {
+                var middle: f64 = 0.0;
+                var half: f64 = 0.0;
+                for (var j = 0; j < 3; j = j + 1) {
+                    middle = middle + f[3 * k + j] * (b[o + j] + b[o + j + 3]) / 2.0;
+                    half = half + f64_abs(f[3 * k + j]) * (b[o + j + 3] - b[o + j]) / 2.0;
+                }
+                middle = f[9 + k] + f[12] * middle;
+                half = f[12] * half;
+                f[13 + o + k] = middle - half;
+                f[16 + o + k] = middle + half;
+            }
+        }
+    }
+    s.stale = 0;
+    return 0;
+}
+
+# How far (x, y, z) is from solid `i`, less than 0 inside of it. For shapes, and what is joined of them outside, that is
+# the exact distance; for the rest it is no more than that. When there is no such solid, it is as far away as can be.
+fn katachi_solid_distance(s: *KatachiSolid, i, x: f64, y: f64, z: f64): f64 {
+    if (s.error != KATACHI_ERR_NONE || i < 1 || i > _katachi_solid_count(s)) { return _KATACHI_ENDLESS; }
+    var w: KatachiSpace;
+    var l: KatachiProbe;
+    memset(&w, 0, sizeof(KatachiSpace));
+    w.solid = s;
+    _katachi_solid_ready(s);
+    _katachi_probe(&w, i, x, y, z, _KATACHI_NO_SHEET, &l);
+    return l.d;
+}

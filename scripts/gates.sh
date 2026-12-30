@@ -74,9 +74,11 @@ tidy() {
 }
 part_hygiene() {
     each tidy src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr || exit 1
-    # src/lib.cyr and [lib] name the same modules in the same order.
+    # src/lib.cyr and [lib] name the same modules in the same order, and [lib.solid] these and those of src/lib_solid.cyr.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
         || bad "src/lib.cyr and [lib] differ"
+    diff <(cat src/lib.cyr src/lib_solid.cyr | sed -n 's/^include "\(.*\)"$/\1/p') \
+        <(sed -n '/^\[lib.solid\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_solid.cyr and [lib.solid] differ"
     cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/katachi.cyr is not current"; }
 }
 

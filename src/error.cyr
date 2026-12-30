@@ -32,6 +32,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_CHOICE = 23;         # faces chosen where edges are needed, or the other way around, or of another part
     KATACHI_ERR_FOLD = 24;           # an edit that goes too far: a face would turn over, vanish or lie on another
     KATACHI_ERR_ROOM = 25;           # a picture with too few texels for its pieces and the gaps between them
+    KATACHI_ERR_SOLID = 26;          # no such solid, or one that is part of another already
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -77,5 +78,6 @@ fn katachi_error_text(code): cstring {
         return "an edit goes too far or not evenly: a face would turn over, vanish, be twisted or lie on another";
     }
     if (code == KATACHI_ERR_ROOM) { return "the texture has too few texels for its pieces and the gaps between them"; }
+    if (code == KATACHI_ERR_SOLID) { return "there is no such solid, or it is part of another one already"; }
     return "unknown error";
 }

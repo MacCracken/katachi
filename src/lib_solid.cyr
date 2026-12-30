@@ -1,0 +1,5 @@
+# lib_solid.cyr — solids from distances: what dist/katachi-solid.cyr has beyond the modules of src/lib.cyr, which has to
+# be included before it. The order is that of [lib.solid] in cyrius.cyml.
+
+include "src/field.cyr"
+include "src/distance.cyr"

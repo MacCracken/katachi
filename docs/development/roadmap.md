@@ -76,7 +76,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
 
 *Done when* the bracket of the plan's §1.2 comes out closed, with sharp edges and within its number of triangles.
 
-- [ ] **6.1 Shapes as distances**, and joining, cutting and blending them. A bundle of its own, `dist/katachi-solid.cyr`.
+- [x] **6.1 Shapes as distances** (2026-12-30), and joining, cutting and blending them. Every place says how far it is from the solid, and which smooth surface decides there
+      ([ADR 0024](../adr/0024-a-solid-knows-which-surface-decides.md)). A bundle of its own, `dist/katachi-solid.cyr`.
 - [ ] **6.2 The mesher**, which skips empty space.
 - [ ] **6.3 Sharp edges** in what it makes, and reduction with 5.4.
 - [ ] **Release 0.4.0**

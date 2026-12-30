@@ -4,7 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **solids** — shapes that are joined, cut and blended before there is a mesh: balls, boxes, rods, rings, cylinders, cones, and outlines with a depth or turned around Y. `katachi_solid_join`, `_cut` and
+  `_common` take two and the width of a blend, `_grow` and `_hollow` one. Everything can still be moved after it was combined, and `katachi_solid_distance` tells how far any place is from it
+  ([ADR 0024](docs/adr/0024-a-solid-knows-which-surface-decides.md)). They are in a bundle of their own, `dist/katachi-solid.cyr`, which a project lists instead of `dist/katachi.cyr`.
+
 ### Changed
+- There is a new error, `KATACHI_ERR_SOLID`, for a solid that isn't there or is part of another one already.
 - CI has a machine for each part of the gate, and the platforms are real ones: aarch64 Linux, and Windows, where programs run that were built on Linux. A release no longer repeats a CI run that has passed on
   the same commit.
 - `scripts/gates.sh` runs as many suites at a time as there are processors: those of x86_64 take 11 s instead of 40. `pe` has two halves, `pe-build` and `pe-run`, for a Windows without cyrius.

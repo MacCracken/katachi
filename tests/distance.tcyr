@@ -1,0 +1,570 @@
+# distance.tcyr — how far places are from solids: from single shapes by hisab's functions and by formulas, and from what
+# is made of them by taking the smaller and the larger one here.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+const NEAR = 0.000000000001;
+
+# What the solid `i` says about a place.
+fn ask(s: *KatachiSolid, i, p: *f64, out: *KatachiProbe) {
+    var w: KatachiSpace;
+    memset(&w, 0, sizeof(KatachiSpace));
+    w.solid = s;
+    _katachi_solid_ready(s);
+    return _katachi_probe(&w, i, p[0], p[1], p[2], _KATACHI_NO_SHEET, out);
+}
+
+# A place no farther than `far` from the origin along each axis.
+fn place(p: *f64, far: f64) {
+    p[0] = between(-far, far);
+    p[1] = between(-far, far);
+    p[2] = between(-far, far);
+    return 0;
+}
+
+# Checks that `got` is `want`, or no farther from it than `off`.
+fn assert_far(got: f64, want: f64, off: f64, what: cstring) { return assert(f64_abs(got - want) <= off, what); }
+
+# A whole number from 0 to n - 1.
+fn below(n) { return f64_to(between(0.0, f64_from(n))); }
+
+# How far the place `p` is from solid `i`.
+fn away(s: *KatachiSolid, i, p: *f64): f64 { return katachi_solid_distance(s, i, p[0], p[1], p[2]); }
+
+# One of every shape, of sizes between 0.2 and 1.
+fn any(s: *KatachiSolid, k) {
+    if (k == 0) { return katachi_solid_sphere(s, between(0.2, 1.0)); }
+    if (k == 1) { return katachi_solid_box(s, between(0.2, 1.0), between(0.2, 1.0), between(0.2, 1.0)); }
+    if (k == 2) { return katachi_solid_capsule(s, between(0.2, 0.4), between(0.9, 1.6)); }
+    if (k == 3) { return katachi_solid_torus(s, between(0.5, 1.0), between(0.1, 0.4)); }
+    if (k == 4) { return katachi_solid_cylinder(s, between(0.2, 1.0), between(0.2, 1.0)); }
+    if (k == 5) { return katachi_solid_cone(s, between(0.2, 1.0), between(0.2, 1.0), between(0.2, 1.0)); }
+    if (k == 6) { return katachi_solid_cone(s, 0.0, between(0.2, 1.0), between(0.2, 1.0)); }
+    var o: KatachiPath;
+    var made = 0;
+    katachi_path_init(&o);
+    if (k == 7) {                                    # an L with a hole in it
+        katachi_to(&o, 0.0, 0.0);
+        katachi_to(&o, 1.0, 0.0);
+        katachi_to(&o, 1.0, 0.4);
+        katachi_to(&o, 0.4, 0.4);
+        katachi_to(&o, 0.4, between(0.6, 1.2));
+        katachi_to(&o, 0.0, 1.0);
+        katachi_hole(&o);
+        katachi_circle(&o, 0.2, 0.2, 0.1, 5);
+        made = katachi_solid_extrude(s, &o, between(0.2, 1.0));
+    }
+    if (k == 8) {                                    # a bowl on a foot, which has a waist
+        katachi_to(&o, 0.0, 0.0);
+        katachi_to(&o, 0.5, 0.0);
+        katachi_to(&o, 0.2, between(0.1, 0.4));
+        katachi_to(&o, 1.0, 1.0);
+        katachi_to(&o, 0.9, 1.0);
+        katachi_to(&o, 0.0, 0.5);
+        made = katachi_solid_lathe(s, &o);
+    }
+    katachi_path_drop(&o);
+    return made;
+}
+
+# Shapes, one by one.
+fn shapes(s: *KatachiSolid) {
+    var p: f64[3];
+    var zero: f64[3];
+    var size: f64[3];
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&zero, 0.0, 0.0, 0.0);
+    test_group("as far as hisab says");
+    var ball = katachi_solid_sphere(s, 0.7);
+    var box = katachi_solid_box(s, 1.0, 0.6, 0.4);
+    var rod = katachi_solid_capsule(s, 0.2, 1.4);
+    hvec3d_set(&size, 0.5, 0.3, 0.2);
+    hvec3d_set(&low, 0.0, -0.5, 0.0);
+    hvec3d_set(&high, 0.0, 0.5, 0.0);
+    var worst: f64 = 0.0;
+    for (var i = 0; i < 3000; i = i + 1) {
+        place(&p, 1.5);
+        var a: f64 = sdf_sphere(&p, &zero, 0.7);
+        var b: f64 = sdf_box(&p, &zero, &size);
+        var c: f64 = sdf_capsule(&p, &low, &high, 0.2);
+        worst = f64_max(worst, f64_abs(away(s, ball, &p) - a));
+        worst = f64_max(worst, f64_abs(away(s, box, &p) - b));
+        worst = f64_max(worst, f64_abs(away(s, rod, &p) - c));
+    }
+    assert(worst < 0.000000000000001, "a ball, a box and a rod, at 3,000 places");
+
+    test_group("by a formula");
+    var drum = katachi_solid_cylinder(s, 0.5, 1.0);
+    var ring = katachi_solid_torus(s, 0.8, 0.2);
+    var cone = katachi_solid_cone(s, 1.0, 0.0, 1.0);
+    worst = 0.0;
+    for (var i = 0; i < 3000; i = i + 1) {
+        place(&p, 1.5);
+        var wide: f64 = f64_sqrt(p[0] * p[0] + p[2] * p[2]);
+        var a: f64 = wide - 0.5;
+        var b: f64 = f64_abs(p[1]) - 0.5;
+        var d: f64 = f64_max(a, b);
+        if (a > 0.0 && b > 0.0) { d = f64_sqrt(a * a + b * b); }
+        worst = f64_max(worst, f64_abs(away(s, drum, &p) - d));
+        d = f64_sqrt((wide - 0.8) * (wide - 0.8) + p[1] * p[1]) - 0.2;
+        worst = f64_max(worst, f64_abs(away(s, ring, &p) - d));
+        # Beside a cone of 45 degrees, where neither its rim nor its tip is the nearest.
+        if (p[1] - wide < 0.5 && p[1] - wide > -1.5 && wide + p[1] > 0.5) {
+            worst = f64_max(worst, f64_abs(away(s, cone, &p) - (wide + p[1] - 0.5) / f64_sqrt(2.0)));
+        }
+    }
+    assert(worst < 0.000000000000001, "a drum, a ring and a cone");
+    assert_far(katachi_solid_distance(s, cone, 0.0, 2.5, 0.0), 2.0, NEAR, "above the tip of the cone");
+    assert_far(katachi_solid_distance(s, cone, 4.0, -4.5, 0.0), 5.0, NEAR, "beside its rim, 3 out and 4 down");
+    assert_far(katachi_solid_distance(s, drum, 0.0, 0.0, 0.0), -0.5, NEAR, "in the middle of the drum");
+
+    test_group("an L with a hole");
+    seed = 88172645463325252;
+    var el = any(s, 7);
+    assert_far(katachi_solid_distance(s, el, 1.3, -0.4, 0.0), 0.5, NEAR, "off a corner, 3 and 4 away");
+    assert_far(katachi_solid_distance(s, el, 0.7, 0.7, 0.0), 0.3, NEAR, "in its elbow");
+    assert_far(katachi_solid_distance(s, el, 0.3, 0.42, 0.0), -0.1, 0.03, "between hole and elbow it is inside");
+    assert(katachi_solid_distance(s, el, 0.2, 0.2, 0.0) > 0.08, "...and in the hole it isn't");
+
+    test_group("dents on the axis");
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_to(&o, 0.0, 0.2);
+    katachi_to(&o, 1.0, 0.0);
+    katachi_to(&o, 1.0, 1.0);
+    katachi_to(&o, 0.0, 0.7);
+    var dented = katachi_solid_lathe(s, &o);
+    katachi_path_drop(&o);
+    assert_far(katachi_solid_distance(s, dented, 0.0, 0.25, 0.0), -0.05, NEAR, "above the one from below it is inside");
+    return assert_far(katachi_solid_distance(s, dented, 0.0, 0.65, 0.0), -0.05, NEAR, "...and below that from above");
+}
+
+# What is true for every distance.
+fn everywhere(s: *KatachiSolid) {
+    test_group("back by the distance is the surface");
+    var p: f64[3];
+    var q: f64[3];
+    var a: KatachiProbe;
+    for (var k = 0; k < 9; k = k + 1) {
+        var off: f64 = 0.0;
+        var long: f64 = 0.0;
+        var steep: f64 = 0.0;
+        for (var i = 0; i < 400; i = i + 1) {
+            if (i % 40 == 0) { katachi_solid_drop(s); any(s, k); }
+            place(&p, 1.6);
+            ask(s, 1, &p, &a);
+            long = f64_max(long, f64_abs(f64_sqrt(a.x * a.x + a.y * a.y + a.z * a.z) - 1.0));
+            hvec3d_set(&q, p[0] - a.d * a.x, p[1] - a.d * a.y, p[2] - a.d * a.z);
+            off = f64_max(off, f64_abs(away(s, 1, &q)));
+            place(&q, 1.6);
+            var d: f64 = away(s, 1, &q);
+            hvec3d_sub(&q, &q, &p);
+            steep = f64_max(steep, f64_abs(d - a.d) - hvec3d_length(&q));
+        }
+        assert(off < NEAR, "for every shape");
+        assert(long < NEAR, "...with a direction of length 1");
+        assert(steep < NEAR, "...and it never changes by more than the way one goes");
+    }
+    return 0;
+}
+
+# 1 when the place `p` is outside of the narrow box of `i`.
+fn beside(s: *KatachiSolid, i, p: *f64) {
+    var b: *f64 = _katachi_solid_frame(s, i) + 13;
+    for (var k = 0; k < 3; k = k + 1) { if (p[k] < b[k] - NEAR || p[k] > b[k + 3] + NEAR) { return 1; } }
+    return 0;
+}
+
+# Joined, cut, common: by the distances of the parts, each asked alone.
+fn made_of(s: *KatachiSolid) {
+    test_group("the smaller and the larger one");
+    var p: f64[3];
+    var alone: f64[8];
+    var worst: f64 = 0.0;
+    var under: f64 = 0.0;
+    var blended = 0;
+    var outside = 0;
+    for (var round = 0; round < 120; round = round + 1) {
+        katachi_solid_drop(s);
+        var parts: i64[8];
+        var kinds: i64[8];
+        var softs: f64[8];
+        for (var i = 0; i < 6; i = i + 1) {
+            parts[i] = any(s, below(9));
+            katachi_solid_turn(s, parts[i], below(3), between(-180.0, 180.0));
+            katachi_solid_scale(s, parts[i], between(0.3, 1.0));
+            katachi_solid_move(s, parts[i], between(-1.0, 1.0), between(-1.0, 1.0), between(-1.0, 1.0));
+        }
+        var twin: i64[8];                            # the same once more, to be asked alone
+        for (var i = 0; i < 6; i = i + 1) { twin[i] = katachi_solid_copy(s, parts[i]); }
+        var all = parts[0];
+        for (var i = 1; i < 6; i = i + 1) {
+            kinds[i] = below(5);
+            softs[i] = 0.0;
+            if (below(2) == 0) { softs[i] = between(0.01, 0.4); }
+            if (kinds[i] < 3) { all = katachi_solid_join(s, all, parts[i], softs[i]); }
+            if (kinds[i] == 3) { all = katachi_solid_cut(s, all, parts[i], softs[i]); }
+            if (kinds[i] == 4) { all = katachi_solid_common(s, all, parts[i], softs[i]); }
+            if (below(2) == 0) {                     # all that there is so far is turned, and its twins as well
+                var axis = below(3);
+                var degrees: f64 = between(-180.0, 180.0);
+                katachi_solid_turn(s, all, axis, degrees);
+                for (var j = 0; j <= i; j = j + 1) { katachi_solid_turn(s, twin[j], axis, degrees); }
+            }
+        }
+        for (var k = 0; k < 60; k = k + 1) {
+            place(&p, 2.0);
+            var d: f64 = away(s, twin[0], &p);
+            for (var i = 1; i < 6; i = i + 1) {
+                var e: f64 = away(s, twin[i], &p);
+                var u: f64 = d;
+                var v: f64 = e;
+                if (kinds[i] == 3) { u = -d; }
+                if (kinds[i] == 4) { u = -d; v = -e; }
+                if (softs[i] > 0.0 && f64_abs(u - v) < softs[i]) { blended = blended + 1; }
+                var r: f64 = sdf_smooth_union(u, v, softs[i]);
+                if (kinds[i] >= 3) { r = -r; }
+                d = r;
+            }
+            worst = f64_max(worst, f64_abs(away(s, all, &p) - d));
+            var off: f64 = f64_max(d, 0.0);
+            under = f64_max(under, _katachi_solid_beyond(s, all, p[0], p[1], p[2]) - off);
+            if (d < 0.0) { outside = outside + beside(s, all, &p); }
+        }
+    }
+    assert(worst < NEAR, "7,200 places around 120 solids of six shapes each, by hisab's blend");
+    assert(blended > 1000, "...many of them in a blend");
+    assert(under < NEAR, "no solid is nearer than its wide box");
+    assert_eq(outside, 0, "...and all of it is in the narrow one");
+
+    test_group("a blend swells");
+    katachi_solid_drop(s);
+    var a = katachi_solid_box(s, 1.0, 2.0, 1.0);
+    var b = katachi_solid_box(s, 1.0, 2.0, 1.0);
+    katachi_solid_move(s, b, 1.0, 0.0, 0.0);
+    a = katachi_solid_join(s, a, b, 0.4);
+    assert_far(katachi_solid_distance(s, a, 0.5, 1.05, 0.0), -0.05, NEAR, "two boxes side by side, by a quarter");
+    hvec3d_set(&p, 0.5, 1.05, 0.0);
+    assert_eq(beside(s, a, &p), 0, "...and that is in their box");
+
+    test_group("what two have in common");
+    katachi_solid_drop(s);
+    a = katachi_solid_sphere(s, 1.0);
+    b = katachi_solid_sphere(s, 1.0);
+    katachi_solid_move(s, a, -0.9, 0.0, 0.0);
+    katachi_solid_move(s, b, 0.9, 0.0, 0.0);
+    a = katachi_solid_grow(s, katachi_solid_common(s, a, b, 0.0), 0.5);
+    hvec3d_set(&p, 0.0, 1.1, 0.0);
+    assert(away(s, a, &p) < 0.0, "a lens that is grown by 0.5 grows more than that at its rim");
+    assert_eq(beside(s, a, &p), 0, "...and its box takes that in");
+    a = katachi_solid_box(s, 1.0, 1.0, 1.0);
+    b = katachi_solid_box(s, 1.0, 1.0, 1.0);
+    katachi_solid_move(s, b, 3.0, 0.0, 0.0);
+    a = katachi_solid_common(s, a, b, 0.0);
+    _katachi_solid_ready(s);
+    var f: *f64 = _katachi_solid_frame(s, a);
+    return assert(f[13] <= f[16], "nothing has a box without a size, and none that is inside out");
+}
+
+# The sheet that decides.
+fn sheets(s: *KatachiSolid) {
+    test_group("the sheet that decides");
+    var w: KatachiSpace;
+    var p: f64[3];
+    var a: KatachiProbe;
+    var b: KatachiProbe;
+    var worst: f64 = 0.0;
+    var many = 0;
+    var under: f64 = 0.0;
+    var outside = 0;
+    for (var round = 0; round < 60; round = round + 1) {
+        katachi_solid_drop(s);
+        var all = any(s, round % 9);
+        for (var i = 1; i < 5; i = i + 1) {
+            var next = any(s, below(9));
+            katachi_solid_turn(s, next, below(3), between(-180.0, 180.0));
+            katachi_solid_move(s, next, between(-1.0, 1.0), between(-1.0, 1.0), between(-1.0, 1.0));
+            var soft: f64 = 0.0;
+            if (below(2) == 0) { soft = between(0.01, 0.4); }
+            var kind = below(6);
+            if (kind < 2) { all = katachi_solid_join(s, all, next, soft); }
+            elif (kind == 2) { all = katachi_solid_cut(s, all, next, soft); }
+            elif (kind == 3) { all = katachi_solid_common(s, all, next, soft); }
+            elif (kind == 4) { all = katachi_solid_grow(s, all, between(-0.05, 0.2)); }
+            else { all = katachi_solid_hollow(s, all, between(0.05, 0.2)); }
+        }
+        _katachi_solid_ready(s);
+        assert_eq(_katachi_space(&w, s), 1, "with memory");
+        for (var k = 0; k < 100; k = k + 1) {
+            place(&p, 2.0);
+            _katachi_probe(&w, all, p[0], p[1], p[2], -1, &a);
+            _katachi_probe(&w, all, p[0], p[1], p[2], a.sheet, &b);
+            worst = f64_max(worst, f64_abs(a.d - b.d) + f64_abs(a.x - b.x) + f64_abs(a.y - b.y) + f64_abs(a.z - b.z));
+            if (a.sheet != b.sheet) { many = -1000000; }
+            _katachi_probe(&w, all, p[0], p[1], p[2], _KATACHI_NO_SHEET, &b);
+            worst = f64_max(worst, f64_abs(a.d - b.d));
+            var off: f64 = f64_max(a.d, 0.0);
+            under = f64_max(under, _katachi_solid_beyond(s, all, p[0], p[1], p[2]) - off);
+            if (a.d < 0.0) { outside = outside + beside(s, all, &p); }
+        }
+        var kept: *KatachiBuf = _katachi_space_sheets(&w);
+        many = many + kept.len;
+        _katachi_space_drop(&w);
+    }
+    assert(worst < NEAR, "asked alone it says the same as all together");
+    assert(many > 600, "...and it has a number that it keeps");
+    assert(under < NEAR && outside == 0, "what is grown and hollow is in its boxes as well");
+
+    test_group("a sheet goes on beyond its edges");
+    katachi_solid_drop(s);
+    var box = katachi_solid_box(s, 2.0, 2.0, 2.0);
+    _katachi_solid_ready(s);
+    _katachi_space(&w, s);
+    _katachi_probe(&w, box, 0.2, 1.0, 0.3, -1, &a);
+    assert(a.y == 1.0 && a.d == 0.0, "the top of a box");
+    _katachi_probe(&w, box, 7.0, 3.5, 0.0, a.sheet, &b);
+    assert(b.y == 1.0 && b.d == 2.5, "...is a plane");
+    _katachi_probe(&w, box, 1.0, 0.1, 0.0, -1, &b);
+    assert(b.x == 1.0 && b.sheet != a.sheet, "its side is another one");
+    _katachi_probe(&w, box, 1.0, -0.4, 0.7, -1, &a);
+    assert_eq(a.sheet, b.sheet, "...and the same one everywhere on it");
+    _katachi_probe(&w, box, 1.00000000000001, 1.00000000000001, 0.3, -1, &a);
+    assert(a.x + a.y == 1.0, "at an edge it is one of the two, and not the space around the edge");
+    _katachi_space_drop(&w);
+
+    test_group("on a corner of an outline");
+    katachi_solid_drop(s);
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
+    var slab = katachi_solid_extrude(s, &o, 2.0);
+    katachi_path_drop(&o);
+    var cone = katachi_solid_cone(s, 1.0, 0.0, 1.0);
+    _katachi_solid_ready(s);
+    _katachi_space(&w, s);
+    _katachi_probe(&w, slab, 1.00000000000001, 1.00000000000001, 0.3, -1, &a);
+    assert(f64_abs(a.x) + f64_abs(a.y) == 1.0, "it is one of its two lines");
+    _katachi_probe(&w, slab, 1.00000000000001, 0.3, 1.00000000000001, -1, &a);
+    assert(a.x + a.z == 1.0, "...and at the rim the side or the front");
+    _katachi_probe(&w, cone, 0.0, 0.50000000000001, 0.0, -1, &a);
+    _katachi_probe(&w, cone, 1.0, 0.5, 0.0, a.sheet, &b);
+    assert_far(b.d, f64_sqrt(0.5), NEAR, "...and at the tip of a cone its side");
+    _katachi_space_drop(&w);
+
+    test_group("blends have sheets of their own");
+    katachi_solid_drop(s);
+    box = katachi_solid_box(s, 2.0, 2.0, 2.0);
+    var ball = katachi_solid_sphere(s, 0.5);
+    katachi_solid_move(s, ball, 1.0, 1.0, 0.0);
+    var both = katachi_solid_join(s, ball, box, 0.5);
+    _katachi_solid_ready(s);
+    _katachi_space(&w, s);
+    _katachi_probe(&w, both, 0.55, 1.0, 0.0, -1, &a);
+    _katachi_probe(&w, both, 1.0, 0.55, 0.0, -1, &b);
+    assert(a.sheet != b.sheet && a.leaf == ball, "one for each side that flows into the ball");
+    _katachi_probe(&w, both, 0.45, 1.0, 0.0, -1, &a);
+    assert_eq(a.leaf, box, "...which is painted as the nearer one is");
+    return _katachi_space_drop(&w);
+}
+
+# Moving, growing, hollow walls, and what a solid is painted with.
+fn changes(s: *KatachiSolid) {
+    test_group("moved, turned and made larger");
+    katachi_solid_drop(s);
+    var a = katachi_solid_box(s, 2.0, 1.0, 1.0);
+    katachi_solid_turn(s, a, KATACHI_Z, 90.0);
+    assert_far(katachi_solid_distance(s, a, 0.0, 3.0, 0.0), 2.0, 0.0, "on end it is as high as it was wide");
+    katachi_solid_scale(s, a, 2.0);
+    assert_far(katachi_solid_distance(s, a, 0.0, 3.0, 0.0), 1.0, 0.0, "...and twice as large");
+    katachi_solid_move(s, a, 0.0, 0.5, 0.0);
+    assert_far(katachi_solid_distance(s, a, 0.0, 3.0, 0.0), 0.5, 0.0, "...and moved up");
+    var b = katachi_solid_sphere(s, 0.5);
+    katachi_solid_move(s, b, 0.0, 3.0, 0.0);
+    var both = katachi_solid_join(s, a, b, 0.0);
+    assert_far(katachi_solid_distance(s, both, 0.0, 4.0, 0.0), 0.5, 0.0, "with a ball on it");
+    katachi_solid_move(s, b, 0.0, 1.0, 0.0);
+    assert_far(katachi_solid_distance(s, both, 0.0, 5.0, 0.0), 0.5, 0.0, "a part can still be moved");
+    katachi_solid_turn(s, both, KATACHI_X, 180.0);
+    assert_far(katachi_solid_distance(s, both, 0.0, -5.0, 0.0), 0.5, 0.0, "...and all of it be turned");
+    var ball = katachi_solid_sphere(s, 1.0);
+    katachi_solid_move(s, ball, 3.0, 4.0, 0.0);
+    katachi_solid_scale(s, ball, 2.0);
+    assert_far(katachi_solid_distance(s, ball, 0.0, 0.0, 0.0), 8.0, NEAR, "a scale goes from the origin");
+    var other = katachi_solid_copy(s, both);
+    katachi_solid_move(s, other, 9.0, 0.0, 0.0);
+    assert_far(katachi_solid_distance(s, other, 9.0, -5.0, 0.0), 0.5, 0.0, "a copy has a place of its own");
+    assert_far(katachi_solid_distance(s, both, 0.0, -5.0, 0.0), 0.5, 0.0, "...and the first one stays");
+    assert(katachi_solid_join(s, katachi_solid_copy(s, b), ball, 0.0) != 0, "a copy of a part is no part of anything");
+
+    test_group("larger, smaller, and hollow");
+    katachi_solid_drop(s);
+    a = katachi_solid_grow(s, katachi_solid_box(s, 2.0, 2.0, 2.0), 0.5);
+    assert_far(katachi_solid_distance(s, a, 4.0, 5.0, 0.0), 4.5, NEAR, "a box grown by a half has round edges");
+    b = katachi_solid_grow(s, katachi_solid_box(s, 2.0, 2.0, 2.0), -0.5);
+    assert_far(katachi_solid_distance(s, b, 0.0, 0.0, 0.0), -0.5, 0.0, "...and one that shrank is half as wide");
+    var c = katachi_solid_hollow(s, katachi_solid_sphere(s, 1.0), 0.2);
+    assert_far(katachi_solid_distance(s, c, 0.0, 0.0, 0.0), 0.8, NEAR, "in a hollow ball it is empty");
+    assert_far(katachi_solid_distance(s, c, 0.95, 0.0, 0.0), -0.05, NEAR, "...its wall is not");
+    assert_far(katachi_solid_distance(s, c, 0.0, 0.83, 0.0), -0.03, NEAR, "...on its inner side as well");
+    assert_far(katachi_solid_distance(s, c, 0.0, 0.898, 0.0), -0.098, NEAR, "...up to its middle");
+
+    test_group("whose surface it is");
+    katachi_solid_drop(s);
+    var p: f64[3];
+    var l: KatachiProbe;
+    var iron = katachi_solid_box(s, 2.0, 2.0, 2.0);
+    var drill = katachi_solid_cylinder(s, 0.5, 3.0);
+    var brass = katachi_solid_sphere(s, 0.5);
+    katachi_solid_move(s, brass, 1.0, 1.0, 1.0);
+    katachi_solid_paint(s, iron, 1);
+    katachi_solid_paint(s, brass, 2);
+    var bored = katachi_solid_cut(s, iron, drill, 0.0);
+    var all = katachi_solid_join(s, bored, brass, 0.0);
+    hvec3d_set(&p, 0.5, 0.1, 0.0);
+    ask(s, all, &p, &l);
+    assert(l.leaf == iron && l.x == -1.0, "a hole that nothing was painted in is of iron");
+    hvec3d_set(&p, 1.5, 1.0, 1.0);
+    ask(s, all, &p, &l);
+    assert(l.leaf == brass, "the ball is of brass");
+    katachi_solid_paint(s, drill, 3);
+    hvec3d_set(&p, 0.5, 0.1, 0.0);
+    ask(s, all, &p, &l);
+    assert(l.leaf == drill, "a painted hole has its own paint");
+    katachi_solid_paint(s, all, 4);
+    var n: *KatachiNode = _katachi_solid_node(s, drill);
+    return assert_eq(n.material, 4, "to paint the whole is to paint each");
+}
+
+# What can't be done.
+fn wrong(s: *KatachiSolid, code, what: cstring) {
+    assert_eq(katachi_solid_error(s), code, what);
+    katachi_solid_drop(s);
+    return 0;
+}
+
+# Every mistake there is, with its error.
+fn errors(s: *KatachiSolid) {
+    var zero: f64 = 0.0;
+    test_group("what can't be done");
+    katachi_solid_drop(s);
+    assert_eq(katachi_solid_sphere(s, 0.0), 0, "no number for");
+    wrong(s, KATACHI_ERR_SIZE, "a ball of nothing");
+    katachi_solid_box(s, 1.0, zero / zero, 1.0);
+    wrong(s, KATACHI_ERR_SIZE, "a box of no number");
+    katachi_solid_capsule(s, 0.5, 0.9);
+    wrong(s, KATACHI_ERR_SIZE, "a rod that is shorter than its two halves of a ball");
+    katachi_solid_torus(s, 0.5, 0.5);
+    wrong(s, KATACHI_ERR_SIZE, "a ring without a hole");
+    katachi_solid_cone(s, 0.0, 0.0, 1.0);
+    wrong(s, KATACHI_ERR_SIZE, "a cone that is a line");
+    katachi_solid_cone(s, -1.0, 2.0, 1.0);
+    wrong(s, KATACHI_ERR_SIZE, "...or has less than nothing at one end");
+    var a = katachi_solid_sphere(s, 1.0);
+    katachi_solid_join(s, a, 7, 0.0);
+    wrong(s, KATACHI_ERR_SOLID, "there is no such solid");
+    a = katachi_solid_sphere(s, 1.0);
+    katachi_solid_join(s, a, a, 0.0);
+    wrong(s, KATACHI_ERR_SOLID, "one with itself");
+    a = katachi_solid_sphere(s, 1.0);
+    var b = katachi_solid_sphere(s, 1.0);
+    var c = katachi_solid_sphere(s, 1.0);
+    katachi_solid_join(s, a, b, 0.0);
+    katachi_solid_cut(s, c, b, 0.0);
+    wrong(s, KATACHI_ERR_SOLID, "one that is part of another already");
+    a = katachi_solid_sphere(s, 1.0);
+    b = katachi_solid_sphere(s, 1.0);
+    katachi_solid_join(s, a, b, -0.1);
+    wrong(s, KATACHI_ERR_SIZE, "a blend of less than nothing");
+    a = katachi_solid_sphere(s, 1.0);
+    katachi_solid_grow(s, a, 0.0);
+    wrong(s, KATACHI_ERR_SIZE, "to grow by nothing");
+    katachi_solid_hollow(s, katachi_solid_sphere(s, 1.0), 0.0);
+    wrong(s, KATACHI_ERR_SIZE, "a wall of nothing");
+    a = katachi_solid_sphere(s, 1.0);
+    katachi_solid_turn(s, a, 3, 10.0);
+    wrong(s, KATACHI_ERR_SIZE, "there is no fourth axis");
+    a = katachi_solid_sphere(s, 1.0);
+    katachi_solid_scale(s, a, 0.0);
+    wrong(s, KATACHI_ERR_SIZE, "a solid without a size");
+    a = katachi_solid_sphere(s, 1.0);
+    katachi_solid_paint(s, a, -1);
+    wrong(s, KATACHI_ERR_MATERIAL, "a material before the first");
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_rectangle(&o, 0.0, 0.0, 1.0, 1.0);
+    katachi_solid_lathe(s, &o);
+    wrong(s, KATACHI_ERR_OUTLINE, "an outline on both sides of its axis");
+    katachi_path_drop(&o);
+    katachi_solid_extrude(s, &o, 1.0);
+    wrong(s, KATACHI_ERR_OUTLINE, "one without a point");
+    a = katachi_solid_sphere(s, 1.0);
+    for (var i = 1; i < 600; i = i + 1) { a = katachi_solid_join(s, a, katachi_solid_sphere(s, 1.0), 0.0); }
+    wrong(s, KATACHI_ERR_COUNT, "600 that are each made of the one before");
+    for (var i = 0; i <= KATACHI_MAX_SOLIDS; i = i + 1) { a = katachi_solid_sphere(s, 1.0); }
+    assert_eq(a, 0, "one more than there may be");
+    wrong(s, KATACHI_ERR_COUNT, "...is told");
+    katachi_solid_sphere(s, -1.0);
+    a = katachi_solid_sphere(s, 1.0);
+    assert_eq(a, 0, "after an error nothing is made");
+    assert(katachi_solid_distance(s, 1, 0.0, 0.0, 0.0) > 1000000.0, "...and what isn't there is far away");
+    wrong(s, KATACHI_ERR_SIZE, "the first one stays");
+    a = katachi_solid_sphere(s, 1.0);
+    katachi_solid_paint(s, a, -1);
+    katachi_solid_grow(s, a, 0.0);
+    return wrong(s, KATACHI_ERR_MATERIAL, "...whatever follows");
+}
+
+# Memory refused at every step.
+fn starve(s: *KatachiSolid) {
+    var steps = 0;
+    var clean = 1;
+    test_group("memory refused at every step");
+    while (steps < 400) {
+        katachi_solid_drop(s);
+        var o: KatachiPath;
+        katachi_path_init(&o);
+        katachi_to(&o, 0.0, 0.0);
+        katachi_to(&o, 1.0, 0.0);
+        katachi_to(&o, 0.0, 1.0);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var a = katachi_solid_extrude(s, &o, 1.0);
+        var b = katachi_solid_lathe(s, &o);
+        for (var i = 0; i < 6; i = i + 1) { a = katachi_solid_join(s, a, katachi_solid_sphere(s, 1.0), 0.0); }
+        var c = katachi_solid_copy(s, katachi_solid_cut(s, a, b, 0.1));
+        fl_fail_after(-1);
+        katachi_path_drop(&o);
+        if (c != 0) { break; }
+        if (katachi_solid_error(s) != KATACHI_ERR_MEMORY) { clean = 0; }
+        katachi_solid_drop(s);
+        if (fl_live_count() > held) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 8 && steps < 400, "refused at many steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var s: KatachiSolid;
+    katachi_solid_init(&s);
+    shapes(&s);
+    everywhere(&s);
+    made_of(&s);
+    sheets(&s);
+    changes(&s);
+    errors(&s);
+    starve(&s);
+    katachi_solid_drop(&s);
+    assert(fl_live_count() <= before + 1, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -53,6 +53,50 @@ modules = [
     "src/run.cyr",
 ]
 
+# The same with solids from distances: a project lists the one bundle or the other. `cyrius distlib --all` writes both.
+[lib.solid]
+modules = [
+    "src/error.cyr",
+    "src/buf.cyr",
+    "src/path.cyr",
+    "src/mesh.cyr",
+    "src/material.cyr",
+    "src/image.cyr",
+    "src/move.cyr",
+    "src/shapes.cyr",
+    "src/fill.cyr",
+    "src/solid.cyr",
+    "src/copy.cyr",
+    "src/uv.cyr",
+    "src/normals.cyr",
+    "src/read.cyr",
+    "src/choose.cyr",
+    "src/edit.cyr",
+    "src/draft.cyr",
+    "src/cut.cyr",
+    "src/bridge.cyr",
+    "src/bevel.cyr",
+    "src/subdivide.cyr",
+    "src/triangles.cyr",
+    "src/common.cyr",
+    "src/net.cyr",
+    "src/flatten.cyr",
+    "src/unwrap.cyr",
+    "src/tangent.cyr",
+    "src/glb.cyr",
+    "src/table.cyr",
+    "src/check.cyr",
+    "src/pack.cyr",
+    "src/reduce.cyr",
+    "src/tree.cyr",
+    "src/bake.cyr",
+    "src/walls.cyr",
+    "src/params.cyr",
+    "src/run.cyr",
+    "src/field.cyr",
+    "src/distance.cyr",
+]
+
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",
     "sort", "fnptr", "result", "tagged"]
