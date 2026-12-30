@@ -23,8 +23,9 @@ responsibly through **GitHub Security Advisories**:
 
 ## Scope
 
-This policy covers the katachi library and its tools. Files from others are the main risk: `katachi check` and `katachi-view` will read `.glb`
-files that may be hostile. A model's source is a program, so building someone else's model runs their code; that is by design.
+This policy covers the katachi library and its tools. Files from others are the main risk: `katachi check` and `katachi-view` read `.glb`
+files and lists of steps that may be hostile. A list can only make a model, and reads no picture outside of the folder that it is run with. A model's source is a program, so building someone else's model runs their
+code; that is by design.
 Vulnerabilities in dependencies should be reported to the respective upstream projects.
 
 ## Disclosure

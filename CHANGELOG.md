@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+What a frontend needs: a model as a list of steps that can be saved, changed and taken back, triangles that keep up with a slider, and what is under the mouse. And a tool, `katachi`. Models that 0.4.0 made have
+the same bytes.
+
 ### Added
 - **show** — `katachi_show` makes triangles of a mesh that are ready to draw, with plain arithmetic, and after a change only for the parts that aren't what they were. For 10,000 faces that takes 9 ms, or 14 the
   first time; writing them as a file takes 107 ([ADR 0030](docs/adr/0030-a-window-gets-numbers-of-its-own.md)).
@@ -14,11 +19,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   same calls makes ([ADR 0028](docs/adr/0028-a-model-can-be-a-list-of-steps.md)). `katachi_steps_program` writes it as such a program, and `katachi_steps_file` runs one inside a program. They are in a third
   bundle, `dist/katachi-steps.cyr`, which has everything of the other two and needs abaco and the standard library's bayan and hashmap.
 - **steps** — changes of a list can be taken back, by themselves or in muharrir's history ([ADR 0029](docs/adr/0029-a-change-holds-what-comes-in-its-place.md)).
-- **steps** — `KatachiLive` follows a list with a mesh and runs only the steps from the first one that changed. A slider on a model of 10,000 faces takes 24 to 34 ms up to the triangles, and 3 ms when it
-  concerns the last part only.
+- **steps** — `KatachiLive` follows a list with a mesh and runs only the steps from the first one that changed. A slider on a model of 10,000 faces takes 24 to 34 ms up to the triangles when the
+  machine has little else to do, and 3 ms when it concerns the last part only.
 - **the tool `katachi`** — `katachi new` begins a model, as a project or a list. `katachi check` looks for mistakes in any `.glb`. Lists of steps have the commands of a model (`params`, `check`, `build`, `table`),
   and `convert` and `program` write them in the other format and as a program ([ADR 0031](docs/adr/0031-the-tool-believes-nothing-in-a-file.md), [guide](docs/guides/using-the-tool.md)). A release has it for x86_64
   and aarch64 Linux and for Windows.
+- **katachi-view** — it takes a list of steps as well, with `--set` for its sliders, and `--mark X,Y` marks the face at that place of the picture. It draws what `katachi_show` gives, without a file in between.
 - **choose** — `katachi_choose_these` chooses faces or edges by their numbers, and refuses when the part has others by now.
 - **read** — `katachi_part_called` finds the second leg as `leg:2`, and `katachi_material_find` a material by its name.
 - `examples/mug.cyml`: a mug with five sliders, as a list of steps.

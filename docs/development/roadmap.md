@@ -14,8 +14,8 @@
 | **0.2.0** | Editing | M4 | 2026-12-29 |
 | **0.3.0** | For games | M5 | 2026-12-30 |
 | **0.4.0** | Solids | M6 | 2026-12-30 |
-| **0.5.0** | Ready for the frontend | M7, katachi's half | next |
-| **0.9.0** | Hardening | | |
+| **0.5.0** | Ready for the frontend | M7, katachi's half | 2026-12-30 |
+| **0.9.0** | Hardening | | next |
 | **1.0.0** | Stable | | |
 
 ## 0.1.0 — First models ✅
@@ -83,11 +83,12 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
       reduction with 5.4: [the bracket](../../examples/bracket.cyr) goes from 34,000 triangles to 3,000.
 - [x] **Release 0.4.0** (2026-12-30)
 
-## 0.5.0 — Ready for the frontend (M7, katachi's half)
+## 0.5.0 — Ready for the frontend (M7, katachi's half) ✅
 
 The window itself is the first step of the frontend, in a repository of its own. This is what it needs from the library.
 
-*Done when* the frontend's first window turns a model, changes it with a slider and marks the face under the mouse.
+*Done when* a program without a window turns a model, changes it with a slider and marks the face under a pixel (the maintainer, 2026-12-30: the release doesn't wait for the window). It is
+`katachi-view examples/mug.cyml mug.png --view 60,35 --set width=0.12 --mark 420,340`.
 
 - [x] **7.1 Picking** (2026-12-30): which face, edge or vertex a line of sight meets first ([ADR 0027](../adr/0027-an-edge-is-picked-as-it-is-seen.md)).
 - [x] **7.2 Edits as a list** (2026-12-30) that can be saved, run again, and taken back with muharrir. A model from the window is a list of steps, and there is a way from it to a program and into one
@@ -96,7 +97,7 @@ The window itself is the first step of the frontend, in a repository of its own.
       ([ADR 0030](../adr/0030-a-window-gets-numbers-of-its-own.md)).
 - [x] **7.4 The tool `katachi`** (2026-12-30): `new` makes a starter model, `check` takes any `.glb`, and lists of steps have the commands of a model. It reads files from strangers, so it is fuzzed
       ([ADR 0031](../adr/0031-the-tool-believes-nothing-in-a-file.md)).
-- [ ] **Release 0.5.0**
+- [x] **Release 0.5.0** (2026-12-30). The frontend itself has no name and no repository yet, and begins on the maintainer's word.
 
 ## 0.9.0 — Hardening
 

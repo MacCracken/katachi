@@ -3,11 +3,11 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-29
+**Last updated**: 2026-12-30
 
 ## Version
 
-**0.4.0**, of 2026-12-30, and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.5.0**, of 2026-12-30, and 0.4.0 and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -24,10 +24,13 @@
   ([ADR 0019](../adr/0019-seams-are-cut-until-it-lies-flat.md), [0020](../adr/0020-one-picture-for-each-material.md), [0021](../adr/0021-a-reduction-takes-vertices-away.md),
   [0022](../adr/0022-light-is-kept-at-the-corners.md) and [0023](../adr/0023-no-place-is-inside-twice.md)). [The urn](../../examples/urn.cyr) shows the first three. **M6, solids, is done**, and that is 0.4.0:
   shapes as distances, a mesher whose meshes are closed whatever the solid is, and exact edges ([ADR 0024](../adr/0024-a-solid-knows-which-surface-decides.md),
-  [0025](../adr/0025-a-solid-becomes-a-closed-mesh.md) and [0026](../adr/0026-edges-are-where-two-sheets-meet.md)). [The bracket](../../examples/bracket.cyr) shows it. **Next: M7**, what the frontend needs
+  [0025](../adr/0025-a-solid-becomes-a-closed-mesh.md) and [0026](../adr/0026-edges-are-where-two-sheets-meet.md)). [The bracket](../../examples/bracket.cyr) shows it. **katachi's half of M7 is done**, and that is 0.5.0:
+  picking ([ADR 0027](../adr/0027-an-edge-is-picked-as-it-is-seen.md)), models as lists of steps whose changes can be taken back ([0028](../adr/0028-a-model-can-be-a-list-of-steps.md),
+  [0029](../adr/0029-a-change-holds-what-comes-in-its-place.md)), triangles that keep up with a slider ([0030](../adr/0030-a-window-gets-numbers-of-its-own.md)), and the tool `katachi`
+  ([0031](../adr/0031-the-tool-believes-nothing-in-a-file.md)). [view/list.cyr](../../view/list.cyr) shows it without a window. **Next: 0.9.0**, hardening, or the frontend, which has no name yet
   ([roadmap](roadmap.md)).
 - Not possible yet: moving a face along its neighbours, to where they have grown or shrunk with it. Pushing the top of a box in along its sides is refused; a cut with a lid makes it lower.
-- `check` finds every mistake that the plan names. A `.glb` can't be checked, only viewed.
+- `check` finds every mistake that the plan names, in models and in any `.glb`.
 
 ## Toolchain
 
@@ -35,16 +38,16 @@
 
 ## Source
 
-41 modules: 37 in `dist/katachi.cyr`, 13,500 lines, and all in `dist/katachi-solid.cyr`, 16,700 lines. Nine examples. `katachi-view` has 6 modules, about 1,600 lines.
+51 modules: 39 in `dist/katachi.cyr`, 15,000 lines; 4 more, for solids, in `dist/katachi-solid.cyr`, 18,100 lines; and 8 more, for lists of steps, in `dist/katachi-steps.cyr`, 21,000 lines. Ten examples, one of them a list. The tool `katachi` has 2 modules, and `katachi-view` 7.
 
 ## Tests
 
-- 29 suites with 2,466 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
-- 20 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- 35 suites with 2,762 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
+- 20 sample models, a table and 5 lists of steps, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 3 fuzzers under poisoned memory: 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions, 200 parts laid flat, 120 textures packed, 300 reductions and 160 lightings, and 1,280 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
+- 4 fuzzers under poisoned memory: 6,000 damaged lists and 4,000 damaged files for the tool, 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 280 cuts, 35 bridges, 115 bevels 100 subdivisions, 200 parts laid flat, 120 textures packed, 300 reductions and 160 lightings, and 1,280 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
   files for `katachi-view`'s reader
-- 3 broken models that `check` must name and pictures must show, and 14 approved pictures, on a GPU or on Mesa's software driver
+- 3 broken models that `check` must name and pictures must show, and 15 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in a few minutes. On GitHub each part has a machine of its own, a real one for aarch64 and for
   Windows, and fails when something it needs is missing
 
@@ -65,6 +68,11 @@ Reading and choosing, with a load of 30, on the balls of 1,024 and of 65,536 fac
 and 150 ms, those that bend 42 ms and 2.9 s. Four fifths of the last go into the
 normals: a face's normal is worked out again for each of its edges.
 
+The numbers for edges are of before 0.5.0. Since then, with a load of 9: which faces meet at which edges 0.13 ms and 11 ms, and those edges that bend 1 ms and 74 ms.
+
+A window, since 0.5.0, for a ball of 10,000 faces: triangles ready to draw in 13 ms, in 8 ms when it moved or changed its size, and 0.5 ms when nothing did. The face under the mouse 10 µs, the edge or vertex 0.1 ms.
+A slider of a list, from its number to the triangles, with a push on that ball: 24 to 34 ms with little else running, up to 60 ms on a busy machine, and 3 to 5 ms when it only concerns the last part.
+
 Edits, with a load of 30, on the same balls: all faces pushed out each by itself 34 ms and 2.5 s, all of them inset 46 ms and 2.7 s, the upper third as a coat 13 ms and 0.75 s, one face inset 2 to 5 ms
 and 0.1 s. What an edit of one face takes goes into finding out which faces of the part meet.
 
@@ -74,7 +82,15 @@ A cut through the middle, with a lid and a load of 17: 7.082ms and 480.191ms on 
 
 - stdlib — see `cyrius.cyml`
 - hisab 3.6.0 — exact vectors, the exact turn of three points, and the triangulation of an outline without holes
-- soorat 2.1.0 — in the tests its strict glTF loader; for `katachi-view` its GPU half, with mabda 4.5.4, chitra 1.4.2 and kashi 1.5.0
+- abaco 2.11.0, only for lists of steps — formulas
+- muharrir 0.24.1, only in one suite — undo and redo
+- soorat 2.1.0 — in the tests and in the tool its strict glTF loader; for `katachi-view` its GPU half, with mabda 4.5.4, chitra 1.4.2 and kashi 1.5.0
+
+What would help from them, noted for the maintainer:
+
+- **hisab**: `hvec3d_dot` and `hvec3d_cross` take 9 to 28 µs instead of 0.2 when two directions are square or parallel to each other, as they often are on made things. A third of a bevel's time goes there.
+- **cyrius**: its dead-code elimination refuses programs with abaco up to 6.7.24, so they are built with `CYRIUS_DCE=0` and are 4 MB large.
+- **abaco**: a way to forget all variables. katachi empties the map behind `eval_vars` for that.
 
 ## Consumers
 

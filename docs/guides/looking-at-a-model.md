@@ -7,7 +7,7 @@ build/katachi-view stool.glb stool.png        # a sheet with six views
 
 ![A stool from six sides](../images/stool.png)
 
-It takes any `.glb`, and a `.gltf` whose data is inside it. Pictures for the colors are drawn, texel by texel, and repeat as the
+It takes any `.glb`, a `.gltf` whose data is inside it, and a [list of steps](writing-a-frontend.md#a-model-as-a-list-of-steps), a `.cyml` or `.toml`. Pictures for the colors are drawn, texel by texel, and repeat as the
 file says. Of a picture for roughness and metalness the average counts. Bumps, other glTF textures, animation and skins are not drawn.
 
 ## What to look for
@@ -31,6 +31,20 @@ the warnings go.
 | `--wire` | the edges of every triangle, as a game gets them |
 | `--normals` | the directions of the normals: x is red, y green, z blue. A smooth surface changes color smoothly |
 | `--plain` | no floor, no letters and no warning colors |
+
+For a list of steps there are three more:
+
+| Option | Does |
+|---|---|
+| `--set NAME=VALUE` | where one of its sliders stands |
+| `--images FOLDER` | from where its pictures are looked for |
+| `--mark 400,300` | marks the face at this place of the picture, in pixels from its upper left corner, and says which it is; with `--view` |
+
+```sh
+build/katachi-view examples/mug.cyml mug.png --view 60,35 --set width=0.12 --mark 420,340
+```
+
+![A mug with one face marked](../images/marked.png)
 
 It exits with 0 when the picture was written, 1 when something failed, and 2 when the command line is wrong.
 

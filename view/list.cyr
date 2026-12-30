@@ -1,0 +1,164 @@
+# list.cyr — a model that is a list of steps as a scene, with nothing in a file in between: what katachi_show gives a
+# window is what is drawn here, and what is marked is what katachi_pick finds under a pixel.
+
+# The model: its list, the mesh that follows it, what is shown of it, and what is marked: hit.face is -1 when there is
+# nothing.
+struct KvModel { steps: KatachiSteps; live: KatachiLive; show: KatachiShow; hit: KatachiHit; why: KatachiBuf; }
+
+fn _kv_steps(d: *KvModel): *KatachiSteps { return d; }
+fn _kv_live(d: *KvModel): *KatachiLive { var p = d; return p + offsetof(KvModel, live); }
+fn _kv_show(d: *KvModel): *KatachiShow { var p = d; return p + offsetof(KvModel, show); }
+fn _kv_hit(d: *KvModel): *KatachiHit { var p = d; return p + offsetof(KvModel, hit); }
+fn _kv_why(d: *KvModel): *KatachiBuf { var p = d; return p + offsetof(KvModel, why); }
+
+# Makes `d` an empty model.
+fn kv_model_init(d: *KvModel): i64 {
+    memset(d, 0, sizeof(KvModel));
+    katachi_steps_init(_kv_steps(d));
+    katachi_show_init(_kv_show(d));
+    katachi_live_init(_kv_live(d), _kv_steps(d));
+    var hit: *KatachiHit = _kv_hit(d);
+    hit.face = -1;
+    return 0;
+}
+
+# Frees what it holds.
+fn kv_model_drop(d: *KvModel): i64 {
+    katachi_live_drop(_kv_live(d));
+    katachi_show_drop(_kv_show(d));
+    katachi_steps_drop(_kv_steps(d));
+    katachi_buf_drop(_kv_why(d));
+    return kv_model_init(d);
+}
+
+# What is wrong with the list, as a text.
+fn _kv_explain(d: *KvModel): cstring {
+    var why: *KatachiBuf = _kv_why(d);
+    why.len = 0;
+    if (katachi_steps_explain(_kv_steps(d), why) == 0 || _katachi_buf_bytes(why, "\0",
+        1) == 0) { return "out of memory"; }
+    return why.ptr;
+}
+
+# Reads the list in the file `path` into the model, which is empty: 0, or what is wrong. Pictures are looked for from
+# `folder`, or from here when that is 0.
+fn kv_model_read(d: *KvModel, path: cstring, folder: cstring): cstring {
+    if (katachi_steps_load(_kv_steps(d), path) != KATACHI_ERR_NONE) { return _kv_explain(d); }
+    katachi_live_images_in(_kv_live(d), folder);
+    return 0;
+}
+
+# Runs what has changed and shows it: 0, or what is wrong.
+fn kv_model_update(d: *KvModel): cstring {
+    if (katachi_live_update(_kv_live(d)) != KATACHI_ERR_NONE) { return _kv_explain(d); }
+    if (katachi_show(katachi_live_mesh(_kv_live(d)), _kv_show(d)) != KATACHI_ERR_NONE) { return "out of memory"; }
+    return 0;
+}
+
+# Looks for the face under the place (x, y) of a picture of width by height that camera `c` draws, in pixels from its
+# upper left corner: 1, or 0 when there is none.
+fn kv_model_pick(d: *KvModel, c: *KvCamera, x: f64, y: f64, width, height): i64 {
+    var s: KatachiSight;
+    if (kv_sight(c, x, y, width, height, 4.0, &s) == 0) { return 0; }
+    return katachi_pick(_kv_show(d), &s, KATACHI_FACE, _kv_hit(d));
+}
+
+# A material of a mesh as one of a scene. `a` is 0 for the plain grey of faces without any.
+fn _kv_paint(m: *KvMaterial, a: *KatachiMaterial): i64 {
+    m.alpha = 1.0;
+    m.cutoff = 0.5;
+    m.kind = KV_OPAQUE;
+    m.wrap = KV_REPEAT;
+    m.image = -1;
+    m.surface = -1;
+    m.red = _katachi_linear(0xC8);
+    m.green = m.red;
+    m.blue = m.red;
+    m.metal = 0.0;
+    m.rough = 0.8;
+    if (a == 0) { return 0; }
+    m.red = a.red;
+    m.green = a.green;
+    m.blue = a.blue;
+    m.metal = a.metal;
+    m.rough = a.rough;
+    m.two_sided = a.two_sided;
+    m.image = a.color_map - 1;
+    m.surface = a.orm_map - 1;
+    return 0;
+}
+
+# Makes the empty scene `s` of what the model shows. The marked face gets a material of its own. 0, or what is wrong.
+# The scene uses pictures of the model, which has to stay.
+fn kv_model_scene(d: *KvModel, s: *KvScene): cstring {
+    var m: *KatachiMesh = katachi_live_mesh(_kv_live(d));
+    var w: *KatachiShow = _kv_show(d);
+    var hit: *KatachiHit = _kv_hit(d);
+    var n = katachi_materials(m);
+    var ok = _katachi_buf_add(_kv_buf(s, offsetof(KvScene, materials)), n + 2, sizeof(KvMaterial)) != 0;
+    ok = ok * (_katachi_buf_add(_kv_buf(s, offsetof(KvScene, groups)), n + 2, sizeof(KvGroup)) != 0);
+    if (ok == 0) { return "out of memory"; }
+    for (var i = 1; i <= n; i = i + 1) { _kv_paint(kv_material(s, i - 1), _katachi_material_at(m, i)); }
+    _kv_paint(kv_material(s, n), 0);
+    var mark: *KvMaterial = kv_material(s, n + 1);
+    _kv_paint(mark, 0);
+    mark.red = 1.0;
+    mark.green = 0.35;
+    mark.blue = 0.02;
+    # A picture is an address and a length, as soorat has them.
+    s.image_count = katachi_images(m);
+    if (s.image_count > 0) {
+        s.images = alloc(16 * s.image_count);
+        if (s.images == 0) { return "out of memory"; }
+        for (var i = 1; i <= s.image_count; i = i + 1) {
+            var a: *KatachiImage = _katachi_image_at(m, i);
+            store64(s.images + 16 * (i - 1), a.bytes);
+            store64(s.images + 16 * (i - 1) + 8, a.len);
+        }
+    }
+    for (var i = 1; i <= katachi_show_parts(w); i = i + 1) {
+        var q: *KatachiShowPart = katachi_show_part(w, i);
+        var from = -1;                               # where the marked face is
+        var many = 0;
+        if (hit.face >= 0 && hit.part == i) { from, many = katachi_show_face(w, i, hit.face); }
+        for (var k = 0; k <= katachi_show_runs(q) && ok == 1; k = k + 1) {
+            var id = n + 1;
+            var first = from;
+            var count = many;
+            if (k < katachi_show_runs(q)) {
+                var r: *KatachiShowRun = katachi_show_run(q, k);
+                id = r.material - 1;
+                if (id < 0) { id = n; }
+                first = r.first;
+                count = r.count;
+            }
+            if (count > 0) { ok = _kv_add_run(kv_group(s, id), q, first, count, from, many * (id != n + 1)); }
+        }
+        s.meshes = s.meshes + 1;
+        s.triangles = s.triangles + katachi_show_indices(q) / 3;
+    }
+    if (ok == 0) { return "out of memory"; }
+    if (s.triangles == 0) { return "it has no triangles"; }
+    memcpy(_kv_low(s), katachi_show_low(w), 24);
+    memcpy(_kv_high(s), katachi_show_high(w), 24);
+    return 0;
+}
+
+# Adds `count` indices of a part from number `first` on to a group, with the part's vertices, but for the `many` from
+# `without` on: 1, or 0 when memory is refused.
+fn _kv_add_run(g: *KvGroup, q: *KatachiShowPart, first, count, without, many): i64 {
+    var vb: *KatachiBuf = _kv_vertices(g);
+    var ib: *KatachiBuf = _kv_indices(g);
+    var base = vb.len;
+    var n = katachi_show_vertices(q);
+    var to = _katachi_buf_add(vb, n, _KV_VERTEX);
+    if (to == 0) { return 0; }
+    memcpy(to, q.vertices.ptr, q.vertices.len);
+    for (var i = first; i < first + count; i = i + 1) {
+        if (i >= without && i < without + many) { continue; }
+        var at = _katachi_buf_add(ib, 1, 4);
+        if (at == 0) { return 0; }
+        store32(at, base + load32(q.indices.ptr + 4 * i));
+    }
+    return 1;
+}

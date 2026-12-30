@@ -397,12 +397,13 @@ part_fuzz() {
     grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
 }
 
-# The approved pictures: a name, a model of build_view_models and how to look at it.
+# The approved pictures: a name, a model of build_view_models or a list of steps, and how to look at it.
 PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --normals" "tubes:b3:--view above"
     "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain"
     "solids:solids:--view corner" "edits:edits:--view corner" "radio:radio:--view corner"
     "nets:nets:--view 0,50" "urn:urn:--view 20,12" "urn-far:urn-far:--view 20,12" "bracket:bracket:--view 30,28"
-    "panes:panes:--view front --plain" "tiles:tiles:--view corner")
+    "panes:panes:--view front --plain" "tiles:tiles:--view corner"
+    "mug:examples/mug.cyml:--view 60,35 --set width=0.12 --mark 150,125")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()
@@ -410,6 +411,7 @@ view_models() { # the sample models, and those with a mistake
         tests/models/tiles tests/models/broken tests/models/look; do
         cyrius build "$t.cyr" "$OUT/view/$(basename "$t")" > "$OUT/view/$(basename "$t").log" 2>&1 & jobs+=($!)
     done
+    steps_build programs/katachi.cyr "$OUT/view/katachi" > "$OUT/view/katachi.log" 2>&1 & jobs+=($!)
     for t in "${jobs[@]}"; do wait "$t" || return 1; done
     for t in stool shapes solids edits radio nets urn bracket tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
     "$OUT/view/urn" build "$OUT/view/urn-far.glb" --set detail=2 > /dev/null || return 1
@@ -430,16 +432,40 @@ view_ready() { # 0 when katachi-view is built and can draw; else says why not
     fi
 }
 draw_pictures() { # draw_pictures <dir> : the PICTURES, at the same time
-    local entry name rest jobs=() t
+    local entry name rest from jobs=() t
     mkdir -p "$1"
     for entry in "${PICTURES[@]}"; do
         name=${entry%%:*}
         rest=${entry#*:}
         # shellcheck disable=SC2086 # the options are words
         [ "${rest%%:*}" != panes ] || cp tests/models/panes.gltf "$OUT/view/panes.glb"      # a .gltf goes in as well
-        view "$OUT/view/${rest%%:*}.glb" "$1/$name.png" --size 320x240 ${rest#*:} > /dev/null & jobs+=($!)
+        from=${rest%%:*}
+        [ -f "$from" ] || from="$OUT/view/$from.glb"
+        # shellcheck disable=SC2086 # the options are words
+        view "$from" "$1/$name.png" --size 320x240 ${rest#*:} > /dev/null & jobs+=($!)
     done
     for t in "${jobs[@]}"; do wait "$t" || return 1; done
+}
+# What a window has to do, in pictures without one: a list of steps is drawn from what katachi_show gives, turned, its
+# slider moved, and the face under a pixel is marked.
+like_a_window() {
+    local at="$OUT/view/mug" i
+    cp examples/mug.cyml "$at.cyml"
+    "$OUT/view/katachi" build "$at.cyml" "$at.glb" --set width=0.1 > /dev/null || return 1
+    for i in "a:$at.glb:--view 30,20 --plain" "b:$at.cyml:--view 30,20 --plain --set width=0.1" "c:$at.cyml:--view 60,35 --set width=0.12" \
+        "d:$at.cyml:--view 60,35 --set width=0.12 --mark 300,250" "e:$at.cyml:--view 60,35 --mark 5,300"; do
+        # shellcheck disable=SC2086 # the options are words
+        view "$(echo "$i" | cut -d: -f2)" "$at-${i%%:*}.png" --size 640x480 ${i##*:} > "$at-${i%%:*}.told" || return 1
+    done
+    [ "$("$OUT/view/look" compare "$at-a.png" "$at-b.png")" -le 25 ] || { echo "the list isn't drawn like its file"; return 1; }
+    [ "$("$OUT/view/look" compare "$at-b.png" "$at-c.png")" -gt 500 ] || { echo "it doesn't turn"; return 1; }
+    grep -q ', 0.160 x 0.0950 x 0.120 m' "$at-c.told" || { cat "$at-c.told"; echo "the slider"; return 1; }
+    # The marked face has the pixel, and is a small part of the picture; without the mark nothing has its color.
+    [ "$("$OUT/view/look" at "$at-d.png" 300 250)" = "1 " ] && [ "$("$OUT/view/look" at "$at-c.png" 300 250)" = "0 " ] \
+        && [ "$("$OUT/view/look" at "$at-d.png" 340 250)" = "0 " ] || { echo "the marked face"; return 1; }
+    far=$("$OUT/view/look" compare "$at-c.png" "$at-d.png")
+    [ "$far" -gt 50 ] && [ "$far" -lt 500 ] || { echo "the marked face covers $far in 10,000 pixels"; return 1; }
+    grep -q "^marked: face [0-9]* of part 'cup'" "$at-d.told" && grep -q '^nothing is there' "$at-e.told" || { cat "$at-d.told" "$at-e.told"; return 1; }
 }
 part_view() {
     local i w h magenta red entry name far
@@ -458,6 +484,7 @@ part_view() {
             grep -qE '(4|24) open edges' "$OUT/view/b$i.told" || bad "mistake $i isn't counted: $(cat "$OUT/view/b$i.told")"
         fi
     done
+    like_a_window || bad "a list, turned, changed and marked"
     draw_pictures "$OUT/pictures" || bad "drawing the approved pictures again"
     for entry in "${PICTURES[@]}"; do
         name=${entry%%:*}
@@ -472,12 +499,13 @@ part_view() {
         [ $? -eq 1 ] && [ ! -e "$OUT/view/none.png" ] || bad "a file that can't be drawn: $name"
     done
     for name in "" "one.glb" "a.glb b.png --view sideways" "a.glb b.png --view 10,95" "a.glb b.png --size 9x9 --view front" \
-        "a.glb b.png --size 800x600" "a.glb b.png --wire --normals" "a.glb b.png c.png"; do
+        "a.glb b.png --size 800x600" "a.glb b.png --wire --normals" "a.glb b.png c.png" "a.glb b.png --set width=1" \
+        "examples/mug.cyml b.png --mark 5,5" "examples/mug.cyml b.png --view front --mark 9999,5" "examples/mug.cyml b.png --set width=9"; do
         # shellcheck disable=SC2086 # the options are words
         view $name > /dev/null
         [ $? -eq 2 ] || bad "a wrong command line: $name"
     done
-    echo "3 mistakes seen, ${#PICTURES[@]} pictures as approved"
+    echo "3 mistakes seen, ${#PICTURES[@]} pictures as approved, and a list turned, changed and marked like in a window"
 }
 
 if [ "${1:-}" = bundles ]; then

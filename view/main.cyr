@@ -1,7 +1,11 @@
-# main.cyr — katachi-view: one command turns any .glb into a picture.
+# main.cyr — katachi-view: one command turns any .glb into a picture, or a list of steps.
 #
 #     katachi-view IN.glb OUT.png                 a sheet: a large view and five small ones
 #     katachi-view IN.glb OUT.png --view right    one view
+#     katachi-view IN.cyml OUT.png --view 30,20 --set width=0.1 --mark 400,300
+#
+# The last is what a window does, in one picture: it turns the model, moves a slider, and marks the face under a place
+# in the picture.
 #
 # Built by scripts/build-view.sh, which links mabda's launcher; that calls mabda_main with the GPU's functions. The exit
 # code is 0 when the picture was written, 1 when something failed, and 2 when the command line is wrong.
@@ -9,19 +13,17 @@
 include "lib/soorat-gpu-gltf.cyr"
 include "lib/kashi.cyr"
 include "lib/hisab.cyr"
-include "src/error.cyr"
-include "src/buf.cyr"
-include "src/mesh.cyr"
-include "src/material.cyr"
-include "src/image.cyr"
-include "src/move.cyr"
-include "src/shapes.cyr"
-include "src/params.cyr"
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "lib/hashmap.cyr"
+include "lib/abaco.cyr"
+include "src/lib_steps.cyr"
 include "view/scene.cyr"
 include "view/edges.cyr"
 include "view/camera.cyr"
 include "view/picture.cyr"
 include "view/draw.cyr"
+include "view/list.cyr"
 
 # The views by name: degrees from the front to the right, and above the horizon.
 const _KV_VIEWS = 7;
@@ -36,17 +38,25 @@ fn _kv_view_name(i): cstring {
     return "below";
 }
 
-# What the command line asks for. view is a number of _kv_view_name, -1 for the sheet and -2 for around and above.
-struct KvOrder { from; to; view; around: f64; above: f64; width; height; mode; plain; }
+# What the command line asks for. view is a number of _kv_view_name, -1 for the sheet and -2 for around and above. list:
+# 1 when it is about a list of steps. mark: 1 to mark what is at (mark_x, mark_y). folder: where its pictures are.
+struct KvOrder {
+    from; to; view; around: f64; above: f64; width; height; mode; plain; list; mark; mark_x; mark_y; folder;
+}
 
 fn _kv_usage(): i64 {
-    kv_warn("usage: katachi-view IN.glb OUT.png [options]");
+    kv_warn("usage: katachi-view IN OUT.png [options]");
+    kv_warn("IN is a .glb, or a model as a list of steps: a .cyml or .toml");
     kv_warn("  --view NAME       one view: corner, front, right, back, left, above or below");
     kv_warn("  --view 30,15      one view: degrees from the front to the right, and above the horizon");
     kv_warn("  --size 1024x768   its size; a sheet is always 1536x1152");
     kv_warn("  --wire            the edges of every triangle");
     kv_warn("  --normals         the directions of the normals as colors");
     kv_warn("  --plain           no floor, no letters, no warning colors");
+    kv_warn("and for a list:");
+    kv_warn("  --set NAME=VALUE  where one of its sliders stands");
+    kv_warn("  --images FOLDER   from where its pictures are looked for");
+    kv_warn("  --mark 400,300    marks the face at this place of the picture; with --view");
     kv_warn("Magenta is the inside of a surface, seen where a face is missing or turned the wrong way.");
     kv_warn("Red lines are open edges.");
     return 2;
@@ -97,12 +107,24 @@ fn _kv_angle(o: *KvOrder, s: cstring): i64 {
     return o.around >= -360.0 && o.around <= 360.0 && o.above >= -90.0 && o.above <= 90.0;
 }
 
+# Reads "400,300": 1, or 0.
+fn _kv_place_of(o: *KvOrder, s): i64 {
+    var n: i64[1];
+    o.mark_x = _kv_whole(s, 44, &n);
+    if (o.mark_x < 0) { return 0; }
+    o.mark_y = _kv_whole(s + n[0] + 1, 0, &n);
+    o.mark = 1;
+    return o.mark_y >= 0;
+}
+
+# Reads the command line: 1, or 0 when it is wrong. What it sets goes to the sliders later (_kv_slide).
 fn _kv_read_order(o: *KvOrder): i64 {
     memset(o, 0, sizeof(KvOrder));
     o.view = -1;
     o.width = 1024;
     o.height = 768;
     var sized = 0;
+    var listed = 0;                                  # 1 when an option is only for lists
     var i = 1;
     while (i < argc()) {
         var word = argv(i);
@@ -117,14 +139,39 @@ fn _kv_read_order(o: *KvOrder): i64 {
         } elif (streq(word, "--wire") == 1 && o.mode == KV_SHADED) { o.mode = KV_WIRE; }
         elif (streq(word, "--normals") == 1 && o.mode == KV_SHADED) { o.mode = KV_NORMALS; }
         elif (streq(word, "--plain") == 1) { o.plain = 1; }
+        elif (more == 1 && (streq(word, "--set") == 1 || streq(word, "--images") == 1 || streq(word, "--mark") == 1)) {
+            i = i + 1;
+            listed = 1;
+            if (streq(word, "--images") == 1) { o.folder = argv(i); }
+            if (streq(word, "--mark") == 1) { if (_kv_place_of(o, argv(i)) == 0) { return 0; } }
+        }
         elif (load8(word) == 45) { return 0; }
         elif (o.from == 0) { o.from = word; }
         elif (o.to == 0) { o.to = word; }
         else { return 0; }
         i = i + 1;
     }
-    if (sized == 1 && o.view == -1) { return 0; }
-    return o.to != 0;
+    if ((sized == 1 || o.mark == 1) && o.view == -1) { return 0; }
+    if (o.to == 0) { return 0; }
+    o.list = katachi_steps_format(o.from) >= 0;
+    if (o.mark == 1 && (o.mark_x >= o.width || o.mark_y >= o.height)) { return 0; }
+    return o.list == 1 || listed == 0;
+}
+
+# Moves the sliders of the list as the command line says: 1, or 0 when it is wrong.
+fn _kv_slide(d: *KvModel): i64 {
+    for (var i = 1; i + 1 < argc(); i = i + 1) {
+        if (streq(argv(i), "--set") == 0) { continue; }
+        i = i + 1;
+        var bad = katachi_set(katachi_steps_sliders(_kv_steps(d)), argv(i));
+        if (bad == KATACHI_ERR_NONE) { continue; }
+        eprint("katachi-view: --set ", 20);
+        eprint(argv(i), strlen(argv(i)));
+        eprint(": ", 2);
+        kv_warn(katachi_error_text(bad));
+        return 0;
+    }
+    return 1;
 }
 
 # ── words ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -189,12 +236,14 @@ fn _kv_describe_open(t: *KvText, s: *KvScene): i64 {
 
 # ── pictures ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+const _KV_MARGIN = 0.07;                             # how much of a picture is left free on each side
+
 # Draws one view into the rectangle of `p` at (left, top): 0, or what failed.
 fn _kv_view(k: *KvStudio, s: *KvScene, p: *KvPicture, around: f64, above: f64, left, top, width, height): cstring {
     var px = fl_alloc(width * height * 16);
     if (px == 0) { return "out of memory"; }
     var c: KvCamera;
-    kv_aim(&c, s, around, above, width, height, 0.07);
+    kv_aim(&c, s, around, above, width, height, _KV_MARGIN);
     var bad = kv_draw(k, s, &c, width, height, px);
     if (bad == 0) { kv_shrink(p, px, width, height, left, top); }
     fl_free(px);
@@ -263,13 +312,58 @@ fn _kv_failed(what: cstring): i64 {
     return 1;
 }
 
+# Makes a scene of the list that `o` names, with what it marks: 0, or what is wrong. The camera needs the scene before
+# anything is marked, so it is made twice then.
+fn _kv_read_list(d: *KvModel, s: *KvScene, o: *KvOrder): cstring {
+    var bad = kv_model_update(d);
+    if (bad == 0) { bad = kv_model_scene(d, s); }
+    if (bad != 0 || o.mark == 0) { return bad; }
+    var c: KvCamera;
+    kv_aim(&c, s, o.around, o.above, o.width, o.height, _KV_MARGIN);
+    if (kv_model_pick(d, &c, f64_from(o.mark_x) + 0.5, f64_from(o.mark_y) + 0.5, o.width, o.height) == 0) { return 0; }
+    kv_drop(s);
+    return kv_model_scene(d, s);
+}
+
+# "face 12 of part 'cup', 0.52 m away", or that there is nothing.
+fn _kv_say_mark(d: *KvModel): i64 {
+    var hit: *KatachiHit = _kv_hit(d);
+    if (hit.face < 0) { return println("nothing is there to be marked"); }
+    var t: KvText;
+    _kv_begin(&t);
+    _kv_add(&t, "marked: face ");
+    _kv_add_int(&t, hit.face);
+    _kv_add(&t, " of part '");
+    _kv_add(&t, katachi_part_name(katachi_live_mesh(_kv_live(d)), hit.part));
+    _kv_add(&t, "', ");
+    _kv_add_length(&t, hit.far);
+    _kv_add(&t, " m away");
+    return println(&t);
+}
+
 fn _kv_run(ctx, o: *KvOrder): i64 {
-    var len = 0;
-    var bytes = file_read_whole_max(o.from, KV_MAX_FILE, &len);
-    if (bytes <= 0 || len <= 0) { return _kv_failed("the file can't be read, or it is empty or larger than 256 MB"); }
     var s: KvScene;
+    var d: KvModel;
     kv_init(&s);
-    var bad = kv_read(&s, bytes, len);
+    kv_model_init(&d);
+    if (o.view >= 0) {
+        o.around = f64_from(_kv_angles[o.view * 2]);
+        o.above = f64_from(_kv_angles[o.view * 2 + 1]);
+    }
+    var bad = 0;
+    if (o.list == 1) {
+        bad = kv_model_read(&d, o.from, o.folder);
+        if (bad == 0) {
+            if (_kv_slide(&d) == 0) { return 2; }
+            bad = _kv_read_list(&d, &s, o);
+        }
+    } else {
+        var len = 0;
+        var bytes = file_read_whole_max(o.from, KV_MAX_FILE, &len);
+        if (bytes <= 0 || len <= 0) { return _kv_failed("the file can't be read, or it is empty or larger than "
+              + "256 MB"); }
+        bad = kv_read(&s, bytes, len);
+    }
     if (bad != 0) { return _kv_failed(bad); }
     if (kv_edges(&s, o.mode == KV_WIRE) == 0) { return _kv_failed("out of memory"); }
     var facts: KvText;
@@ -284,10 +378,6 @@ fn _kv_run(ctx, o: *KvOrder): i64 {
     p.px = 0;
     if (o.view == -1) { bad = _kv_sheet(&k, &s, o, &p, _kv_name(o.from)); }
     else {
-        if (o.view >= 0) {
-            o.around = f64_from(_kv_angles[o.view * 2]);
-            o.above = f64_from(_kv_angles[o.view * 2 + 1]);
-        }
         if (kv_picture(&p, o.width, o.height, 0) == 0) { return _kv_failed("out of memory"); }
         bad = _kv_view(&k, &s, &p, o.around, o.above, 0, 0, o.width, o.height);
         if (o.plain == 0 && bad == 0) { kv_write(&p, 12, 10, _kv_name(o.from), _KV_INK); }
@@ -311,6 +401,7 @@ fn _kv_run(ctx, o: *KvOrder): i64 {
     _kv_say(&facts);
     _kv_say(", ");
     println(&open);
+    if (o.mark == 1) { _kv_say_mark(&d); }
     return 0;
 }
 

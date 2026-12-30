@@ -96,6 +96,23 @@ fn wrong_normals(s: *KvScene): i64 {
     return wrong;
 }
 
+# 1 when the line of sight through the place `at` of a picture of 640 by 480 goes through `v`, and what may lie beside
+# it there is a pixel wide.
+fn sees(c: *KvCamera, v: *f64, at: *f64): i64 {
+    var s: KatachiSight;
+    var d: f64[3];
+    var next: f64[2];
+    if (kv_sight(c, at[0], at[1], 640, 480, 1.0, &s) == 0) { return 0; }
+    for (var k = 0; k < 3; k = k + 1) { d[k] = v[k] - s.eye[k]; }
+    var along: f64 = d[0] * s.way[0] + d[1] * s.way[1] + d[2] * s.way[2];
+    var off: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) { off = off + f64_abs(d[k] - along * s.way[k]); }
+    var deep: f64 = -(d[0] * c.back[0] + d[1] * c.back[1] + d[2] * c.back[2]);
+    kv_project(c, v[0] + deep * s.spread * c.right[0], v[1] + deep * s.spread * c.right[1],
+      v[2] + deep * s.spread * c.right[2], 640, 480, &next);
+    return off < 0.0000001 && f64_abs(next[0] - at[0] - 1.0) < 0.000001 && f64_abs(next[1] - at[1]) < 0.000001;
+}
+
 # 1 when the scene fills exactly this box.
 fn box_is(s: *KvScene, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64): i64 {
     var l: *f64 = _kv_low(s);
@@ -237,6 +254,7 @@ fn main() {
     var outside = 0;
     var loose = 0;
     var differ = 0;
+    var beside = 0;
     for (var around = -180; around < 180; around = around + 40) {
         for (var above = -90; above <= 90; above = above + 30) {
             kv_aim(&c, &s, f64_from(around), f64_from(above), 640, 480, 0.05);
@@ -268,6 +286,7 @@ fn main() {
                 var py: f64 = (1.0 - clip[1] / clip[3]) * 240.0;
                 if (f64_abs(px - at[0]) + f64_abs(py - at[1]) > 0.01) { differ = differ + 1; }
                 if (!(clip[2] > 0.0 && clip[2] < clip[3])) { outside = outside + 1; }
+                beside = beside + (sees(&c, &v, &at) == 0);
             }
             for (var k = 0; k < 4; k = k + 1) { if (most[k] < 0.0499) { outside = outside + 1; } }
             var across: f64 = f64_abs(most[0] - 0.05) + f64_abs(most[1] - 0.05);
@@ -278,6 +297,8 @@ fn main() {
     assert_eq(outside, 0, "no vertex outside the margin, from 63 directions");
     assert_eq(loose, 0, "and it touches the margin on two opposite sides");
     assert_eq(differ, 0, "the matrix for the GPU says the same");
+    assert_eq(beside, 0, "the line of sight through a pixel leads to what is seen there, and a pixel is as wide "
+      + "as it says");
     kv_drop(&s);
     katachi_drop(&m);
 

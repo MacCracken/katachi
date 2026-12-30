@@ -187,6 +187,12 @@ When a step fails, the mesh is what the steps before it have made, so there is s
 where it was and apply one change with `katachi_change_slider`, so that the whole way is one step back.
 
 On a Ryzen 7 5800H and a ball of 10,000 faces whose upper part is pushed up, a slider takes 24 to 34 ms from its number to the triangles, and 3 ms when it only concerns the last part. The mug takes 11 ms.
+A busy machine may need twice as long.
+
+## An example
+
+[view/list.cyr](../../view/list.cyr) is all of this in 200 lines: `katachi-view` reads a list, follows it, gives what is shown to the GPU, and marks what is under a pixel. It has no window, and does what a window has to
+do between two frames ([looking at a model](looking-at-a-model.md#options)). `kv_sight` in [view/camera.cyr](../../view/camera.cyr) makes the line of sight from a place in the picture.
 
 ## What a project needs
 

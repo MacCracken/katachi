@@ -231,9 +231,9 @@ Each ends with the tests of §8, `cyrius audit`, benchmarks and the CHANGELOG. *
 | **M4 Editing** ✅ | inset, bevel, extrude a face, cut, bridge, Catmull-Clark subdivision with sharp edges | done, 2026-12-29: [a radio](../../examples/radio.cyr) with rounded edges, in which `check` finds nothing |
 | **M5 For games** ✅ | UV unwrapping and packing, baked vertex shading, levels of detail, the last two checks | one model with three levels of detail, its UVs without overlap |
 | **M6 Solids** ✅ | more distance shapes, a mesher that skips empty space and keeps sharp edges, reduction to a triangle budget | the bracket of §1.2 as a closed mesh within its budget |
-| **M7 Window** | the frontend's first step (§1.4), in its own repository: turn the model with the mouse, sliders for its parameters, reload on save | decided then, see below |
+| **M7 Window** | katachi's half ✅ 2026-12-30: picking, lists of steps, speed, the tool. The frontend's first step (§1.4), in its own repository: turn the model with the mouse, sliders for its parameters, reload on save | katachi's half: `katachi-view` turns a list, moves a slider and marks a face. The window: decided then, see below |
 
-**The window (M7).** soorat needs a Wayland surface and dhancha speaks AGNOS's own protocol. The likely way out is to render without a
+**The window (M7).** Since 2.0 soorat has windows of its own on Wayland (`SrWindow`), without mouse or keyboard: the frontend would read those itself. The thoughts of 2026-12-27 were these: soorat needs a Wayland surface and dhancha speaks AGNOS's own protocol. The likely way out is to render without a
 window, read the pixels back and draw them into a dhancha `CANVAS`. Whether that is fast enough is a probe for then. It should be
 solved once, together with salai's viewport.
 

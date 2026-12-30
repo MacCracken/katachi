@@ -16,7 +16,7 @@ TAG=$(sed -n '/^\[deps.mabda\]/,/^$/s/^tag = "\(.*\)"/\1/p' cyrius.cyml)
     exit 2
 }
 mkdir -p "$OUT"
-[ -f lib/soorat-gpu-gltf.cyr ] || cyrius deps --features view > "$OUT/deps.log" 2>&1 || { cat "$OUT/deps.log" >&2; exit 1; }
+[ -f lib/soorat-gpu-gltf.cyr ] && [ -f lib/abaco.cyr ] || cyrius deps --features view,steps,undo > "$OUT/deps.log" 2>&1 || { cat "$OUT/deps.log" >&2; exit 1; }
 if [ ! -f "$OUT/launcher-$TAG.o" ]; then
     git -C "$MABDA" show "$TAG:deps/wgpu_main.c" > "$OUT/launcher.c"
     gcc -O2 -c "$OUT/launcher.c" -I"$MABDA/deps" -I"$WGPU/include" -o "$OUT/launcher-$TAG.o"
@@ -24,7 +24,7 @@ fi
 {
     echo "object;"
     for l in string fmt alloc vec str syscalls io args math ganita tagged result freelist sort float_text sakshi fnptr \
-        overflow bayan dynlib thread_local; do echo "include \"lib/$l.cyr\""; done
+        overflow bayan dynlib thread_local hashmap; do echo "include \"lib/$l.cyr\""; done
     echo 'include "view/main.cyr"'
 } > "$OUT/unit.cyr"
 cycc < "$OUT/unit.cyr" > "$OUT/view.o" 2> "$OUT/cycc.log" || { cat "$OUT/cycc.log" >&2; exit 1; }
