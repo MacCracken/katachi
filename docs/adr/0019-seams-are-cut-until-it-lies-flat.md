@@ -22,8 +22,8 @@ can be for such pictures, so what the limit allows is used up evenly. Where noth
 **Added seams take the shortest way from the rim to the place that is off most.** Edges where the surface bends count less, so that the seams run along them. Ways are compared in whole numbers. Of several
 that are as long the first is taken, on every target.
 
-**Pieces lie at the corner of the texture, in their true size and upright.** `size` metres are one width, as in `katachi_uv_box`. Up is up on whatever stands. The pieces lie on each other. A pattern that
-repeats needs no more, and packing them into one texture is the next phase.
+**Pieces lie in a row, in their true size and upright.** `size` metres are one width, as in `katachi_uv_box`. Up is up on whatever stands. A pattern that repeats needs no more, and packing them into one
+picture is the next phase. They don't all begin at the same corner: there two of them could fit together by chance, and would be taken for one.
 
 `katachi_uv_scale` tells how many metres one width covers, where it is least and where most, on any face, however it got its place. So a model can check what it was promised.
 

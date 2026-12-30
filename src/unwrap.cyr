@@ -5,10 +5,10 @@
 #     katachi_unwrap(m, &seams, 1.2, 0.5, 0);
 #     katachi_choice_drop(&seams);
 #
-# Seams are chosen edges, by hand or by angle. Where they don't suffice, more are cut: until each piece can be laid flat
-# in one, no piece lies on itself, and no length is off by more than the model allows. A cut goes from the rim to the
-# place that is off most, by the shortest way (Gu, Gortler, Hoppe 2002, "Geometry images", ACM TOG 21(3)). Every piece
-# begins at the corner of the texture, in its true size; many of them lie on each other.
+# Seams are chosen edges, by hand or by angle. Where they don't suffice, more are cut: until each piece can be laid
+# flat in one, no piece lies on itself, and no length is off by more than the model allows. A cut goes from the rim to
+# the place that is off most, by the shortest way (Gu, Gortler, Hoppe 2002, "Geometry images", ACM TOG 21(3)). The
+# pieces lie in a row then, in their true size. src/pack.cyr puts them into one picture.
 
 # The first point inside the piece whose scale is as far off as any.
 fn _katachi_deepest(s: *KatachiPiece): i64 {
@@ -44,10 +44,10 @@ fn _katachi_sharpest(n: *KatachiNet, s: *KatachiPiece, i): i64 {
 
 const _KATACHI_SHARP = 0.2;                          # of a full turn's 6.28: from here on a point is a tip by itself
 
-# Cuts the piece where a triangle is stretched by more than `most` in its picture. A cone laid flat pulls hardest at the
-# triangles around its tip, so the cuts go to the sharp points of those that are stretched most, all in one. Where there
-# are none the surface is round, and one cut goes to the deepest place. How many cuts it took, or -1 when memory is
-# refused.
+# Cuts the piece where a triangle is stretched by more than `most` in its picture. A cone laid flat pulls hardest at
+# the triangles around its tip, so the cuts go to the sharp points of those that are stretched most, all in one. Where
+# there are none the surface is round, and one cut goes to the deepest place. How many cuts it took, or -1 when memory
+# is refused.
 fn _katachi_cut_stretched(n: *KatachiNet, s: *KatachiPiece, most: f64): i64 {
     var w: KatachiWays;
     var worst: f64 = 0.0;
@@ -83,7 +83,8 @@ fn _katachi_cut_stretched(n: *KatachiNet, s: *KatachiPiece, most: f64): i64 {
         cuts = cuts + 1;
     }
     if (cuts == 0) {
-        # When the scales alone use up most of what is allowed, all of the piece is too round. Else it is that triangle.
+        # When the scales alone use up most of what is allowed, all of the piece is too round. Else it is that
+        # triangle.
         var p = _katachi_sharpest(n, s, where);
         if (_katachi_range_of(s.u, s.points) > 1.5 * ganita_f64_ln_cr(most)) { p = _katachi_deepest(s); }
         _katachi_ways_cut(n, s, &w, p);
@@ -181,8 +182,8 @@ fn _katachi_drawn(n: *KatachiNet, s: *KatachiPiece, i, out: *f64): i64 {
     return 0;
 }
 
-# Looks for two triangles of the picture that lie on each other. Nothing is folded in it, so if there are any, there are
-# some at its rim. Their faces at `pair`: 1, or 0 when there are none, or -1 when memory is refused.
+# Looks for two triangles of the picture that lie on each other. Nothing is folded in it, so if there are any, there
+# are some at its rim. Their faces at `pair`: 1, or 0 when there are none, or -1 when memory is refused.
 fn _katachi_on_itself(n: *KatachiNet, s: *KatachiPiece, pair: *i64): i64 {
     var pool: KatachiPool;
     memset(&pool, 0, sizeof(KatachiPool));
@@ -329,13 +330,15 @@ fn _katachi_most_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, out: *f64
     return 0;
 }
 
-# Turns the picture upright, moves it to the corner of the texture, and gives each corner its place there, `size` metres
-# being one width of it.
+# Turns the picture upright, and gives each corner its place, `size` metres being one width of the texture. The piece
+# begins at the corner of the texture for now.
 fn _katachi_put_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, size: f64): i64 {
     var up: f64[2];
     _katachi_most_up(m, n, s, &up);
     var left: f64 = 0.0;
     var top: f64 = 0.0;
+    var right: f64 = 0.0;
+    var bottom: f64 = 0.0;
     for (var pass = 0; pass < 2; pass = pass + 1) {
         for (var i = s.from; i < s.to; i = i + 1) {
             for (var c = n.first[n.order[i]]; c < n.first[n.order[i] + 1]; c = c + 1) {
@@ -350,8 +353,30 @@ fn _katachi_put_up(m: *KatachiMesh, n: *KatachiNet, s: *KatachiPiece, size: f64)
                 var fresh = i == s.from && c == n.first[n.order[i]];
                 if (u < left || fresh == 1) { left = u; }
                 if (v < top || fresh == 1) { top = v; }
+                if (u > right || fresh == 1) { right = u; }
+                if (v > bottom || fresh == 1) { bottom = v; }
             }
         }
+    }
+    # With some room beside it, so that no edge fits to one of the next piece by chance.
+    n.wide[n.pieces] = (right - left + (right - left + bottom - top) / 64.0) / size;
+    for (var i = s.from; i < s.to; i = i + 1) { n.piece[n.order[i]] = n.pieces; }
+    n.pieces = n.pieces + 1;
+    return 0;
+}
+
+# Puts all pieces in a row, in the order of their first faces.
+fn _katachi_in_a_row(n: *KatachiNet): i64 {
+    var far: f64 = 0.0;
+    for (var k = 0; k < n.faces; k = k + 1) {
+        var i = n.piece[k];
+        if (n.wide[i] >= 0.0) {                      # its first face: from now on, below 0, where it begins
+            var next: f64 = far + n.wide[i];
+            n.wide[i] = -1.0 - far;
+            far = next;
+        }
+        var from: f64 = -1.0 - n.wide[i];
+        for (var c = n.first[k]; c < n.first[k + 1]; c = c + 1) { n.place[2 * c] = n.place[2 * c] + from; }
     }
     return 0;
 }
@@ -432,13 +457,14 @@ fn _katachi_lay_all(m: *KatachiMesh, n: *KatachiNet, most: f64, size: f64): i64 
         if (laid < 0) { return 0; }
         if (laid == KATACHI_LAID) { from = from + found; }
     }
+    _katachi_in_a_row(n);
     return 1;
 }
 
 # Lays the part of the edges in `seams` out flat in its texture, cut along them. `stretch` is how many times as long or
 # as short as it is a length may get there: 1.2 is a fifth, and 1 allows only what paper does. Where the seams don't
 # suffice for that, more edges are cut, and `made`, a new record or 0, then holds those. `size` metres are one width of
-# the texture. Each piece begins at its corner, the right way around, and with up where it is on the model. An error
+# the texture. The pieces lie in a row there, the right way around, and with up where it is on the model. An error
 # code: KATACHI_ERR_FLAT and KATACHI_ERR_OUTLINE for a face that can't be written either.
 fn katachi_unwrap(m: *KatachiMesh, seams: *KatachiChoice, stretch: f64, size: f64, made: *KatachiChoice): i64 {
     if (made == seams) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }

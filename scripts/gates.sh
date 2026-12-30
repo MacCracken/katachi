@@ -26,6 +26,8 @@ MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --s
     "radio:build" "radio:build --set width=0.4 --set round=0.014 --set steps=1 --set slats=4"
     "nets:build" "nets:build --set stretch=1" "nets:build --set bend=40 --set stretch=1.5"
     "nets:build --set packed=1"
+    "urn:build --images ../../../.." "urn:build --images ../../../.. --set detail=1"
+    "urn:build --images ../../../.. --set detail=2"
     "cart:build --set pose=1" "cart:table")
 
 have() { command -v "$1" > /dev/null; }
@@ -78,7 +80,7 @@ models() {
     local dir=$1 how=$2 i entry name exe command rest jobs=()
     shift 2
     mkdir -p "$dir"
-    for name in stool shapes solids edits radio nets cart; do
+    for name in stool shapes solids edits radio nets urn cart; do
         exe="$dir/$name"
         [ "$how" != wine ] || exe="$exe.exe"
         cyrius build "$@" "examples/$name.cyr" "$exe" > "$dir/$name.log" 2>&1 & jobs+=($!)
@@ -139,6 +141,14 @@ pictures_missing() {
     done
 }
 
+# The urn's picture is what its painter makes today. Its places in the texture have changed when it isn't:
+# build examples/urn_paint.cyr, paint it anew, and look at it.
+picture_current() {
+    local exe="$OUT/order/urn_paint"
+    cyrius build examples/urn_paint.cyr "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log"; return 1; }
+    "$exe" "$exe.png" && cmp "$exe.png" examples/textures/urn-color.png || { echo "the urn's picture is not current"; return 1; }
+}
+
 part_models() {
     local jobs=() t
     rm -rf "$OUT/models"
@@ -151,6 +161,7 @@ part_models() {
     { cyrius build "$OUT/order/cart.cyr" "$OUT/order/cart" > "$OUT/order/cart.log" 2>&1 && "$OUT/order/cart"; } & jobs+=($!)
     mistakes & jobs+=($!)
     pictures_missing & jobs+=($!)
+    picture_current & jobs+=($!)
     for t in "${jobs[@]}"; do wait "$t" || bad "the sample models: building, checking, or the order of the cart's table"; done
     for t in "$OUT"/models/*/; do
         t=${t%/}
@@ -177,16 +188,17 @@ part_fuzz() {
 PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --normals" "tubes:b3:--view above"
     "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain"
     "solids:solids:--view corner" "edits:edits:--view corner" "radio:radio:--view corner"
-    "nets:nets:--view 0,50" "panes:panes:--view front --plain" "tiles:tiles:--view corner")
+    "nets:nets:--view 0,50" "urn:urn:--view 20,12" "urn-far:urn-far:--view 20,12" "panes:panes:--view front --plain" "tiles:tiles:--view corner")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()
-    for t in examples/stool examples/shapes examples/solids examples/edits examples/radio examples/nets \
+    for t in examples/stool examples/shapes examples/solids examples/edits examples/radio examples/nets examples/urn \
         tests/models/tiles tests/models/broken tests/models/look; do
         cyrius build "$t.cyr" "$OUT/view/$(basename "$t")" > "$OUT/view/$(basename "$t").log" 2>&1 & jobs+=($!)
     done
     for t in "${jobs[@]}"; do wait "$t" || return 1; done
-    for t in stool shapes solids edits radio nets tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
+    for t in stool shapes solids edits radio nets urn tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
+    "$OUT/view/urn" build "$OUT/view/urn-far.glb" --set detail=2 > /dev/null || return 1
     for i in 0 1 2 3; do "$OUT/view/broken" build "$OUT/view/b$i.glb" --set mistake=$i > /dev/null || return 1; done
 }
 view_ready() { # 0 when katachi-view is built and can draw; else says why not

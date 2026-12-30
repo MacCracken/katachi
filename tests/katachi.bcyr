@@ -242,6 +242,24 @@ fn pack(name: cstring, segments, rings, rounds) {
     return 0;
 }
 
+# Times `rounds` times reducing a ball of `segments` by `rings` to a tenth of its triangles.
+fn reduce(name: cstring, segments, rings, rounds) {
+    var m: KatachiMesh;
+    katachi_init(&m);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        katachi_drop(&m);
+        katachi_sphere(&m, "ball", 1.0, segments, rings);
+        bench_start(b);
+        katachi_reduce(&m, 1, katachi_triangles(&m, 1) / 10, 100.0);
+        bench_stop(b);
+    }
+    if (katachi_error(&m) != KATACHI_ERR_NONE) { println("a ball was not reduced"); }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -280,6 +298,8 @@ fn main(): i64 {
     lay("ball_16k_unwrap", 0, 128, 128, 1);
     pack("pieces_128_pack", 16, 8, 5);
     pack("pieces_1k_pack", 32, 32, 1);
+    reduce("ball_1k_reduce", 32, 32, 5);
+    reduce("ball_16k_reduce", 128, 128, 1);
     return 0;
 }
 

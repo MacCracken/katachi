@@ -25,6 +25,9 @@ The methods that katachi's code will follow. A function names its source in its 
 | The equations of a flat picture | Hestenes, Stiefel (1952), *Methods of conjugate gradients for solving linear systems*, Journal of Research of the National Bureau of Standards 49(6); Gustafsson (1978), *A class of first order factorization methods*, BIT 18(2) | M5 |
 | Packing flat pieces | Lévy, Petitjean, Ray, Maillot (2002), *Least squares conformal maps for automatic texture atlas generation*, ACM TOG 21(3) | M5 |
 | Reducing triangles | Garland, Heckbert (1997), *Surface simplification using quadric error metrics*, SIGGRAPH 97 | M5 |
+| ...with a picture on them | Hoppe (1999), *New quadric metric for simplifying meshes with appearance attributes*, IEEE Visualization 99 | M5 |
+| When an edge can go without harm | Dey, Edelsbrunner, Guha, Nekhayev (1999), *Topology preserving edge contraction*, Publications de l'Institut Mathématique 66 | M5 |
+| The fewest triangles of a ring, in the tests | Császár (1949), *A polyhedron without diagonals*, Acta Scientiarum Mathematicarum 13 | M5 |
 | Meshing solids with sharp edges | Ju, Losasso, Schaefer, Warren (2002), *Dual contouring of Hermite data*, ACM TOG 21(3) | M6 |
 
 An inset needs none to decide whether it is right: when every rim has the way around of its face, and every smaller face is an outline that goes that way around, they cover the old face exactly once.

@@ -41,3 +41,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0018](0018-sharp-marks-hold-a-subdivision.md) | The marks for sharp edges also hold them when a part is made finer | — |
 | [0019](0019-seams-are-cut-until-it-lies-flat.md) | Seams are chosen, and more are cut until everything lies flat | — |
 | [0020](0020-one-picture-for-each-material.md) | All pieces of a material go into one picture, at one scale | — |
+| [0021](0021-a-reduction-takes-vertices-away.md) | A reduction takes vertices away and keeps the places of the others | — |

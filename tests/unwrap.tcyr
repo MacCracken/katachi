@@ -128,18 +128,17 @@ fn paper(m: *KatachiMesh) {
     assert_eq(laid(m, 45.0, 1.2, 0.5, &p), 0, "with a seam at every edge: no more are needed");
     assert_eq(p.pieces, 6, "...in 6 pieces");
     var same = 1;
-    for (var k = 0; k < 24; k = k + 1) {             # each is where katachi_uv_box laid it, but for its corner
-        var left: f64 = 1000.0;
+    for (var k = 0; k < 24; k = k + 1) {             # each is where katachi_uv_box laid it, but farther right
         var top: f64 = 1000.0;
         for (var i = 0; i < 4; i = i + 1) {
-            if (want[2 * (k / 4 * 4 + i)] < left) { left = want[2 * (k / 4 * 4 + i)]; }
             if (want[2 * (k / 4 * 4 + i) + 1] < top) { top = want[2 * (k / 4 * 4 + i) + 1]; }
         }
+        katachi_face_uv(m, 1, k / 4, 0, &q);         # and so far as its first corner now lies from where that was
         katachi_face_uv(m, 1, k / 4, k % 4, &uv);
-        if (f64_abs(uv[0] - want[2 * k] + left) > 0.000000000001) { same = 0; }
+        if (f64_abs(uv[0] - q[0] - want[2 * k] + want[2 * (k / 4 * 4)]) > 0.000000000001) { same = 0; }
         if (f64_abs(uv[1] - want[2 * k + 1] + top) > 0.000000000001) { same = 0; }
     }
-    assert_eq(same, 1, "...each as katachi_uv_box lays it, but at the corner of the texture");
+    assert_eq(same, 1, "...each as katachi_uv_box lays it, but for where it begins");
     # Its 8 corners have to lie on seams, and a tree that joins 8 points has 7 edges.
     assert_eq(laid(m, 180.0, 1.0, 0.5, &p), 7, "without a seam it gets 7");
     assert_eq(p.pieces, 1, "...and comes in one piece");
@@ -151,21 +150,28 @@ fn paper(m: *KatachiMesh) {
     var round: f64 = 12.0 * ganita_f64_sin_cr(pi / 12.0);
     assert_eq(laid(m, 45.0, 1.2, 2.0, &p), 1, "with seams at its rims it needs one more, down its side");
     assert_eq(p.pieces, 3, "...two lids and a strip");
-    assert_close(p.right, round / 2.0, 2, "...as wide as it is around: 2 n r sin(pi / n)");
-    assert_close(p.bottom, 0.5, 2, "...and as high as it is; the lids are as high, too");
+    assert_close(p.bottom, 0.5, 2, "...as high as it is, and so are the lids");
     assert(p.off < 0.000000000001, "...every length right");
     var l: KatachiLinks;
     var up = 1;
+    var from: f64 = 1000.0;
+    var to: f64 = 0.0;
     var t: f64[3];
     for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
         if (katachi_face_corners(m, 1, k) != 4) { continue; }
         for (var i = 0; i < 4; i = i + 1) {
             katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &t);
             katachi_face_uv(m, 1, k, i, &uv);
+            if (uv[0] < from) { from = uv[0]; }
+            if (uv[0] > to) { to = uv[0]; }
             if (f64_abs(uv[1] - (0.5 - t[1]) / 2.0) > 0.000000000001) { up = 0; }
         }
     }
+    assert_close(to - from, round / 2.0, 2, "...the strip as wide as it is around: 2 n r sin(pi / n)");
     assert_eq(up, 1, "...and up is up");
+    # They lie in a row: a check for places that are used twice has nothing to say.
+    katachi_textured(m, 1, 1);
+    assert_eq(found(m, KATACHI_UV_OVERLAP), 0, "...and none lies on another");
     # Each vertex of the rims is a point of a cone, so each has to lie on a seam: a tree on 24 points.
     assert_eq(laid(m, 180.0, 1.0, 2.0, &p), 23, "in one piece, its lids hang at one edge each");
     assert_eq(p.pieces, 1, "...of the strip");
@@ -258,7 +264,7 @@ fn round_ones(m: *KatachiMesh) {
     pieces(m, 1, &c, &made, 1.0, 0, &p);
     assert(p.pieces == 2 && p.torn == 0 && p.mirrored == 0, "...in two whole pieces");
     # Its rim, 96 chords, is drawn at 2 times its length: a circle of that many corners.
-    assert(f64_abs(p.right - 2.0 * f64_sqrt(3.0)) < 0.02, "...of which the large one is 2 times as wide as the hole");
+    assert(f64_abs(p.bottom - 2.0 * f64_sqrt(3.0)) < 0.02, "...of which the large one is 2 times as wide as the hole");
     katachi_choice_drop(&c);
 
     test_group("a sphere cut from pole to pole");

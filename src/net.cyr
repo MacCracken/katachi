@@ -52,10 +52,11 @@ fn _katachi_pool_drop(pool: *KatachiPool): i64 {
 # diagonal the same one in the other triangle, else -1; laid, a word for whoever goes through them; shape, 3 f64: how
 # long its first side is, and how far along that and how high above it the third corner lies; long, how long each side
 # is; angle, that at each corner; and turn, the cosine and the sine of each. All of these are taken from the vertices
-# themselves: one can't be had from another where a triangle is very thin.
+# themselves: one can't be had from another where a triangle is very thin. pieces: how many lie in the
+# texture already. For each: wide, how much room it takes there; and for each face: piece, the number of its own.
 struct KatachiNet {
-    pool: KatachiPool; part; faces; corners; triangles;
-    first: *i64; order: *i64;
+    pool: KatachiPool; part; faces; corners; triangles; pieces;
+    first: *i64; order: *i64; piece: *i64; wide: *f64;
     next: *i64; face: *i64; vertex: *i64; glue: *i64; cost: *i64; side: *i64; up: *i64; point: *i64; place: *f64;
     tri: *i64; mate: *i64; laid: *i64; shape: *f64; long: *f64; angle: *f64; turn: *f64;
 }
@@ -109,7 +110,8 @@ fn _katachi_net_mates(n: *KatachiNet, from, to): i64 {
     return 0;
 }
 
-# How unwelcome a seam is at each edge: as much as it is long, and less where the surface bends, where it is seen least.
+# How unwelcome a seam is at each edge: as much as it is long, and less where the surface bends, where it is seen
+# least.
 fn _katachi_net_costs(m: *KatachiMesh, n: *KatachiNet, looks: *f64): i64 {
     var a: f64[3];
     var longest: f64 = 0.0;
@@ -143,6 +145,8 @@ fn _katachi_net(m: *KatachiMesh, part, seams: *KatachiChoice, n: *KatachiNet): i
     n.triangles = l.corners - 2 * l.faces;
     n.first = _katachi_take(pool, n.faces + 1);
     n.order = _katachi_take(pool, n.faces);
+    n.piece = _katachi_take(pool, n.faces);
+    n.wide = _katachi_take_f64(pool, n.faces);
     n.next = _katachi_take(pool, n.corners);
     n.face = _katachi_take(pool, n.corners);
     n.vertex = _katachi_take(pool, n.corners);
@@ -216,8 +220,8 @@ fn _katachi_net_rim(n: *KatachiNet, c): i64 {
     return c;
 }
 
-# Brings the faces of order[from] to order[to - 1] that hang together with the first of them to the front, each group in
-# its old order: how many they are. `seen` has a word for each face, all 0, and is so afterwards. `room` has one for
+# Brings the faces of order[from] to order[to - 1] that hang together with the first of them to the front, each group
+# in its old order: how many they are. `seen` has a word for each face, all 0, and is so afterwards. `room` has one for
 # each as well.
 fn _katachi_net_gather(n: *KatachiNet, from, to, seen: *i64, room: *i64): i64 {
     room[0] = n.order[from];
@@ -475,10 +479,10 @@ fn _katachi_loop_order(around: *i64, a, b): i64 {
     return a - b;
 }
 
-# Cuts a piece with handles, along two loops for each, so that it becomes a disc. `w` are the ways from its only rim, or
-# from a point of it when it has none. The faces are joined over the edges that no way uses, those with the longest way
-# around first. What can't be joined without closing a ring are the shortest loops (Erickson, Whittlesey 2005, "Greedy
-# optimal homotopy and homology generators", SODA). 1, or 0 when memory is refused.
+# Cuts a piece with handles, along two loops for each, so that it becomes a disc. `w` are the ways from its only rim,
+# or from a point of it when it has none. The faces are joined over the edges that no way uses, those with the longest
+# way around first. What can't be joined without closing a ring are the shortest loops (Erickson, Whittlesey 2005,
+# "Greedy optimal homotopy and homology generators", SODA). 1, or 0 when memory is refused.
 fn _katachi_cut_handles(n: *KatachiNet, s: *KatachiPiece, w: *KatachiWays): i64 {
     var pool: *KatachiPool = _katachi_ways_pool(w);
     var around: *i64 = _katachi_take(pool, n.corners);

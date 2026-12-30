@@ -1,0 +1,813 @@
+# reduce.tcyr — fewer triangles. What is flat has to come out exactly, with as few triangles as its outline needs. On
+# round shapes it is measured how far the old vertices lie from the new surface, and how much volume is lost, against
+# the best that a surface of so many triangles can do.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# The square of the distance from `p` to the triangle a, b, c.
+fn from_triangle(p: *f64, a: *f64, b: *f64, c: *f64): f64 {
+    var x: f64[3];
+    var y: f64[3];
+    var z: f64[3];
+    hvec3d_sub(&x, b, a);
+    hvec3d_sub(&y, c, a);
+    hvec3d_sub(&z, p, a);
+    var xx: f64 = _katachi_dot(&x, &x);
+    var xy: f64 = _katachi_dot(&x, &y);
+    var yy: f64 = _katachi_dot(&y, &y);
+    var xz: f64 = _katachi_dot(&x, &z);
+    var yz: f64 = _katachi_dot(&y, &z);
+    var det: f64 = xx * yy - xy * xy;
+    var s: f64 = (yy * xz - xy * yz) / det;
+    var t: f64 = (xx * yz - xy * xz) / det;
+    if (s >= 0.0 && t >= 0.0 && s + t <= 1.0) {
+        for (var k = 0; k < 3; k = k + 1) { z[k] = z[k] - s * x[k] - t * y[k]; }
+        return _katachi_dot(&z, &z);
+    }
+    var best: f64 = 1000000000000.0;
+    for (var i = 0; i < 3; i = i + 1) {
+        var from: *f64 = a;
+        var to: *f64 = b;
+        if (i == 1) { from = b; to = c; }
+        if (i == 2) { from = c; to = a; }
+        hvec3d_sub(&x, to, from);
+        hvec3d_sub(&z, p, from);
+        s = _katachi_dot(&x, &z) / _katachi_dot(&x, &x);
+        if (s < 0.0) { s = 0.0; }
+        if (s > 1.0) { s = 1.0; }
+        for (var k = 0; k < 3; k = k + 1) { z[k] = z[k] - s * x[k]; }
+        var here: f64 = _katachi_dot(&z, &z);
+        if (here < best) { best = here; }
+    }
+    return best;
+}
+
+# How far the vertex of `old` that lies farthest from the surface of `m` lies from it.
+fn astray(old: *KatachiMesh, m: *KatachiMesh): f64 {
+    var worst: f64 = 0.0;
+    for (var v = 0; v < katachi_vertices(old); v = v + 1) {
+        var best: f64 = 1000000000000.0;
+        for (var k = 0; k < katachi_faces(m); k = k + 1) {
+            var f: *KatachiFace = _katachi_face_at(m, k);
+            var a = _katachi_vertex_at(m, _katachi_corner_vertex(m, f.first));
+            for (var i = f.first + 1; i < f.first + f.count - 1; i = i + 1) {
+                var b = _katachi_vertex_at(m, _katachi_corner_vertex(m, i));
+                var c = _katachi_vertex_at(m, _katachi_corner_vertex(m, i + 1));
+                var here: f64 = from_triangle(_katachi_vertex_at(old, v), a, b, c);
+                if (here < best) { best = here; }
+            }
+        }
+        if (best > worst) { worst = best; }
+    }
+    return f64_sqrt(worst);
+}
+
+# How many vertices of `m` are not where one of `old` is.
+fn strange(old: *KatachiMesh, m: *KatachiMesh): i64 {
+    var n = 0;
+    for (var v = 0; v < katachi_vertices(m); v = v + 1) {
+        var met = 0;
+        for (var w = 0; w < katachi_vertices(old) && met == 0; w = w + 1) {
+            met = memeq(_katachi_vertex_at(m, v), _katachi_vertex_at(old, w), 24) == 1;
+        }
+        n = n + (met == 0);
+    }
+    return n;
+}
+
+# A box whose sides have 4 by 4 faces each for 2 levels, 16 by 16 for 4.
+fn fine_box(m: *KatachiMesh, levels) {
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 0.6, 0.4);
+    return katachi_subdivide(m, 1, levels);
+}
+
+# A sheet of 1 by 1 on the ground, cut into 6 by 6 faces.
+fn sheet(m: *KatachiMesh) {
+    katachi_drop(m);
+    katachi_plane(m, "sheet", 1.0, 1.0);
+    for (var i = 1; i < 6; i = i + 1) {
+        katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, f64_from(i) / 6.0 - 0.5, 0);
+        katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 0.0, 1.0, f64_from(i) / 6.0 - 0.5, 0);
+    }
+    return katachi_part_faces(m, 1);
+}
+
+# The same sheet with its left half painted: how many faces that are.
+fn paint_half(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    var low: f64[3];
+    var high: f64[3];
+    sheet(m);
+    katachi_material(m, "red", 0xFF0000, 0.0, 0.5);
+    katachi_choose_faces(m, 1, &c);
+    hvec3d_set(&low, -0.5, 0.0, -0.5);
+    hvec3d_set(&high, 0.0, 0.0, 0.5);
+    katachi_keep_within(m, &c, &low, &high);
+    katachi_paint_chosen(m, &c, 1);
+    var n = katachi_chosen(&c);
+    katachi_choice_drop(&c);
+    return n;
+}
+
+# How many edges of the first part have two faces that don't lie side by side in the texture, unless one of its ends is
+# a pole of a ball of radius 0.5, or both lie at its back, where its picture begins and ends.
+fn torn(m: *KatachiMesh): i64 {
+    var l: KatachiLinks;
+    var n = 0;
+    var p: f64[3];
+    var q: f64[3];
+    var a: f64[2];
+    var b: f64[2];
+    katachi_links(m, 1, &l);
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        var corners = katachi_face_corners(m, 1, k);
+        for (var i = 0; i < corners; i = i + 1) {
+            var other, at = katachi_across(&l, k, i);
+            var apart = 0;
+            for (var j = 0; j < 2; j = j + 1) {
+                katachi_face_uv(m, 1, k, (i + j) % corners, &a);
+                katachi_face_uv(m, 1, other, (at + 1 - j) % katachi_face_corners(m, 1, other), &b);
+                if (f64_abs(a[0] - b[0]) + f64_abs(a[1] - b[1]) > 0.0000001) { apart = 1; }
+            }
+            if (apart == 0) { continue; }
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, (i + 1) % corners), &q);
+            if (f64_abs(p[1]) > 0.49999 || f64_abs(q[1]) > 0.49999) { continue; }
+            var first: f64[3];                       # the meridian where the first face of a ball begins
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &first);
+            if (f64_abs(p[2]) < 0.000001 && f64_abs(q[2]) < 0.000001 && p[0] > 0.0 && q[0] > 0.0) { continue; }
+            n = n + 1;
+        }
+    }
+    katachi_links_drop(&l);
+    return n;
+}
+
+# What is flat: nothing is lost.
+fn flat(m: *KatachiMesh) {
+    var now: Measure;
+    var l: KatachiLinks;
+    var c: KatachiChoice;
+    var uv: f64[2];
+    var p: f64[3];
+    test_group("a box in 1,536 faces");
+    fine_box(m, 4);
+    katachi_uv_box(m, 1, 0.5);
+    assert_eq(katachi_triangles(m, 1), 3072, "3,072 triangles");
+    assert_eq(katachi_reduce(m, 1, 0, 0.0), KATACHI_ERR_NONE, "as few as nothing is changed by");
+    assert_eq(katachi_triangles(m, 1), 12, "...are 12");
+    assert_eq(katachi_part_vertices(m, 1), 8, "...on 8 vertices");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 0.24, 1, "...with its volume");
+    assert_close(now.area, 2.48, 1, "...and its surface");
+    assert_eq(now.open + now.twice, 0, "...closed");
+    katachi_links(m, 1, &l);
+    var sharp = 0;
+    var bent = 0;
+    var right = 1;
+    for (var k = 0; k < 12; k = k + 1) {
+        for (var i = 0; i < 3; i = i + 1) {
+            var bend: f64[1];
+            katachi_edge_bend(m, &l, 1, k, i, &bend);
+            sharp = sharp + katachi_edge_sharp(m, &l, 1, k, i);
+            if (bend[0] > 89.0) { bent = bent + katachi_edge_sharp(m, &l, 1, k, i); }
+            # Up is up in the picture still, half a metre to one width.
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
+            katachi_face_uv(m, 1, k, i, &uv);
+            var side: f64[3];
+            katachi_face_looks(m, 1, k, &side);
+            if (f64_abs(side[1]) < 0.5 && f64_abs(uv[1] + p[1] / 0.5) > 0.000000000001) { right = 0; }
+        }
+    }
+    katachi_links_drop(&l);
+    assert(sharp == 24 && bent == 24, "...its 12 edges are sharp on both sides, and no diagonal is");
+    assert_eq(right, 1, "...and the texture is where it was");
+
+    test_group("a cylinder of 32 sides with two lines around it");
+    katachi_drop(m);
+    katachi_cylinder(m, "can", 0.5, 1.0, 32);
+    katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, 0.2, 0);
+    katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, -0.2, 0);
+    katachi_reduce(m, 1, 0, 0.0);
+    assert_eq(katachi_triangles(m, 1), 124, "without the lines it has 2 for each side, and 30 in each lid");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, frustum(32, 0.5, 0.5, 1.0), 1, "...and its volume");
+    assert_eq(katachi_part_vertices(m, 1), 64, "...on the vertices of its rims");
+    assert_eq(katachi_part_faces(m, 1), 66, "...and its lids are one face each, as they were");
+
+    test_group("a sheet of 36 faces, half of it painted");
+    assert_eq(paint_half(m), 18, "18 of 36 faces");
+    katachi_reduce(m, 1, 0, 0.0);
+    assert_eq(katachi_triangles(m, 1), 4, "2 for each color");
+    var red: f64 = 0.0;
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        var sum: f64[3];
+        _katachi_face_sum(m, _katachi_face_at(m, k), &sum);
+        if (katachi_face_material(m, 1, k) == 1) { red = red + sum[1] / 2.0; }
+    }
+    assert_close(red, 0.5, 1, "...and half of it is still painted");
+    paint_half(m);
+    katachi_reduce(m, 1, 0, 0.2);
+    red = 0.0;
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        var sum: f64[3];
+        _katachi_face_sum(m, _katachi_face_at(m, k), &sum);
+        if (katachi_face_material(m, 1, k) == 1) { red = red + sum[1] / 2.0; }
+    }
+    assert_close(red, 0.5, 1, "...even when much may change: the border stays on its line");
+
+    test_group("a sheet with a line that its picture doesn't cross");
+    sheet(m);
+    for (var k = 0; k < 36; k = k + 1) {             # the picture of the left half lies three widths away
+        katachi_face_middle(m, 1, k, &p);
+        for (var i = 0; i < 4 && p[0] < 0.0; i = i + 1) {
+            var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, i);
+            corner.u = corner.u + 3.0;
+        }
+    }
+    katachi_reduce(m, 1, 0, 0.0);
+    assert_eq(katachi_triangles(m, 1), 4, "2 on either side");
+    right = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        katachi_face_middle(m, 1, k, &p);
+        for (var i = 0; i < 3; i = i + 1) {
+            katachi_face_uv(m, 1, k, i, &uv);
+            if ((p[0] < 0.0) == (uv[0] > 2.0)) { right = right + 1; }
+        }
+    }
+    assert_eq(right, 12, "...each with its own part of the picture");
+
+    test_group("a picture that is bent on a flat sheet");
+    sheet(m);
+    var bulge = 0;
+    for (var k = 0; k < 36; k = k + 1) {             # one inner vertex shows another place than it did
+        for (var i = 0; i < 4; i = i + 1) {
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
+            if (f64_abs(p[0]) > 0.01 || f64_abs(p[2]) > 0.01) { continue; }
+            var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, i);
+            corner.u = corner.u + 0.05;
+            bulge = bulge + 1;
+        }
+    }
+    assert_eq(bulge, 4, "its middle is moved in the texture");
+    katachi_reduce(m, 1, 0, 0.0);
+    bulge = 0;
+    for (var v = 0; v < katachi_part_vertices(m, 1); v = v + 1) {
+        katachi_vertex_place(m, 1, v, &p);
+        bulge = bulge + (f64_abs(p[0]) < 0.01 && f64_abs(p[2]) < 0.01);
+    }
+    assert_eq(bulge, 1, "...so it stays, though the surface could do without it");
+    assert(katachi_triangles(m, 1) < 20, "...and most others go");
+
+    test_group("an L with a grid of lines on it");
+    for (var bare = 0; bare < 2; bare = bare + 1) {  # the second time all of it lies on one place in the texture
+        katachi_drop(m);
+        angle(m);
+        for (var i = 1; i < 8; i = i + 1) {
+            katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, f64_from(i) * 0.27, 0);
+            katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, f64_from(i) * 0.27, 0);
+        }
+        if (bare == 1) { katachi_uv_fit(m, 1, KATACHI_ALL, 0.0, 0.0, 0.0, 0.0); }
+        assert(katachi_triangles(m, 1) > 200, "many triangles");
+        katachi_reduce(m, 1, 0, 0.0);
+        assert_eq(katachi_triangles(m, 1), 20, "...are the 20 of an L without them");
+        measure(m, 1, 1, &now);
+        assert(close(now.area, 14.0, 1) == 1 && close(now.volume, 3.0, 1) == 1, "...none of which has turned over");
+    }
+
+    test_group("the last triangle");
+    sheet(m);
+    katachi_reduce(m, 1, 0, 100.0);
+    assert_eq(katachi_triangles(m, 1), 1, "stays, however far the surface may move");
+
+    test_group("what can't have fewer");
+    var k: KatachiBuf;
+    katachi_drop(m);
+    angle(m);
+    keep(m, &k);
+    katachi_reduce(m, 1, 0, 100.0);
+    assert_eq(unchanged(m, &k), 1, "an L stays as it is, with its faces of four and six corners");
+    katachi_buf_drop(&k);
+    sheet(m);
+    keep(m, &k);
+    katachi_reduce(m, 1, 72, 100.0);
+    assert_eq(unchanged(m, &k), 1, "72 triangles are 72 already");
+    return katachi_buf_drop(&k);
+}
+
+# Shape number `k` as the only part of `m`.
+fn shape(m: *KatachiMesh, k) {
+    var c: KatachiChoice;
+    katachi_drop(m);
+    if (k == 0) { return katachi_sphere(m, "ball", 0.5, 32, 16); }
+    if (k == 1) { return katachi_torus(m, "ring", 1.0, 0.3, 32, 16); }
+    katachi_box(m, "box", 1.0, 0.7, 0.6);
+    katachi_choose_edges(m, 1, &c);
+    if (k == 2) { katachi_bevel_chosen(m, &c, 0.1, 4, 0); }
+    else {
+        katachi_soften_chosen(m, &c);
+        katachi_subdivide(m, 1, 3);
+    }
+    return katachi_choice_drop(&c);
+}
+
+# What is round: how far it goes off, and how good that is.
+fn round_ones(m: *KatachiMesh) {
+    var old: KatachiMesh;
+    var now: Measure;
+    var was: Measure;
+    katachi_init(&old);
+    for (var k = 0; k < 4; k = k + 1) {
+        if (k == 0) { test_group("a ball, to within so many millimetres"); }
+        if (k == 1) { test_group("a ring"); }
+        if (k == 2) { test_group("a box with round edges"); }
+        if (k == 3) { test_group("a pebble"); }
+        shape(&old, k);
+        measure(&old, 1, 1, &was);
+        var less = katachi_triangles(&old, 1);
+        for (var i = 0; i < 3; i = i + 1) {
+            var far: f64 = 0.02;
+            if (i == 1) { far = 0.05; }
+            if (i == 2) { far = 0.15; }
+            shape(m, k);
+            assert_eq(katachi_reduce(m, 1, 0, far), KATACHI_ERR_NONE, "20, 50 and 150");
+            measure(m, 1, 1, &now);
+            assert(now.open + now.twice == 0 && now.euler == was.euler, "...it hangs together as it did");
+            assert(astray(&old, m) < 1.2 * far, "...no old vertex is much farther than that from the new surface");
+            assert_eq(strange(&old, m), 0, "...and every new vertex is an old one");
+            assert(katachi_triangles(m, 1) < less, "...with fewer triangles each time");
+            less = katachi_triangles(m, 1);
+        }
+    }
+
+    test_group("a ball, down to so many triangles");
+    for (var i = 0; i < 4; i = i + 1) {
+        var goal = 1000 >> i;
+        katachi_drop(m);
+        katachi_sphere(m, "ball", 1.0, 64, 32);
+        katachi_reduce(m, 1, goal, 100.0);
+        assert_eq(katachi_triangles(m, 1), goal - goal % 2, "1,000, 500, 250, and 124: 125 can't be closed");
+        measure(m, 1, 1, &now);
+        assert_eq(now.open + now.twice, 0, "...closed");
+        # The best: triangles with equal sides s everywhere. n of them have the area 4 pi, so s² is 16 pi / (n root 3).
+        # Below the sphere lies on average s² / 8, and 4 pi times that is missing.
+        var pi: f64 = 3.141592653589793;
+        var lost: f64 = 4.0 * pi / 3.0 - now.volume;
+        var least: f64 = 8.0 * pi * pi / (f64_from(goal) * f64_sqrt(3.0));
+        assert(lost < 1.9 * least, "...and less than twice as much volume is lost as at best");
+    }
+
+    test_group("a picture on a ball");
+    katachi_drop(m);
+    var c: KatachiChoice;
+    var made: KatachiChoice;
+    var s: f64[2];
+    katachi_sphere(m, "ball", 0.5, 32, 16);
+    katachi_choose_bent(m, 1, 180.0, &c);
+    katachi_unwrap(m, &c, 1.2, 1.0, &made);
+    katachi_reduce(m, 1, 240, 1.0);
+    assert_eq(katachi_triangles(m, 1), 240, "a quarter of its triangles");
+    katachi_uv_scale(m, 1, KATACHI_ALL, &s);
+    assert(s[0] > 0.6 && s[1] < 1.6, "...and the picture is hardly more stretched than before");
+    katachi_textured(m, 1, 1);
+    assert_eq(found(m, KATACHI_UV_OVERLAP) + found(m, KATACHI_NO_UV), 0, "...nor folded");
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&made);
+
+    test_group("two balls at once");
+    katachi_drop(m);
+    katachi_sphere(m, "large", 1.0, 32, 16);
+    katachi_sphere(m, "small", 0.1, 32, 16);
+    katachi_box(m, "behind", 1.0, 1.0, 1.0);
+    katachi_reduce(m, KATACHI_ALL, 400, 100.0);
+    assert_eq(katachi_triangles(m, KATACHI_ALL), 400, "400 triangles for all together");
+    assert(katachi_triangles(m, 1) > 5 * katachi_triangles(m, 2), "...most of them where they are seen");
+    assert_eq(katachi_triangles(m, 3), 12, "...and a box, which has none to give");
+    return katachi_drop(&old);
+}
+
+# How many edges of the first part have more than two faces, and how many have two that disagree about the outside.
+fn odd_edges(m: *KatachiMesh): (i64, i64) {
+    var l: KatachiLinks;
+    var crowded = 0;
+    var against = 0;
+    katachi_links(m, 1, &l);
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, 1, k); i = i + 1) {
+            if (katachi_edge_faces(&l, k, i) > 2) { crowded = crowded + 1; }
+            var other, at = katachi_across(&l, k, i);
+            if (other < 0) { continue; }
+            if (katachi_face_vertex(m, 1, other, at) == katachi_face_vertex(m, 1, k, i)) { against = against + 1; }
+        }
+    }
+    katachi_links_drop(&l);
+    return (crowded, against);
+}
+
+# A part of `sides` sheets that meet in one line, each of 4 by 4 faces. The last one is made the wrong way around when
+# `against` is 1.
+fn book(m: *KatachiMesh, sides, against) {
+    katachi_drop(m);
+    katachi_part(m, "book");
+    for (var i = 0; i < 5; i = i + 1) { katachi_vertex(m, 0.0, f64_from(i), 0.0); }
+    for (var s = 0; s < sides; s = s + 1) {
+        var x: f64[1];
+        var z: f64[1];
+        _katachi_circle(s, sides + 1, &x, &z);
+        for (var i = 0; i < 20; i = i + 1) {
+            var far: f64 = f64_from(1 + i / 5);
+            katachi_vertex(m, x[0] * far, f64_from(i % 5), z[0] * far);
+        }
+        for (var i = 0; i < 16; i = i + 1) {
+            var base = 5 + 20 * s;                   # four columns of faces, each of four
+            var a = base + 5 * (i / 4 - 1) + i % 4;
+            if (i < 4) { a = i; }
+            var b = base + 5 * (i / 4) + i % 4;
+            var ids: i64[4];
+            ids[0] = a;
+            ids[1] = b;
+            ids[2] = b + 1;
+            ids[3] = a + 1;
+            if (s == 1 && against == 0) {            # so that the first two agree
+                ids[1] = a + 1;
+                ids[3] = b;
+            }
+            katachi_face(m, &ids, 4);
+        }
+    }
+    return 0;
+}
+
+# Marks the equator of a ball as sharp, on the first of the two faces at each edge or on the second: how many edges.
+fn equator(m: *KatachiMesh, side): i64 {
+    var c: KatachiChoice;
+    var l: KatachiLinks;
+    var low: f64[3];
+    var high: f64[3];
+    katachi_choose_edges(m, 1, &c);
+    hvec3d_set(&low, -1.0, 0.0, -1.0);
+    hvec3d_set(&high, 1.0, 0.0, 1.0);
+    katachi_keep_within(m, &c, &low, &high);
+    katachi_links(m, 1, &l);
+    for (var i = 0; i < katachi_chosen(&c); i = i + 1) {
+        var k = katachi_chosen_face(&c, i);
+        var j = katachi_chosen_corner(&c, i);
+        var other, at = katachi_across(&l, k, j);
+        if (side == 1) { k = other; j = at; }
+        var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, j);
+        corner.sharp = 1;
+    }
+    var n = katachi_chosen(&c);
+    katachi_links_drop(&l);
+    katachi_choice_drop(&c);
+    return n;
+}
+
+# How many ends of sharp edges the faces have together, and at how many vertices a sharp line ends, forks or leaves the
+# height 0.
+fn marked_line(m: *KatachiMesh): (i64, i64) {
+    var l: KatachiLinks;
+    var ends: *i64 = _katachi_i64s(_katachi_words(katachi_part_vertices(m, 1)));
+    var marked = 0;
+    var off = 0;
+    katachi_links(m, 1, &l);
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        var n = katachi_face_corners(m, 1, k);
+        for (var i = 0; i < n; i = i + 1) {
+            if (katachi_edge_sharp(m, &l, 1, k, i) != 1) { continue; }
+            var v = katachi_face_vertex(m, 1, k, i);
+            var w = katachi_face_vertex(m, 1, k, (i + 1) % n);
+            var p: f64[3];
+            katachi_vertex_place(m, 1, v, &p);
+            if (f64_abs(p[1]) > 0.000000001) { off = off + 100; }
+            ends[v] = ends[v] + 1;
+            ends[w] = ends[w] + 1;
+            marked = marked + 1;
+        }
+    }
+    # Each edge has two faces, so a vertex on the line has met four ends, and one where it ends two.
+    for (var v = 0; v < katachi_part_vertices(m, 1); v = v + 1) { off = off + (ends[v] != 0 && ends[v] != 4); }
+    katachi_links_drop(&l);
+    fl_free(ends);
+    return (marked, off);
+}
+
+# A sheet on which a line runs in steps from one side to the other: the edges between the faces where the column is at
+# least the row and the others. They are sharp for `what` 0; for 1 the picture jumps there.
+fn steps(m: *KatachiMesh, what) {
+    var l: KatachiLinks;
+    sheet(m);
+    katachi_links(m, 1, &l);
+    for (var k = 0; k < 36; k = k + 1) {
+        var n = katachi_face_corners(m, 1, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var corner: *KatachiCorner = _katachi_corner_of(m, 1, k, i);
+            if (what == 1 && beyond(m, k) == 1) { corner.u = corner.u + 3.0; }
+            var other, at = katachi_across(&l, k, i);
+            if (what == 0 && other >= 0) { if (beyond(m, k) > beyond(m, other)) { corner.sharp = 1; } }
+        }
+    }
+    return katachi_links_drop(&l);
+}
+
+# 1 when face `k` of the sheet lies beyond the line in steps.
+fn beyond(m: *KatachiMesh, k): i64 {
+    var p: f64[3];
+    katachi_face_middle(m, 1, k, &p);
+    return p[0] > p[2] - 0.01;
+}
+
+# Shapes that are driven to the very end, where one step too many would break them.
+fn to_the_end(m: *KatachiMesh) {
+    var now: Measure;
+    var was: Measure;
+    var c: KatachiChoice;
+    var old: KatachiMesh;
+    test_group("as far as it goes");
+    for (var k = 0; k < 4; k = k + 1) {
+        shape(m, k);
+        measure(m, 1, 1, &was);
+        assert_eq(katachi_reduce(m, 1, 0, 1000.0), KATACHI_ERR_NONE, "a ball, a ring, a box and a pebble");
+        measure(m, 1, 1, &now);
+        assert(now.open + now.twice == 0 && now.euler == was.euler, "...still closed, with as many holes");
+        assert(now.volume > 0.0 && now.volume < was.volume, "...and not turned inside out");
+        assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+        var least = 4;                               # no body has fewer than 4 sides
+        if (k == 1) { least = 14; }                  # and no ring fewer than 14 (Császár 1949)
+        assert(katachi_triangles(m, 1) >= least && katachi_triangles(m, 1) < 60, "...with few triangles");
+    }
+
+    test_group("a picture on what is left");
+    for (var k = 0; k < 4; k = k + 1) {
+        var s: f64[2];
+        shape(m, k);
+        katachi_choose_bent(m, 1, 180.0, &c);
+        katachi_unwrap(m, &c, 1.2, 1.0, 0);
+        katachi_choice_drop(&c);
+        katachi_textured(m, 1, 1);
+        katachi_reduce(m, 1, 100, 1000.0);
+        katachi_uv_scale(m, 1, KATACHI_ALL, &s);
+        assert(s[0] > 0.25 && s[1] < 4.0, "it isn't stretched by much more than twice, both ways");
+        var turned = 0;
+        for (var i = 0; i < katachi_faces(m); i = i + 1) { turned = turned + (_katachi_uv_sum(m, i) >= 0.0); }
+        assert_eq(turned, 0, "...and no face is on its back");
+    }
+
+    test_group("the size of the texture doesn't matter");
+    var places: KatachiBuf;
+    for (var k = 0; k < 2; k = k + 1) {
+        var size: f64 = 1.0;
+        if (k == 1) { size = 1.0 / 1024.0; }
+        shape(m, 0);
+        katachi_choose_bent(m, 1, 180.0, &c);
+        katachi_unwrap(m, &c, 1.2, size, 0);
+        katachi_choice_drop(&c);
+        katachi_reduce(m, 1, 200, 1000.0);
+        var b: *KatachiBuf = _katachi_vertices(m);
+        if (k == 0) {
+            katachi_buf_init(&places);
+            assert_eq(_katachi_buf_bytes(&places, b.ptr, b.len * sizeof(KatachiVertex)), 1, "a ball, kept");
+            continue;
+        }
+        var same = places.len == b.len * sizeof(KatachiVertex);
+        if (same == 1) { same = memeq(places.ptr, b.ptr, places.len) == 1; }
+        assert_eq(same, 1, "a thousand times as fine a pattern: the same vertices are left");
+        katachi_buf_drop(&places);
+    }
+
+    test_group("a ball with the places it came with");
+    katachi_init(&old);
+    katachi_sphere(&old, "ball", 0.5, 24, 12);
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 0.5, 24, 12);
+    katachi_reduce(m, 1, 120, 1000.0);
+    assert_eq(katachi_triangles(m, 1), 120, "every triangle at its poles has a place of its own, and yet it gets less");
+    var strays = 0;
+    var spread = 0;
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        var from: f64 = 9.0;
+        var to: f64 = -9.0;
+        for (var i = 0; i < 3; i = i + 1) {
+            var p: f64[3];
+            var q: f64[3];
+            var uv: f64[2];
+            var st: f64[2];
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, i), &p);
+            katachi_face_uv(m, 1, k, i, &uv);
+            var met = 0;
+            for (var j = 0; j < katachi_part_faces(&old, 1) && met == 0; j = j + 1) {
+                for (var t = 0; t < katachi_face_corners(&old, 1, j) && met == 0; t = t + 1) {
+                    katachi_vertex_place(&old, 1, katachi_face_vertex(&old, 1, j, t), &q);
+                    katachi_face_uv(&old, 1, j, t, &st);
+                    met = memeq(&p, &q, 24) == 1 && memeq(&uv, &st, 16) == 1;
+                }
+            }
+            strays = strays + (met == 0);
+            if (uv[0] < from) { from = uv[0]; }
+            if (uv[0] > to) { to = uv[0]; }
+        }
+        spread = spread + (to - from > 0.5);
+    }
+    assert_eq(strays, 0, "...every corner at a place that this vertex had");
+    assert_eq(spread, 0, "...and none across the seam at its back");
+    assert_eq(torn(m), 0, "...which is the only one but for those at the poles");
+    katachi_reduce(m, 1, 0, 1000.0);
+    assert_eq(torn(m), 0, "...and is so to the end");
+    katachi_drop(&old);
+
+    for (var side = 0; side < 2; side = side + 1) {
+        if (side == 0) { test_group("a sharp line around a ball, marked on one side"); }
+        else { test_group("...and on the other"); }
+        katachi_drop(m);
+        katachi_sphere(m, "ball", 0.5, 32, 16);
+        assert_eq(equator(m, side), 32, "its equator");
+        katachi_reduce(m, 1, 900, 1000.0);
+        var marked, off = marked_line(m);
+        assert(marked >= 40 && off == 0, "...is a closed line still when a few triangles are gone");
+        katachi_reduce(m, 1, 0, 1000.0);
+        marked, off = marked_line(m);
+        assert(marked >= 6 && marked < 40 && off == 0, "...and with as few as it can, on the equator");
+    }
+
+    test_group("a line in steps across a sheet");
+    for (var what = 0; what < 2; what = what + 1) {
+        steps(m, what);
+        katachi_reduce(m, 1, 0, 0.1);
+        assert(katachi_triangles(m, 1) < 40, "it gets less");
+        if (what == 0) {
+            var marked, off = marked_line(m);
+            assert(marked >= 2 && off == 2, "...and leads from one side of the sheet to the other, marked all along");
+            continue;
+        }
+        var across = 0;
+        for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+            var here = 0;
+            for (var i = 0; i < 3; i = i + 1) {
+                var uv: f64[2];
+                katachi_face_uv(m, 1, k, i, &uv);
+                here = here + (uv[0] > 2.0);
+            }
+            across = across + (here != 0 && here != 3);
+        }
+        assert_eq(across, 0, "...and no face reaches over the seam");
+    }
+
+    test_group("the tip of a cone");
+    katachi_drop(m);
+    katachi_cone(m, "cone", 0.5, 0.0, 1.0, 32);
+    katachi_uv_fit(m, 1, KATACHI_ALL, 0.0, 0.0, 0.0, 0.0);       # so that no seam holds it
+    katachi_reduce(m, 1, 0, 1000.0);
+    var tips = 0;
+    for (var v = 0; v < katachi_vertices(m); v = v + 1) {
+        var x: *KatachiVertex = _katachi_vertex_at(m, v);
+        if (x.peak == 1) { tips = tips + (x.y == 0.5); }
+    }
+    measure(m, 1, 1, &now);
+    assert(tips == 1 && now.volume > 0.0 && katachi_triangles(m, 1) < 10, "stays when everything else has gone");
+
+    test_group("a face with a triangle that is too thin alone");
+    katachi_drop(m);
+    katachi_cone(m, "needle", 0.000000000001877, 1.395, 0.794, 11);
+    katachi_reduce(m, 1, 13, 0.6535);
+    var file: KatachiBuf;
+    katachi_buf_init(&file);
+    assert_eq(katachi_glb(m, &file, 0), KATACHI_ERR_NONE, "a cone with hardly a tip can be written still");
+    katachi_buf_drop(&file);
+
+    test_group("two bodies that touch in one vertex");
+    two_balls(m);
+    measure(m, 1, 1, &was);
+    assert_eq(was.open * 100 + was.euler, 3, "two spheres have 4, and share one vertex");
+    katachi_reduce(m, 1, 40, 1000.0);
+    measure(m, 1, 1, &now);
+    assert(now.open == 0 && now.euler == 3 && katachi_triangles(m, 1) == 40, "...and still do with 40 triangles");
+
+    test_group("three sheets that meet in a line");
+    book(m, 3, 0);
+    var crowded, against = odd_edges(m);
+    assert_eq(crowded * 100 + against, 1200, "4 edges with 3 faces each");
+    katachi_reduce(m, 1, 0, 0.0);
+    crowded, against = odd_edges(m);
+    assert_eq(crowded * 100 + against, 1200, "...stay, all of them");
+    assert(katachi_triangles(m, 1) < 30, "...while the sheets lose what they can");
+    book(m, 2, 1);
+    crowded, against = odd_edges(m);
+    assert_eq(crowded * 100 + against, 8, "two sheets that disagree about the outside, along 4 edges");
+    katachi_reduce(m, 1, 0, 0.0);
+    crowded, against = odd_edges(m);
+    return assert_eq(crowded * 100 + against, 8, "...do so still");
+}
+
+# Two balls as one part, the lower pole of the one being the upper pole of the other.
+fn two_balls(m: *KatachiMesh) {
+    var one: KatachiMesh;
+    var p: f64[3];
+    var ids: i64[4];
+    katachi_init(&one);
+    katachi_sphere(&one, "ball", 1.0, 10, 6);
+    var n = katachi_part_vertices(&one, 1);
+    var top = 0;
+    var foot = 0;
+    for (var v = 0; v < n; v = v + 1) {
+        katachi_vertex_place(&one, 1, v, &p);
+        if (p[1] > 0.9999) { top = v; }
+        if (p[1] < -0.9999) { foot = v; }
+    }
+    katachi_drop(m);
+    katachi_part(m, "hourglass");
+    for (var i = 0; i < 2; i = i + 1) {
+        for (var v = 0; v < n; v = v + 1) {
+            katachi_vertex_place(&one, 1, v, &p);
+            if (i == 1 && v == top) { continue; }    # that one is there already
+            katachi_vertex(m, p[0], p[1] - 2.0 * f64_from(i), p[2]);
+        }
+    }
+    for (var i = 0; i < 2; i = i + 1) {
+        for (var k = 0; k < katachi_part_faces(&one, 1); k = k + 1) {
+            for (var j = 0; j < katachi_face_corners(&one, 1, k); j = j + 1) {
+                ids[j] = katachi_face_vertex(&one, 1, k, j);
+                if (i == 0) { continue; }
+                if (ids[j] == top) { ids[j] = foot; } else { ids[j] = ids[j] + n - (ids[j] > top); }
+            }
+            katachi_face(m, &ids, katachi_face_corners(&one, 1, k));
+        }
+    }
+    return katachi_drop(&one);
+}
+
+# Asks for something that is refused with `code`, which has to change nothing.
+fn refused(m: *KatachiMesh, part, triangles, far: f64, code, what: cstring) {
+    var k: KatachiBuf;
+    keep(m, &k);
+    assert_eq(katachi_reduce(m, part, triangles, far), code, what);
+    assert_eq(unchanged(m, &k), 1, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    return katachi_buf_drop(&k);
+}
+
+# What can't be done.
+fn refuse(m: *KatachiMesh) {
+    var zero: f64 = 0.0;
+    test_group("what is refused");
+    fine_box(m, 2);
+    refused(m, 2, 10, 1.0, KATACHI_ERR_PART, "there is one part");
+    refused(m, 1, -1, 1.0, KATACHI_ERR_COUNT, "fewer triangles than none");
+    refused(m, 1, 10, -0.1, KATACHI_ERR_SIZE, "less far than not at all");
+    refused(m, 1, 10, zero / zero, KATACHI_ERR_SIZE, "...or no number");
+    assert_eq(katachi_triangles(m, 1), 192, "how many triangles a part has");
+    assert_eq(katachi_triangles(m, 2), -1, "...and none for one that isn't there");
+    katachi_vertex_to(m, 1, katachi_face_vertex(m, 1, 5, 0), 0.0, 0.0, 0.0);
+    katachi_vertex_to(m, 1, katachi_face_vertex(m, 1, 5, 1), 0.0, 0.0, 0.0);
+    katachi_vertex_to(m, 1, katachi_face_vertex(m, 1, 5, 2), 0.0, 0.0, 0.0);
+    refused(m, 1, 10, 1.0, KATACHI_ERR_FLAT, "a face without an area");
+    katachi_drop(m);
+    katachi_part(m, "nothing");
+    return assert_eq(katachi_reduce(m, 1, 0, 1.0), KATACHI_ERR_NONE, "a part without faces has none to lose");
+}
+
+# Every allocation refused in turn: the error, the mesh as it was, and nothing left behind.
+fn starve(m: *KatachiMesh) {
+    var steps = 0;
+    var clean = 1;
+    test_group("memory refused at every step");
+    while (steps < 1000) {
+        var k: KatachiBuf;
+        fine_box(m, 1);
+        katachi_sphere(m, "ball", 1.0, 8, 4);
+        katachi_box(m, "behind", 1.0, 1.0, 1.0);
+        keep(m, &k);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var code = katachi_reduce(m, KATACHI_ALL, 40, 10.0);
+        fl_fail_after(-1);
+        if (code != KATACHI_ERR_NONE) { if (code != KATACHI_ERR_MEMORY || unchanged(m, &k) == 0) { clean = 0; } }
+        if (fl_live_count() != held) { clean = 0; }
+        katachi_buf_drop(&k);
+        if (code == KATACHI_ERR_NONE) { break; }
+        steps = steps + 1;
+    }
+    assert(steps > 40 && steps < 1000, "refused at many steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    flat(&m);
+    round_ones(&m);
+    to_the_end(&m);
+    refuse(&m);
+    starve(&m);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before + 1, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

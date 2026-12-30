@@ -59,6 +59,18 @@ fn katachi_part_faces(m: *KatachiMesh, part): i64 {
     return p.faces;
 }
 
+# How many triangles the part has when it is written, or the whole model for KATACHI_ALL; -1 when there is no such part.
+#must_use
+fn katachi_triangles(m: *KatachiMesh, part): i64 {
+    var n = 0;
+    if (part != KATACHI_ALL && (part < 1 || part > katachi_parts(m))) { return -1; }
+    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+        var f: *KatachiFace = _katachi_face_at(m, k);
+        if (part == KATACHI_ALL || f.part == part) { n = n + f.count - 2; }
+    }
+    return n;
+}
+
 # ── vertices and faces ──────────────────────────────────────────────────────────────────────────────────────────────
 
 # Where vertex `vertex` of `part` is: 3 f64 at `out`. 1, or 0 when there is none.

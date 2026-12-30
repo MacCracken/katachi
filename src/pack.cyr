@@ -42,19 +42,23 @@ struct KatachiPacking {
 
 fn _katachi_packing_pool(k: *KatachiPacking): *KatachiPool { var p = k; return p + offsetof(KatachiPacking, pool); }
 
-# 1 when corners `a` and `b` of the mesh lie at the same place in the texture, but for a millionth of `long`.
-fn _katachi_same_place(m: *KatachiMesh, a, b, long: f64): i64 {
+# 1 when corners `a` and `b` of the mesh lie at the same place in the texture, but for `near`.
+fn _katachi_same_place(m: *KatachiMesh, a, b, near: f64): i64 {
     var c: *KatachiCorner = _katachi_corner_at(m, a);
     var d: *KatachiCorner = _katachi_corner_at(m, b);
-    var near: f64 = long * 0.000001;
     return f64_abs(c.u - d.u) <= near && f64_abs(c.v - d.v) <= near;
 }
 
-# How long the edge from corner `a` to corner `b` is in the texture.
-fn _katachi_uv_long(m: *KatachiMesh, a, b): f64 {
+# How far two places may be from each other to be the same: a millionth of the edge from corner `a` to corner `b` in the
+# texture, or of how wide the faces beside it are there, when that is less. `one` and `other` are twice their areas.
+fn _katachi_uv_near(m: *KatachiMesh, a, b, one: f64, other: f64): f64 {
     var c: *KatachiCorner = _katachi_corner_at(m, a);
     var d: *KatachiCorner = _katachi_corner_at(m, b);
-    return f64_sqrt((c.u - d.u) * (c.u - d.u) + (c.v - d.v) * (c.v - d.v));
+    var long: f64 = f64_sqrt((c.u - d.u) * (c.u - d.u) + (c.v - d.v) * (c.v - d.v));
+    var least: f64 = f64_abs(one);
+    if (f64_abs(other) < least) { least = f64_abs(other); }
+    if (least < long * long) { return least / long * 0.000001; }
+    return long * 0.000001;
 }
 
 # Joins the faces of `part` that hang together in the texture: `up` is a word for each face of the mesh, and `joined`
@@ -81,9 +85,9 @@ fn _katachi_pack_join(m: *KatachiMesh, part, material, up: *i64, joined: *i64): 
             if (!((turn < 0.0 && back < 0.0) || (turn > 0.0 && back > 0.0))) { continue; }
             var next = _katachi_next(f, i);
             var j = g.first + at;
-            var long: f64 = _katachi_uv_long(m, i, next);
-            if (_katachi_same_place(m, i, _katachi_next(g, j), long) == 0) { continue; }
-            if (_katachi_same_place(m, next, j, long) == 0) { continue; }
+            var near: f64 = _katachi_uv_near(m, i, next, turn, back);
+            if (_katachi_same_place(m, i, _katachi_next(g, j), near) == 0) { continue; }
+            if (_katachi_same_place(m, next, j, near) == 0) { continue; }
             _katachi_join(up, p.first_face + k, p.first_face + to);
             joined[i] = 1;
             joined[j] = 1;

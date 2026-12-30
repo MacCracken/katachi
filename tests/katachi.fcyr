@@ -473,6 +473,48 @@ fn lay(m: *KatachiMesh, part) {
     return katachi_choice_drop(&made);
 }
 
+var reduced = 0;
+
+# Takes triangles away from a part or from all. What is refused changes nothing, and what can be written is not refused.
+# What is done has no more triangles than before and no fewer than asked for by more than one, keeps closed what was
+# closed, and leaves only faces that can be written.
+fn reduce(m: *KatachiMesh, part) {
+    if (katachi_parts(m) == 0) { katachi_sphere(m, "ball", size(), 3 + below(30), 2 + below(20)); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (below(8) > 0 && katachi_parts(m) > 0) { part = 1 + below(katachi_parts(m)); }
+    if (below(4) == 0) { part = KATACHI_ALL; }
+    var good = writable(m);
+    var before = mesh_sum(m);
+    var had = katachi_triangles(m, part);
+    var goal = below(60);
+    var far: f64 = size() / f64_from(1 + below(30));
+    var fair = good == 1 && far >= 0.0 && far < 1000000000.0 && had >= 0 && m.error == KATACHI_ERR_NONE;
+    var open: i64[64];
+    var crowded: i64[64];
+    m.error = KATACHI_ERR_NONE;
+    if (katachi_parts(m) > 64) { return 0; }
+    for (var i = 0; i < katachi_parts(m); i = i + 1) {
+        var a, b = loose(m, i + 1);
+        open[i] = a;
+        crowded[i] = b;
+    }
+    if (katachi_reduce(m, part, goal, far) != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before || fair == 1) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return 0;
+    }
+    reduced = reduced + 1;
+    var now = katachi_triangles(m, part);
+    if (now > had || (now < had && now < goal - 1)) { broken = broken + 1; }
+    for (var i = 0; i < katachi_parts(m); i = i + 1) {
+        var a, b = loose(m, i + 1);
+        if (a > open[i] || (a == 0) != (open[i] == 0) || b != crowded[i]) { broken = broken + 1; }
+    }
+    if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    return 0;
+}
+
 var packed = 0;
 
 # Puts the whole texture of the model into one picture, mostly after laying every part flat. What is refused changes
@@ -587,7 +629,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(52);
+    var k = below(55);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -604,7 +646,8 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 50) { pack(m); }
+    if (k >= 52) { reduce(m, part); }
+    if (k >= 50 && k < 52) { pack(m); }
     if (k >= 47 && k < 50) { lay(m, part); }
     if (k >= 45 && k < 47) { subdivide(m, part); }
     if (k >= 42 && k < 45) { bevel(m, part); }
@@ -801,6 +844,8 @@ fn main() {
     print(" laid flat, ", 12);
     fmt_int(packed);
     print(" packed, ", 9);
+    fmt_int(reduced);
+    print(" reduced, ", 10);
     fmt_int(unedited);
     print(" edits refused, ", 16);
     fmt_int(refused);

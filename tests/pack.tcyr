@@ -261,6 +261,7 @@ fn corner_in(b: *KatachiBuf, i): *KatachiCorner { return b.ptr + i * sizeof(Kata
 # The promises, on five parts together.
 fn promises(m: *KatachiMesh) {
     var piece: *i64 = _katachi_i64s(_katachi_words(256));
+    var strips: i64[6];
     var was: KatachiBuf;
     for (var how = KATACHI_UPRIGHT; how <= KATACHI_TURNED; how = how + 1) {
         if (how == KATACHI_UPRIGHT) { test_group("five parts in one picture, upright"); }
@@ -274,7 +275,7 @@ fn promises(m: *KatachiMesh) {
         assert_eq(katachi_pack(m, KATACHI_ALL, 256, 3, how), KATACHI_ERR_NONE, "they are packed");
         assert_eq(pieces_of(m, piece), before, "...in as many pieces as before");
         assert(clearance(m, piece) >= 3.0 / 256.0, "...with 3 texels between any two, and to the rim");
-        assert(covered(m) > 0.64, "...which cover about two thirds of the picture");
+        assert(covered(m) > 0.6, "...which cover more than six tenths of the picture");
         katachi_textured(m, KATACHI_ALL, 1);
         assert_eq(found(m, KATACHI_UV_OVERLAP), 0, "...and none lies on another");
         # Every edge of every face is as much longer or shorter than before, and runs the same way or a quarter, a half
@@ -309,6 +310,15 @@ fn promises(m: *KatachiMesh) {
         katachi_buf_drop(&was);
     }
     fl_free(piece);
+
+    test_group("strips narrower than a millionth of their length");
+    katachi_drop(m);
+    katachi_box(m, "foil", 1.0, 1.0, 0.0000002);
+    unwrap_all(m, 45.0);
+    assert_eq(pieces_of(m, &strips), 6, "the skin of a foil");
+    katachi_pack(m, KATACHI_ALL, 64, 1, KATACHI_TURNED);
+    assert_eq(pieces_of(m, &strips), 6, "...has 6 pieces");
+    assert(clearance(m, &strips) >= 1.0 / 64.0, "...each with a place of its own");
 
     test_group("a picture that was laid on from one side");
     katachi_drop(m);

@@ -45,6 +45,7 @@ modules = [
     "src/table.cyr",
     "src/check.cyr",
     "src/pack.cyr",
+    "src/reduce.cyr",
     "src/params.cyr",
     "src/run.cyr",
 ]

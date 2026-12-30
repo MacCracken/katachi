@@ -307,7 +307,7 @@ as with paper, and round shapes fall into strips. With 2 there are few seams. Gi
 - The picture is never sheared: a circle on it stays a circle, a little smaller or larger.
 - Up is up on what stands. What lies flat is seen from the front, as with `katachi_uv_box`.
 - Seams that are added go along edges where the surface bends, when there are any on the way. They can move when a parameter changes. Choose them by hand for a picture that was painted to fit.
-- Each piece begins at the corner of the texture, so the pieces lie on each other. That is right for a pattern that repeats, like wood or cloth. A picture of its own needs them packed.
+- The pieces lie in a row, as far to the right as it takes. That is right for a pattern that repeats, like wood or cloth. A picture of its own needs them packed.
 
 `examples/nets.cyr` made the picture above. `KATACHI_ERR_FOLD` comes only from a single face that is so twisted that it would lie on itself.
 
@@ -328,6 +328,29 @@ This takes every face that has the material `painted`, from all parts, and puts 
 - Copies get places of their own. Pack before `katachi_copy`, `katachi_mirror` or `katachi_repeat`, and they share those of the first.
 - `katachi_uv_scale` tells afterwards how many metres one width of the picture covers.
 - `KATACHI_ERR_ROOM` means that the gaps alone need more texels than there are.
+
+## Fewer triangles
+
+```cyrius
+katachi_reduce(m, KATACHI_ALL, 800, 0.02);
+```
+
+takes triangles away until 800 are left, or until the next one would move some place by more than about 2 cm. A part's number or `KATACHI_ALL` says from what; for all together they go where they are missed
+least. With 0 metres it takes only what changes nothing, such as lines on flat faces.
+
+![An urn in three levels of detail](../images/urn.png)
+
+Sharp edges, seams and the borders of materials stay where they are, and every vertex keeps its place in the texture. So one picture does for all levels of detail. `examples/urn.cyr` has a parameter for
+them:
+
+```cyrius
+var many = katachi_triangles(m, KATACHI_ALL);        # how many it has as it is
+if (detail == 1) { katachi_reduce(m, KATACHI_ALL, many / 3, 0.02); }
+if (detail == 2) { katachi_reduce(m, KATACHI_ALL, many / 10, 0.05); }
+```
+
+Do it last. What was changed is triangles afterwards, choices from before mean nothing, and vertices have other numbers. When the number can't be reached, nothing says so but `katachi_triangles`, or
+`check` when there is a `katachi_budget`.
 
 ## A shape of your own
 

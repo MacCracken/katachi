@@ -1,0 +1,31 @@
+# urn.cyr — a painted urn in three levels of detail. All three have the same picture: a vertex that is left keeps its
+# place in it.
+#
+# Build it:   cyrius build examples/urn.cyr build/urn
+# Use it:     build/urn build urn.glb
+#             build/urn build urn-far.glb --set detail=2
+
+include "src/lib.cyr"
+include "examples/urn_shape.cyr"
+
+# Its parameters.
+fn declare(p: *KatachiParams) {
+    katachi_whole(p, "detail", 0, 0, 2, "0 is the urn as it is, 1 has a third of its triangles, 2 a tenth");
+    return 0;
+}
+
+# All of it.
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var glaze = katachi_material(m, "glaze", 0xFFFFFF, 0.0, 0.45);
+    katachi_map_file(m, glaze, KATACHI_COLOR_MAP, "examples/textures/urn-color.png");
+    urn(m);
+    katachi_paint(m, KATACHI_ALL, glaze);
+    var many = katachi_triangles(m, KATACHI_ALL);
+    var detail = katachi_param_whole(p, "detail");
+    if (detail == 1) { katachi_reduce(m, KATACHI_ALL, many / 3, 0.02); }
+    if (detail == 2) { katachi_reduce(m, KATACHI_ALL, many / 10, 0.05); }
+    return 0;
+}
+
+var r = katachi_main("urn", &declare, &build);
+sys_exit_group(r);

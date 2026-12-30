@@ -64,7 +64,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
       ([ADR 0020](../adr/0020-one-picture-for-each-material.md)).
 - [x] **5.3 Images** (2026-12-28, ahead of the others, as hada needed a first user). A material names its color, normal and roughness maps, and the
       `.glb` holds them. The stool is made of oak that [hada](https://github.com/MacCracken/hada) computed.
-- [ ] **5.4 Reduction** to a number of triangles, and levels of detail made with it.
+- [x] **5.4 Reduction** (2026-12-29) to a number of triangles or by an error in metres. Seams, sharp edges and places in the texture stay, so that all levels of detail share one picture
+      ([ADR 0021](../adr/0021-a-reduction-takes-vertices-away.md)). [The urn](../../examples/urn.cyr) has three.
 - [ ] **5.5 Baked shading** at the corners, for games without light.
 - [ ] **5.6 The last two checks**: `self_overlap` and `thin_part`.
 - [ ] **Release 0.3.0**
