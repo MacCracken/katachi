@@ -148,6 +148,38 @@ picture is where it was. Edges are sharp where they bend by more than 30 degrees
 
 An open surface stays open: a plane that is pushed up is a box without an underside. Whether a wall runs into something further away is not checked.
 
+## Cutting a part, and joining openings
+
+`katachi_cut` cuts a part along a plane. The plane is square to a direction and stands so many metres from the origin along it: `0.0, 1.0, 0.0, 0.4` is level, at a height of 0.4.
+
+```cyrius
+var lid: KatachiChoice;
+katachi_cut(m, jar, KATACHI_CUT_CLOSE, 0.0, 1.0, 0.0, 0.4, &lid);        # what is higher than 0.4 goes away
+katachi_paint_chosen(m, &lid, steel);
+katachi_choice_drop(&lid);
+```
+
+| | What lies beyond the plane | Names afterwards |
+|---|---|---|
+| `KATACHI_CUT_DIVIDE` | stays. There are only new edges where the plane went through | the edges in the plane |
+| `KATACHI_CUT_OPEN` | goes away | the edges of the opening |
+| `KATACHI_CUT_CLOSE` | goes away, and a lid closes the rest | the faces of the lid |
+
+To keep the other side, turn both around: `0.0, -1.0, 0.0, -0.4`. A cut with a lid needs a closed part, or at least a section that closes. When nothing would be left, it is refused.
+
+`katachi_bridge` joins two openings with walls. Each is a choice of the edges around it, or of the faces that close it, which go away. So this is a tunnel through a wall, with the two faces inset first
+so that something is left around it:
+
+```cyrius
+katachi_inset_chosen(m, &front, KATACHI_COAT, 0.2, 0);
+katachi_inset_chosen(m, &back, KATACHI_COAT, 0.2, 0);
+katachi_bridge(m, &front, &back, 0);
+```
+
+Two faces that look at each other get a bar between them. The openings need the same number of edges, and a straight way from one into the other: two that look the same way can't be joined.
+
+After a cut that takes something away, and after a bridge between faces, the faces behind those that are gone have other numbers. Choose again.
+
 ## The same part again
 
 | Call | Makes |

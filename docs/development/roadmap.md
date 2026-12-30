@@ -11,7 +11,7 @@
 | **0.1.0** | First models | M0 to M3 | released 2026-12-27 |
 | **0.1.1** | What others needed first | 5.3, and numbers at the vertices | released 2026-12-28 |
 | **0.1.2** | Reading and choosing | 4.1, and moving one vertex | 2026-12-29 |
-| **0.2.0** | Editing | M4 | 4.1 and 4.2 done, next is 4.3 |
+| **0.2.0** | Editing | M4 | 4.1 to 4.3 done, next is 4.4 |
 | **0.3.0** | For games | M5 | |
 | **0.4.0** | Solids | M6 | |
 | **0.5.0** | Ready for the frontend | M7, katachi's half | |
@@ -44,7 +44,8 @@
       Also: the gate fails in CI when it had to skip a part.
 - [x] **4.2 Extrude a face, and inset** (2026-12-29). Each says which faces it made. Chosen faces that meet go out as a coat, as a block or each by itself, and an inset has one rim around all or
       one in each ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)).
-- [ ] **4.3 Cut and bridge.** A cut along a plane; a bridge between two openings.
+- [x] **4.3 Cut and bridge** (2026-12-29). A cut along a plane, which only divides, or takes the other side away with or without a lid; a bridge between two openings, so that a tunnel through a box is
+      one call ([ADR 0016](../adr/0016-cuts-and-bridges.md)).
 - [ ] **4.4 Bevel.** Edges where two or three faces meet. Others are refused with an error.
 - [ ] **4.5 Subdivision** after Catmull and Clark, with sharp edges.
 - [ ] **Release 0.2.0**

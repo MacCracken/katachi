@@ -125,6 +125,35 @@ fn edit(name: cstring, what, segments, rings, rounds) {
     return 0;
 }
 
+# Times `rounds` cuts, each of a new shape: 0 a ball through its middle, with a lid; 1 a plate with 9 holes, across.
+fn cut(name: cstring, what, segments, rings, rounds) {
+    var m: KatachiMesh;
+    var o: KatachiPath;
+    katachi_init(&m);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        if (what == 0) { ball(&m, segments, rings); }
+        else {
+            katachi_drop(&m);
+            katachi_path_init(&o);
+            katachi_rectangle(&o, 0.0, 0.0, 4.0, 4.0);
+            for (var k = 0; k < 9; k = k + 1) {
+                katachi_hole(&o);
+                katachi_circle(&o, f64_from(k % 3) - 1.0, f64_from(k / 3) - 1.0, 0.4, 32);
+            }
+            katachi_extrude(&m, "plate", &o, 0.1);
+            katachi_path_drop(&o);
+        }
+        bench_start(b);
+        katachi_cut(&m, 1, KATACHI_CUT_CLOSE, 1.0, 0.25, 0.1, 0.01, 0);
+        bench_stop(b);
+    }
+    if (katachi_error(&m) != KATACHI_ERR_NONE) { println("a cut was refused"); }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -151,6 +180,9 @@ fn main(): i64 {
     edit("ball_65k_coat", 0, 256, 256, 3);
     edit("ball_65k_each", 1, 256, 256, 3);
     edit("ball_65k_inset", 2, 256, 256, 3);
+    cut("ball_1k_cut", 0, 32, 32, 50);
+    cut("ball_65k_cut", 0, 256, 256, 3);
+    cut("plate_9_holes_cut", 1, 0, 0, 20);
     return 0;
 }
 

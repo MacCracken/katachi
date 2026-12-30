@@ -411,7 +411,8 @@ fn _katachi_edit_go(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit, far: f6
     return ok;
 }
 
-# The normal of the four-sided face a, b, c, d at `out`: 1, or 0 when it has no area, as _katachi_face_normal says it.
+# The normal of the four-sided face a, b, c, d at `out`: 1, or 0 when it has no area, as _katachi_face_normal says it,
+# or when it is so twisted that neither diagonal cuts it into two triangles that look the same way.
 fn _katachi_four_normal(a: *f64, b: *f64, c: *f64, d: *f64, out: *f64): i64 {
     var p: f64[3];
     var q: f64[3];
@@ -431,7 +432,14 @@ fn _katachi_four_normal(a: *f64, b: *f64, c: *f64, d: *f64, out: *f64): i64 {
     if (far > reach) { reach = far; }
     far = hvec3d_length(&x);
     if (!(far > reach * 0.000000000001)) { return 0; }
-    return hvec3d_try_normalize(out, &x);
+    if (hvec3d_try_normalize(out, &x) == 0) { return 0; }
+    hvec3d_cross(&x, &p, &q);
+    if (_katachi_dot(&x, out) > 0.0 && _katachi_dot(&y, out) > 0.0) { return 1; }
+    hvec3d_cross(&x, &p, &r);                        # a, b, d; and then b, c, d
+    hvec3d_sub(&q, &q, &p);
+    hvec3d_sub(&r, &r, &p);
+    hvec3d_cross(&y, &q, &r);
+    return _katachi_dot(&x, out) > 0.0 && _katachi_dot(&y, out) > 0.0;
 }
 
 # How `by` stands off a face with the normal `n`, seen along one of its edges, in quarters of a turn: 0 is into the
@@ -562,13 +570,36 @@ fn _katachi_edit_shapes(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i6
 
 # ── places in the texture, and sharp edges ──────────────────────────────────────────────────────────────────────────
 
-# Lays the texture of the pushed faces on over their walls, as paper is folded around a parcel: at the edge the picture
-# goes on, and it keeps its scale there. The places of a wall's two lower corners go to `uv`. A face without a place in
-# the texture has walls without one. 1, or 0 with an error noted.
+# Where the point `low` of a face that hangs from an edge lies in the texture, at `out`: the picture of the face on the
+# other side of that edge goes on over it, as paper is folded around a parcel, and keeps the scale it has there. The
+# edge runs from `top` by `along`, from corner `a` to corner `b` of that face, which has its picture mirrored when
+# `mirrored` is above 0. A face without a place in the texture gives none.
+fn _katachi_fold(top: *f64, along: *f64, a: *KatachiCorner, b: *KatachiCorner, mirrored: f64, low: *f64,
+  out: *f64): i64 {
+    var down: f64[3];
+    var long: f64 = hvec3d_length_squared(along);
+    var u: f64 = b.u - a.u;                          # the edge in the texture, and away from the face there
+    var v: f64 = b.v - a.v;
+    var out_u: f64 = -v;
+    var out_v: f64 = u;
+    if (mirrored > 0.0) {
+        out_u = v;
+        out_v = -u;
+    }
+    hvec3d_sub(&down, low, top);
+    var s: f64 = _katachi_dot(&down, along) / long;                  # in lengths of the edge
+    for (var t = 0; t < 3; t = t + 1) { down[t] = down[t] - s * along[t]; }
+    var h: f64 = f64_sqrt(hvec3d_length_squared(&down) / long);
+    out[0] = a.u + s * u + h * out_u + 0.0;
+    out[1] = a.v + s * v + h * out_v + 0.0;
+    return 0;
+}
+
+# Lays the texture of the pushed faces on over their walls. The places of a wall's two lower corners go to `uv`. 1, or 0
+# with an error noted.
 fn _katachi_wall_places(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i64 {
     var p: *KatachiPart = _katachi_part_at(m, e.part);
     var along: f64[3];
-    var down: f64[3];
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var k = katachi_chosen_face(c, i);
         var mirrored: f64 = _katachi_uv_sum(m, p.first_face + k);
@@ -579,28 +610,11 @@ fn _katachi_wall_places(m: *KatachiMesh, c: *KatachiChoice, e: *KatachiEdit): i6
             var b: *KatachiCorner = _katachi_edit_corner(m, e, next);
             var top: *f64 = _katachi_fan_place(e, at);
             hvec3d_sub(&along, _katachi_fan_place(e, next), top);
-            var long: f64 = hvec3d_length_squared(&along);
-            var u: f64 = b.u - a.u;                  # the upper edge in the texture, and away from the face there
-            var v: f64 = b.v - a.v;
-            var out_u: f64 = -v;
-            var out_v: f64 = u;
-            if (mirrored > 0.0) {
-                out_u = v;
-                out_v = -u;
-            }
             var to: *f64 = _katachi_edit_uv(e, at);
-            for (var j = 0; j < 2; j = j + 1) {
-                var low = _katachi_edit_vertex(m, e, at);
-                if (j == 1) { low = _katachi_edit_vertex(m, e, next); }
-                hvec3d_sub(&down, _katachi_vertex_at(m, low), top);
-                var s: f64 = _katachi_dot(&down, &along) / long;       # in lengths of the upper edge
-                for (var t = 0; t < 3; t = t + 1) { down[t] = down[t] - s * along[t]; }
-                var h: f64 = f64_sqrt(hvec3d_length_squared(&down) / long);
-                to[2 * j] = a.u + s * u + h * out_u + 0.0;
-                to[2 * j + 1] = a.v + s * v + h * out_v + 0.0;
-                if (_katachi_near(to[2 * j]) == 0 || _katachi_near(to[2 * j + 1]) == 0) {
-                    return _katachi_edit_no(m, e, KATACHI_ERR_SIZE, k);
-                }
+            _katachi_fold(top, &along, a, b, mirrored, _katachi_vertex_at(m, a.vertex), to);
+            _katachi_fold(top, &along, a, b, mirrored, _katachi_vertex_at(m, b.vertex), to + 2);
+            for (var j = 0; j < 4; j = j + 1) {
+                if (_katachi_near(to[j]) == 0) { return _katachi_edit_no(m, e, KATACHI_ERR_SIZE, k); }
             }
         }
     }

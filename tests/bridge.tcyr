@@ -1,0 +1,450 @@
+# bridge.tcyr — joining two openings with walls. How many walls there must be, and what volume is left, can be worked
+# out.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# Asks for a bridge that is refused with `code`, which has to change nothing and give an empty choice.
+fn refused(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, code, what: cstring) {
+    var k: KatachiBuf;
+    var made: KatachiChoice;
+    keep(m, &k);
+    assert_eq(katachi_bridge(m, a, b, &made), code, what);
+    assert(unchanged(m, &k) == 1 && katachi_chosen(&made) == 0, "...and nothing changed");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&made);
+    return katachi_buf_drop(&k);
+}
+
+# Two boxes of 1 by 1 by 1 in one part, 2 apart, that look at each other along X; `a` and `b` get the faces that do.
+fn pair(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
+    katachi_choice_drop(a);
+    katachi_choice_drop(b);
+    katachi_drop(m);
+    katachi_part(m, "pair");
+    for (var i = 0; i < 2; i = i + 1) {
+        for (var v = 0; v < 8; v = v + 1) {
+            katachi_vertex(m, f64_from(v % 2 + 3 * i), f64_from(v / 2 % 2), f64_from(v / 4));
+        }
+        for (var k = 0; k < 3; k = k + 1) {
+            var s = 1 << k;
+            var t = 1 << ((k + 1) % 3);
+            var low = 8 * i;
+            _katachi_small(m, low, low + t, low + s + t, low + s);
+            low = low + 7 - s - t;
+            _katachi_small(m, low, low + s, low + s + t, low + t);
+        }
+    }
+    katachi_choose_faces(m, 1, a);
+    katachi_choose_faces(m, 1, b);
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&low, 1.0, 0.0, 0.0);
+    hvec3d_set(&high, 1.0, 1.0, 1.0);
+    katachi_keep_within(m, a, &low, &high);
+    low[0] = 3.0;
+    high[0] = 3.0;
+    return katachi_keep_within(m, b, &low, &high);
+}
+
+# Bridges that must come out.
+fn made(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, w: *KatachiChoice) {
+    var now: Measure;
+    var p: f64[3];
+    test_group("a tunnel through a box");
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    look(m, a, 1.0, 0.0, 0.0);
+    look(m, b, -1.0, 0.0, 0.0);
+    katachi_inset_chosen(m, a, KATACHI_EACH, 0.25, 0);
+    katachi_inset_chosen(m, b, KATACHI_EACH, 0.25, 0);
+    assert_eq(katachi_bridge(m, a, b, w), KATACHI_ERR_NONE, "from the right side to the left");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 6.0 - 2.0 * 0.5 * 2.5, 1, "what it takes away is 2 by 0.5 by 2.5");
+    assert_close(now.area, 22.0 - 2.0 * 0.5 * 2.5 + 2.0 * 2.0 * 3.0, 1, "...and its walls are 2 by twice 3");
+    assert_eq(now.open * 100 + now.twice * 10 + now.euler, 0, "closed, with a hole through it");
+    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 1616, "two faces less, four walls more");
+    assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+    assert_eq(katachi_chosen(w) * 100 + katachi_chosen_face(w, 0), 412, "the walls are the last faces");
+    var inward = 1;
+    for (var i = 0; i < 4; i = i + 1) {
+        var q: f64[3];
+        katachi_face_middle(m, 1, katachi_chosen_face(w, i), &p);
+        katachi_face_looks(m, 1, katachi_chosen_face(w, i), &q);
+        if (!(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] < 0.0)) { inward = 0; }
+    }
+    assert_eq(inward, 1, "they look into the tunnel");
+    assert_eq(marks(m, w, 0) + marks(m, w, 1) + marks(m, w, 2) + marks(m, w, 3), 16, "all their edges are sharp");
+    katachi_choice_drop(w);
+
+    # The same with each side in four pieces, whose middle vertex goes away with them.
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 1.0, 3.0);
+    katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 1.0, 0.0, 0.0, 0);
+    katachi_cut(m, 1, KATACHI_CUT_DIVIDE, 0.0, 0.0, 1.0, 0.0, 0);
+    look(m, a, 1.0, 0.0, 0.0);
+    look(m, b, -1.0, 0.0, 0.0);
+    katachi_inset_chosen(m, a, KATACHI_COAT, 0.25, 0);
+    katachi_inset_chosen(m, b, KATACHI_COAT, 0.25, 0);
+    assert_eq(katachi_chosen(a) + katachi_chosen(b), 8, "each side in four pieces");
+    assert_eq(katachi_bridge(m, a, b, w), KATACHI_ERR_NONE, "...is one opening all the same");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 6.0 - 2.0 * 0.5 * 2.5, 1, "the same tunnel");
+    assert_eq(katachi_chosen(w) * 100 + now.open * 10 + now.euler, 800, "with eight walls, closed");
+    katachi_choice_drop(w);
+
+    test_group("a bar between two boxes");
+    pair(m, a, b);
+    measure(m, 1, 1, &now);
+    assert(now.open == 0 && now.euler == 4 && katachi_chosen(a) + katachi_chosen(b) == 2, "two boxes in one part");
+    assert_eq(katachi_bridge(m, a, b, w), KATACHI_ERR_NONE, "joined where they look at each other");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, 4.0, 1, "a bar of 4 by 1 by 1");
+    assert_eq(now.open * 100 + now.euler, 2, "one closed body");
+    assert_eq(found(m, KATACHI_ALL), 0, "check finds nothing");
+    katachi_choice_drop(w);
+
+    test_group("a sleeve between two pipes");
+    katachi_choice_drop(a);
+    katachi_choice_drop(b);
+    katachi_drop(m);
+    katachi_part(m, "pipes");
+    for (var i = 0; i < 4; i = i + 1) {
+        var y: f64 = f64_from(i);
+        if (i > 1) { y = y + 1.0; }
+        _katachi_ring(m, 1.0, y, 8);
+    }
+    for (var i = 0; i < 2; i = i + 1) { _katachi_band(m, 16 * i, 16 * i + 8, 8, 0.0, 1.0, 0, 0); }
+    katachi_choose_edges(m, 1, a);
+    katachi_keep_open(m, a);
+    katachi_choose_edges(m, 1, b);
+    katachi_keep_open(m, b);
+    assert_eq(katachi_chosen(a), 32, "two pipes have four rims of eight edges");
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&low, -1.0, 1.0, -1.0);
+    hvec3d_set(&high, 1.0, 1.0, 1.0);
+    katachi_keep_within(m, a, &low, &high);
+    low[1] = 3.0;
+    high[1] = 3.0;
+    katachi_keep_within(m, b, &low, &high);
+    assert_eq(katachi_bridge(m, a, b, w), KATACHI_ERR_NONE, "a sleeve between them");
+    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 3224, "eight walls more, no vertex");
+    measure(m, 1, 1, &now);
+    assert_eq(now.open, 16, "only the far ends are open now");
+    assert_eq(marks(m, w, 1) + marks(m, w, 0) + marks(m, w, 2), 0, "what was round is round, though it has 8 sides");
+    var straight = 1;
+    for (var i = 0; i < 8; i = i + 1) {
+        var k = katachi_chosen_face(w, i);
+        katachi_face_middle(m, 1, k, &p);
+        katachi_face_looks(m, 1, k, &low);
+        if (p[1] != 2.0 || f64_abs(low[1]) > 0.000000000000001 || p[0] * low[0] + p[2] * low[2] < 0.9) { straight = 0; }
+    }
+    assert_eq(straight, 1, "...straight up, looking outward");
+    katachi_choice_drop(w);
+    # The far ends, marked as sharp: a sleeve on them is sharp there from its own side, too, though it goes on flat.
+    katachi_choice_drop(a);
+    katachi_choose_edges(m, 1, a);
+    katachi_keep_open(m, a);
+    katachi_keep_farthest(m, a, 0.0, 1.0, 0.0);
+    katachi_sharpen_chosen(m, a);
+    for (var i = 0; i < 2; i = i + 1) { _katachi_ring(m, 1.0, 7.0 + f64_from(i), 8); }
+    _katachi_band(m, 32, 40, 8, 0.0, 1.0, 0, 0);
+    katachi_choice_drop(b);
+    katachi_choose_edges(m, 1, b);
+    katachi_keep_open(m, b);
+    hvec3d_set(&low, -1.0, 7.0, -1.0);
+    hvec3d_set(&high, 1.0, 7.0, 1.0);
+    katachi_keep_within(m, b, &low, &high);
+    assert_eq(katachi_bridge(m, a, b, w), KATACHI_ERR_NONE, "a second sleeve");
+    var own = 0;
+    for (var i = 0; i < 8; i = i + 1) { own = own + katachi_edge_sharp(m, 0, 1, katachi_chosen_face(w, i), 0); }
+    assert_eq(own, 8, "...whose lower rim stays sharp");
+    katachi_choice_drop(w);
+    katachi_choice_drop(w);
+
+    test_group("material and texture come from the first opening");
+    pair(m, a, b);
+    var steel = katachi_material(m, "steel", 0x808080, 1.0, 0.4);
+    var oak = katachi_material(m, "oak", 0x8B5A2B, 0.0, 0.7);
+    katachi_paint(m, 1, oak);
+    for (var k = 0; k < 6; k = k + 1) {
+        var f: *KatachiFace = _katachi_face_of(m, 1, k);
+        f.material = steel;
+    }
+    katachi_uv_box(m, 1, 0.5);
+    katachi_bridge(m, a, b, w);
+    var right = 1;
+    var l: KatachiLinks;
+    katachi_links(m, 1, &l);
+    for (var i = 0; i < 4; i = i + 1) {
+        var k = katachi_chosen_face(w, i);
+        var uv: f64[8];
+        if (katachi_face_material(m, 1, k) != steel) { right = 0; }
+        for (var j = 0; j < 4; j = j + 1) { katachi_face_uv(m, 1, k, j, &uv + 16 * j); }
+        if (f64_abs(f64_abs(_katachi_uv_sum(m, k)) - 2.0 * 2.0 * 4.0) > 0.000000001) { right = 0; }
+        if (!(_katachi_uv_sum(m, k) < 0.0)) { right = 0; }
+        var over, at = katachi_across(&l, k, 0);
+        katachi_face_uv(m, 1, over, (at + 1) % 4, &p);
+        if (p[0] != uv[0] || p[1] != uv[1]) { right = 0; }
+    }
+    katachi_links_drop(&l);
+    assert_eq(right, 1, "2 by 1 metres are 4 by 2 pictures, right way around, without a seam where they begin");
+    return katachi_choice_drop(w);
+}
+
+# 1 when a wall may have these four corners, each three numbers of `p`.
+fn wall(p: *f64): i64 {
+    var n: f64[3];
+    return _katachi_four_normal(p, p + 3, p + 6, p + 9, &n);
+}
+
+# Walls that are twisted: a little is fine, too much isn't. The second one is what the fuzzer found between two faces
+# of a ring: neither of its diagonals cuts it into two triangles that look the same way, so no file could hold it.
+fn twisted() {
+    var p: f64[12];
+    memset(&p, 0, 96);
+    p[3] = 1.0;
+    p[6] = 1.0;
+    p[7] = 1.0;
+    p[8] = 0.5;
+    p[10] = 1.0;
+    assert_eq(wall(&p), 1, "a wall that is twisted a little");
+    p[0] = 0.0778; p[1] = -0.463; p[2] = 4.7612;
+    p[3] = 4.839; p[4] = -0.463; p[5] = 0.0;
+    p[6] = -0.0733; p[7] = 0.414; p[8] = 4.9803;
+    p[9] = -0.0733; p[10] = 0.4644; p[11] = 4.7595;
+    return assert_eq(wall(&p), 0, "...and one that turns over on the way");
+}
+
+# Bridges that can't be.
+fn refuse(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
+    test_group("what is refused");
+    twisted();
+    pair(m, a, b);
+    assert_eq(katachi_bridge(m, a, a, 0), KATACHI_ERR_CHOICE, "one record twice");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_bridge(m, a, b, b), KATACHI_ERR_CHOICE, "...or for the walls");
+    m.error = KATACHI_ERR_NONE;
+    katachi_box(m, "other", 1.0, 1.0, 1.0);
+    var c: KatachiChoice;
+    katachi_choose_faces(m, 2, &c);
+    katachi_keep_looking(m, &c, 0.0, 1.0, 0.0, 1.0);
+    refused(m, a, &c, KATACHI_ERR_CHOICE, "openings of two parts");
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, 1, &c);
+    katachi_choice_without(m, &c, &c);
+    refused(m, a, &c, KATACHI_ERR_OUTLINE, "nothing for the second one");
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, 1, &c);
+    katachi_choice_without(m, &c, a);
+    refused(m, a, &c, KATACHI_ERR_FOLD, "openings that touch each other");
+    katachi_choice_drop(&c);
+    katachi_choose_border(m, a, &c);
+    refused(m, &c, b, KATACHI_ERR_OUTLINE, "edges that aren't open");
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, 1, &c);
+    refused(m, a, &c, KATACHI_ERR_FOLD, "a face in both");
+    katachi_choice_drop(&c);
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    look(m, a, 1.0, 0.0, 0.0);
+    look(m, b, 0.0, 1.0, 0.0);
+    refused(m, a, b, KATACHI_ERR_FOLD, "two sides of a box that meet");
+    also(m, 1, a, -1.0, 0.0, 0.0);
+    refused(m, a, b, KATACHI_ERR_FOLD, "...also when there are more of them");
+    katachi_drop(m);
+    katachi_cone(m, "drum", 1.0, 0.8, 1.0, 9);
+    look(m, a, 0.0, 1.0, 0.0);
+    look(m, b, 0.0, -1.0, 0.0);
+    katachi_inset_chosen(m, a, KATACHI_COAT, 0.1, 0);
+    katachi_choice_drop(b);
+    katachi_choose_faces(m, 1, b);
+    katachi_keep_farthest(m, b, 1.0, 0.0, 0.0);
+    refused(m, a, b, KATACHI_ERR_COUNT, "nine edges and four");
+    katachi_drop(m);
+    katachi_cylinder(m, "log", 1.0, 4.0, 8);
+    look(m, a, 0.0, 1.0, 0.0);
+    look(m, b, 0.0, -1.0, 0.0);
+    refused(m, a, b, KATACHI_ERR_FOLD, "both lids of a cylinder: the walls would lie on its sides");
+    # One face with two rims: a lid with a hole is no opening that goes around once.
+    katachi_drop(m);
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_circle(&o, 0.0, 0.0, 1.0, 8);
+    katachi_hole(&o);
+    katachi_circle(&o, 0.0, 0.0, 0.5, 8);
+    katachi_extrude(m, "pipe", &o, 2.0);
+    katachi_path_drop(&o);
+    look(m, a, 0.0, 0.0, 1.0);
+    look(m, b, 0.0, 0.0, -1.0);
+    refused(m, a, b, KATACHI_ERR_OUTLINE, "openings with a hole in them");
+    # Two holes in one sheet: the walls between them would lie in the sheet.
+    katachi_drop(m);
+    katachi_part(m, "sheet");
+    for (var i = 0; i < 24; i = i + 1) { katachi_vertex(m, f64_from(i % 6), 0.0, -f64_from(i / 6)); }
+    for (var i = 0; i < 15; i = i + 1) {
+        var v = i % 5 + 6 * (i / 5);
+        _katachi_small(m, v, v + 1, v + 7, v + 6);
+    }
+    katachi_choice_drop(a);
+    katachi_choice_drop(b);
+    katachi_choose_faces(m, 1, a);
+    katachi_choose_faces(m, 1, b);
+    var low: f64[3];
+    var high: f64[3];
+    hvec3d_set(&low, 1.0, 0.0, -2.0);
+    hvec3d_set(&high, 2.0, 0.0, -1.0);
+    katachi_keep_within(m, a, &low, &high);
+    low[0] = 3.0;
+    high[0] = 4.0;
+    katachi_keep_within(m, b, &low, &high);
+    assert_eq(katachi_chosen(a) + katachi_chosen(b), 2, "two squares of a sheet");
+    refused(m, a, b, KATACHI_ERR_FOLD, "...can't be joined within it");
+    katachi_choice_drop(b);
+    katachi_choose_faces(m, 1, b);
+    hvec3d_set(&low, 2.0, 0.0, -3.0);
+    hvec3d_set(&high, 3.0, 0.0, -2.0);
+    katachi_keep_within(m, b, &low, &high);
+    refused(m, b, a, KATACHI_ERR_OUTLINE, "one of them at the far rim");
+    # In a sheet of 5 by 5, so that none is at the rim.
+    katachi_drop(m);
+    katachi_part(m, "sheet");
+    for (var i = 0; i < 36; i = i + 1) { katachi_vertex(m, f64_from(i % 6), 0.0, -f64_from(i / 6)); }
+    for (var i = 0; i < 25; i = i + 1) {
+        var v = i % 5 + 6 * (i / 5);
+        _katachi_small(m, v, v + 1, v + 7, v + 6);
+    }
+    katachi_choice_drop(a);
+    katachi_choice_drop(b);
+    a.part = 1;
+    b.part = 1;
+    _katachi_choose(m, a, 6, 0);
+    _katachi_choose(m, b, 12, 0);
+    refused(m, a, b, KATACHI_ERR_FOLD, "squares that touch at a corner");
+    katachi_choice_drop(a);
+    a.part = 1;
+    _katachi_choose(m, a, 6, 0);
+    _katachi_choose(m, a, 12, 0);
+    katachi_choice_drop(b);
+    b.part = 1;
+    _katachi_choose(m, b, 16, 0);
+    refused(m, a, b, KATACHI_ERR_OUTLINE, "an opening that goes through one corner twice");
+    # An open box, and three of the four edges around its opening.
+    katachi_choice_drop(a);
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_cut(m, 1, KATACHI_CUT_OPEN, 0.0, 1.0, 0.0, 0.0, a);
+    look(m, b, 0.0, -1.0, 0.0);
+    katachi_inset_chosen(m, b, KATACHI_COAT, 0.25, 0);
+    for (var skip = 0; skip < 4; skip = skip + 1) {
+        var three: KatachiChoice;
+        memset(&three, 0, sizeof(KatachiChoice));
+        three.part = 1;
+        three.edges = 1;
+        for (var i = 0; i < 4; i = i + 1) {
+            if (i != skip) { _katachi_choose(m, &three, katachi_chosen_face(a, i), katachi_chosen_corner(a, i)); }
+        }
+        refused(m, &three, b, KATACHI_ERR_OUTLINE, "an opening of which an edge is missing");
+        katachi_choice_drop(&three);
+    }
+    # The edges around the front of a box, all of them named by it, but closed.
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    look(m, b, 0.0, 0.0, 1.0);
+    katachi_choice_drop(a);
+    katachi_choose_border(m, b, a);
+    look(m, b, 0.0, 0.0, -1.0);
+    katachi_inset_chosen(m, b, KATACHI_COAT, 0.25, 0);
+    refused(m, a, b, KATACHI_ERR_OUTLINE, "edges that have a face on both sides");
+    # Two boxes, one above the other, both with their tops: the walls would have to turn around on the way.
+    pair(m, a, b);
+    for (var v = 0; v < 8; v = v + 1) {
+        katachi_vertex_to(m, 1, v + 8, f64_from(v % 2) + 5.0, f64_from(v / 2 % 2) - 2.0, f64_from(v / 4));
+    }
+    look(m, a, 0.0, 1.0, 0.0);
+    look(m, b, 0.0, 1.0, 0.0);
+    katachi_keep_farthest(m, a, 0.0, 1.0, 0.0);
+    katachi_keep_farthest(m, b, 0.0, -1.0, 0.0);
+    refused(m, a, b, KATACHI_ERR_FOLD, "openings that look the same way");
+    # A block on a wider one. The walls from its top to a square of the same size below would lie on the sides of the
+    # block, and leave the bottom of the wider one at a right angle: so they lie on something at one end only.
+    katachi_drop(m);
+    katachi_box(m, "blocks", 3.0, 1.0, 3.0);
+    look(m, a, 0.0, 1.0, 0.0);
+    look(m, b, 0.0, -1.0, 0.0);
+    katachi_inset_chosen(m, a, KATACHI_COAT, 0.5, 0);
+    katachi_inset_chosen(m, b, KATACHI_COAT, 0.5, 0);
+    katachi_extrude_chosen(m, a, KATACHI_COAT, 1.0, 0);
+    refused(m, a, b, KATACHI_ERR_FOLD, "walls that lie on the sides of a block");
+    refused(m, b, a, KATACHI_ERR_FOLD, "...also from below");
+    katachi_drop(m);
+    katachi_part(m, "sheet");
+    for (var i = 0; i < 24; i = i + 1) { katachi_vertex(m, f64_from(i % 6), 0.0, -f64_from(i / 6)); }
+    for (var i = 0; i < 15; i = i + 1) {
+        var v = i % 5 + 6 * (i / 5);
+        _katachi_small(m, v, v + 1, v + 7, v + 6);
+    }
+    katachi_choice_drop(a);
+    a.part = 1;
+    _katachi_choose(m, a, 7, 0);
+    katachi_choice_drop(b);
+    katachi_choose_faces(m, 1, b);
+    hvec3d_set(&low, 0.0, 0.0, -1.0);
+    hvec3d_set(&high, 1.0, 0.0, 0.0);
+    katachi_keep_within(m, b, &low, &high);
+    return refused(m, b, a, KATACHI_ERR_OUTLINE, "a square at the rim of the sheet: nothing would hold a wall there");
+}
+
+# Every allocation refused in turn: the error, the mesh as it was, and nothing left behind.
+fn starve(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice) {
+    var steps = 0;
+    var clean = 1;
+    var w: KatachiChoice;
+    while (steps < 200) {
+        pair(m, a, b);
+        katachi_box(m, "behind", 1.0, 1.0, 1.0);
+        var k: KatachiBuf;
+        keep(m, &k);
+        var held = fl_live_count();
+        fl_fail_after(steps);
+        var code = katachi_bridge(m, a, b, &w);
+        fl_fail_after(-1);
+        if (code != KATACHI_ERR_NONE) {
+            if (code != KATACHI_ERR_MEMORY || unchanged(m, &k) == 0 || katachi_chosen(&w) != 0) { clean = 0; }
+        }
+        katachi_choice_drop(&w);
+        if (fl_live_count() != held) { clean = 0; }
+        katachi_buf_drop(&k);
+        if (code == KATACHI_ERR_NONE) { break; }
+        steps = steps + 1;
+    }
+    assert(steps > 15 && steps < 200, "refused at some steps, and then it went through");
+    return assert_eq(clean, 1, "each time with the error, the mesh as it was, and nothing left allocated");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var a: KatachiChoice;
+    var b: KatachiChoice;
+    var w: KatachiChoice;
+    katachi_init(&m);
+    memset(&a, 0, sizeof(KatachiChoice));
+    memset(&b, 0, sizeof(KatachiChoice));
+    memset(&w, 0, sizeof(KatachiChoice));
+    made(&m, &a, &b, &w);
+    refuse(&m, &a, &b);
+    test_group("memory refused at every step");
+    starve(&m, &a, &b);
+    katachi_choice_drop(&a);
+    katachi_choice_drop(&b);
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

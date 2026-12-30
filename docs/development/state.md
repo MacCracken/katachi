@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.1.2**, of 2026-12-29. Phase 4.2 is finished and in no release yet. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.1.2**, of 2026-12-29. Phases 4.2 and 4.3 are finished and in no release yet. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -19,7 +19,8 @@
   bones. What they mean is not known here, and animation stays out of this library.
 - **0.2.0, editing, has begun**. With 4.1, which is in 0.1.2, a mesh can be read, faces and edges are chosen by what they are like, and one vertex can be moved
   ([ADR 0014](../adr/0014-faces-are-chosen-by-what-they-are-like.md)). With 4.2 chosen faces are pushed out or in and inset, and every edit says which faces it made
-  ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)). **Next: 4.3**, cutting along a plane and bridging two openings ([roadmap](roadmap.md)).
+  ([ADR 0015](../adr/0015-edits-keep-the-numbers.md)). With 4.3 a part is cut along a plane, and two openings are joined ([ADR 0016](../adr/0016-cuts-and-bridges.md)). **Next: 4.4**, taking the
+  edges off ([roadmap](roadmap.md)).
 - Not possible yet: moving a face along its neighbours, such as making a box lower by its top. Pushing it in is refused, since the walls would lie on the sides.
 - Not found by `check` yet: parts that pass through each other, and walls that are too thin (M5). A `.glb` can't be checked, only viewed.
 
@@ -29,14 +30,14 @@
 
 ## Source
 
-24 modules, 6,900 lines in `dist/katachi.cyr`. Five examples. `katachi-view` has 6 modules, about 1,600 lines.
+27 modules, 8,300 lines in `dist/katachi.cyr`. Five examples. `katachi-view` has 6 modules, about 1,600 lines.
 
 ## Tests
 
-- 17 suites with 1,236 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 19 suites with 1,428 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
 - 8 sample models and a table, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 600 edits done and 800 refused on the way, and 6,000 damaged
+- 2 fuzzers under poisoned memory: 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 400 pushes and insets, 330 cuts and 40 bridges done and 1,000 refused on the way, and 6,000 damaged
   files for `katachi-view`'s reader
 - 3 broken models that `check` must name and pictures must show, and 9 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in about a minute and a half. On GitHub, where it
@@ -58,6 +59,8 @@ normals: a face's normal is worked out again for each of its edges.
 
 Edits, with a load of 30, on the same balls: all faces pushed out each by itself 34 ms and 2.5 s, all of them inset 46 ms and 2.7 s, the upper third as a coat 13 ms and 0.75 s, one face inset 2 to 5 ms
 and 0.1 s. What an edit of one face takes goes into finding out which faces of the part meet.
+
+A cut through the middle, with a lid and a load of 17: 7.082ms and 480.191ms on the two balls, 13.531ms across a plate with nine round holes.
 
 ## Dependencies
 

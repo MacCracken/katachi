@@ -1,0 +1,410 @@
+# bridge.cyr — joining two openings of a part with walls: a tunnel, a handle, a sleeve between two pipes.
+
+# One of the two openings. rim: a word for each of its edges, the corner where that edge starts in the face that stays
+# there, counted through all corners of the part as in KatachiLinks. They follow each other around the opening.
+struct KatachiRim { rim: KatachiBuf; }
+
+# A bridge at work. owner: the face of each corner. taken: for each face 1 or 2 when it closes the first or the second
+# opening and goes away. start: for each vertex the edge + 1 of an opening that starts there.
+struct KatachiBridge {
+    links: KatachiLinks; one: KatachiRim; two: KatachiRim; draft: KatachiDraft; walls: KatachiBuf;
+    part; base; first_vertex; owner; taken; start; shift;
+}
+
+fn _katachi_bridge_links(e: *KatachiBridge): *KatachiLinks { var p = e; return p + offsetof(KatachiBridge, links); }
+fn _katachi_bridge_draft(e: *KatachiBridge): *KatachiDraft { var p = e; return p + offsetof(KatachiBridge, draft); }
+fn _katachi_bridge_walls(e: *KatachiBridge): *KatachiBuf { var p = e; return p + offsetof(KatachiBridge, walls); }
+
+# The edges of opening 1 or 2.
+fn _katachi_bridge_rim(e: *KatachiBridge, which): *KatachiBuf {
+    var p = e;
+    if (which == 1) { return p + offsetof(KatachiBridge, one); }
+    return p + offsetof(KatachiBridge, two);
+}
+
+# Frees what the bridge holds.
+fn _katachi_bridge_drop(e: *KatachiBridge): i64 {
+    katachi_links_drop(_katachi_bridge_links(e));
+    katachi_buf_drop(_katachi_bridge_rim(e, 1));
+    katachi_buf_drop(_katachi_bridge_rim(e, 2));
+    katachi_buf_drop(_katachi_bridge_walls(e));
+    _katachi_draft_drop(_katachi_bridge_draft(e));
+    if (e.owner != 0) { fl_free(e.owner); }
+    if (e.taken != 0) { fl_free(e.taken); }
+    if (e.start != 0) { fl_free(e.start); }
+    e.owner = 0;
+    e.taken = 0;
+    e.start = 0;
+    return 0;
+}
+
+# The face of corner `at`, and the corner after it, and before it, around that face.
+fn _katachi_bridge_face(m: *KatachiMesh, e: *KatachiBridge, at): *KatachiFace {
+    return _katachi_face_of(m, e.part, load64(e.owner + 8 * at));
+}
+fn _katachi_bridge_next(m: *KatachiMesh, e: *KatachiBridge, at): i64 {
+    return _katachi_next(_katachi_bridge_face(m, e, at), e.base + at) - e.base;
+}
+fn _katachi_bridge_before(m: *KatachiMesh, e: *KatachiBridge, at): i64 {
+    return _katachi_before(_katachi_bridge_face(m, e, at), e.base + at) - e.base;
+}
+
+# The corner where the edge that starts at `at` starts on its other side, or -1.
+fn _katachi_bridge_across(e: *KatachiBridge, at): i64 {
+    var l: *KatachiLinks = _katachi_bridge_links(e);
+    return load64(l.other + 8 * at);
+}
+
+# The vertex of corner `at`, by its number in the mesh, and where it is.
+fn _katachi_bridge_vertex(m: *KatachiMesh, e: *KatachiBridge, at): i64 {
+    return _katachi_corner_vertex(m, e.base + at);
+}
+fn _katachi_bridge_place(m: *KatachiMesh, e: *KatachiBridge, at): *f64 {
+    return _katachi_vertex_at(m, _katachi_bridge_vertex(m, e, at));
+}
+
+# Edge number `i` of an opening, counted around it in either direction.
+fn _katachi_rim_at(e: *KatachiBridge, which, i): i64 {
+    var b: *KatachiBuf = _katachi_bridge_rim(e, which);
+    var k = i % b.len;
+    if (k < 0) { k = k + b.len; }
+    return load64(b.ptr + 8 * k);
+}
+
+# ── the openings ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Finds the edges of opening `which`, chosen by the faces that close it or by the edges themselves. An error code.
+fn _katachi_bridge_edges(m: *KatachiMesh, e: *KatachiBridge, c: *KatachiChoice, which): i64 {
+    var l: *KatachiLinks = _katachi_bridge_links(e);
+    var taken: *i64 = _katachi_i64s(e.taken);
+    var owner: *i64 = _katachi_i64s(e.owner);
+    var rim: *KatachiBuf = _katachi_bridge_rim(e, which);
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        var k = katachi_chosen_face(c, i);
+        var at = load64(l.first + 8 * k);
+        var end = load64(l.first + 8 * k + 8);
+        if (c.edges == 1) {
+            at = at + katachi_chosen_corner(c, i);
+            end = at + 1;
+        }
+        while (at < end) {
+            var stays = at;
+            if (c.edges == 0) {
+                stays = _katachi_bridge_across(e, at);
+                if (stays < 0) { return KATACHI_ERR_OUTLINE; }       # nothing would hold the walls there
+                if (taken[owner[stays]] == which) { at = at + 1; continue; }
+            } elif (load64(l.many + 8 * at) != 1) { return KATACHI_ERR_OUTLINE; }
+            if (taken[owner[stays]] != 0) { return KATACHI_ERR_FOLD; }
+            var to = _katachi_buf_add(rim, 1, 8);
+            if (to == 0) { return KATACHI_ERR_MEMORY; }
+            store64(to, stays);
+            at = at + 1;
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Puts the edges of opening `which` one after the other, beginning with the first. An error code: KATACHI_ERR_OUTLINE
+# when they don't go around once, and KATACHI_ERR_FOLD when the other opening has one of their vertices.
+fn _katachi_bridge_order(m: *KatachiMesh, e: *KatachiBridge, which): i64 {
+    var rim: *KatachiBuf = _katachi_bridge_rim(e, which);
+    var edges: *i64 = _katachi_i64s(rim.ptr);
+    var start: *i64 = _katachi_i64s(e.start);
+    if (rim.len < 3) { return KATACHI_ERR_OUTLINE; }
+    for (var i = 0; i < rim.len; i = i + 1) {
+        var v = _katachi_bridge_vertex(m, e, edges[i]) - e.first_vertex;
+        if (start[v] < 0) { return KATACHI_ERR_FOLD; }
+        if (start[v] > 0) { return KATACHI_ERR_OUTLINE; }
+        start[v] = i + 1;
+    }
+    for (var i = 0; i < rim.len; i = i + 1) {
+        # Edge i is in its place. The one that follows it changes places with number i + 1.
+        var v = _katachi_bridge_vertex(m, e, _katachi_bridge_next(m, e, edges[i])) - e.first_vertex;
+        var next = start[v] - 1;
+        if (i == rim.len - 1) {
+            if (next != 0) { return KATACHI_ERR_OUTLINE; }
+            continue;
+        }
+        if (next <= i) { return KATACHI_ERR_OUTLINE; }
+        var other = edges[i + 1];
+        edges[i + 1] = edges[next];
+        edges[next] = other;
+        start[_katachi_bridge_vertex(m, e, other) - e.first_vertex] = next + 1;
+        start[v] = i + 2;
+    }
+    for (var i = 0; i < rim.len; i = i + 1) { start[_katachi_bridge_vertex(m, e, edges[i]) - e.first_vertex] = -1; }
+    return KATACHI_ERR_NONE;
+}
+
+# The middle of the corners of opening `which`, and where it looks, as long as twice its area, both 3 f64.
+fn _katachi_bridge_middle(m: *KatachiMesh, e: *KatachiBridge, which, middle: *f64, looks: *f64): i64 {
+    var rim: *KatachiBuf = _katachi_bridge_rim(e, which);
+    var a: f64[3];
+    var b: f64[3];
+    var x: f64[3];
+    var o: *f64 = _katachi_bridge_place(m, e, _katachi_rim_at(e, which, 0));
+    hvec3d_set(middle, 0.0, 0.0, 0.0);
+    hvec3d_set(looks, 0.0, 0.0, 0.0);
+    for (var i = 0; i < rim.len; i = i + 1) {
+        hvec3d_sub(&a, _katachi_bridge_place(m, e, _katachi_rim_at(e, which, i)), o);
+        hvec3d_sub(&b, _katachi_bridge_place(m, e, _katachi_rim_at(e, which, i + 1)), o);
+        hvec3d_cross(&x, &a, &b);
+        hvec3d_add(looks, looks, &x);
+        hvec3d_add(middle, middle, &a);
+    }
+    hvec3d_div(middle, middle, f64_from(rim.len));
+    hvec3d_add(middle, middle, o);
+    return 0;
+}
+
+# 1 when a straight way leads out of one opening and into the other. Between two that look the same way every wall would
+# have to turn around, and they would cross each other.
+fn _katachi_bridge_faces(m: *KatachiMesh, e: *KatachiBridge): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var looks_a: f64[3];
+    var looks_b: f64[3];
+    var way: f64[3];
+    _katachi_bridge_middle(m, e, 1, &a, &looks_a);
+    _katachi_bridge_middle(m, e, 2, &b, &looks_b);
+    hvec3d_sub(&way, &b, &a);
+    var out: f64 = _katachi_dot(&looks_a, &way);
+    var into: f64 = _katachi_dot(&looks_b, &way);
+    var long: f64 = hvec3d_length(&way) * 0.000000001;
+    if (!(f64_abs(out) > hvec3d_length(&looks_a) * long)) { return 0; }
+    if (!(f64_abs(into) > hvec3d_length(&looks_b) * long)) { return 0; }
+    return (out > 0.0) != (into > 0.0);
+}
+
+# Finds which corners belong together: those that make the walls shortest, all their squares taken together. The first
+# opening is followed forward and the second one backward, as each wall goes against the faces at both of its ends.
+fn _katachi_bridge_match(m: *KatachiMesh, e: *KatachiBridge): i64 {
+    var rim: *KatachiBuf = _katachi_bridge_rim(e, 1);
+    var least: f64 = 0.0;
+    for (var shift = 0; shift < rim.len; shift = shift + 1) {
+        var sum: f64 = 0.0;
+        for (var i = 0; i < rim.len; i = i + 1) {
+            var a: *f64 = _katachi_bridge_place(m, e, _katachi_rim_at(e, 1, i));
+            var b: *f64 = _katachi_bridge_place(m, e, _katachi_rim_at(e, 2, shift - i));
+            var x: f64 = b[0] - a[0];
+            var y: f64 = b[1] - a[1];
+            var z: f64 = b[2] - a[2];
+            sum = sum + x * x + y * y + z * z;
+        }
+        if (shift == 0 || sum < least * 0.999999999) {               # of equals the first
+            least = sum;
+            e.shift = shift;
+        }
+    }
+    return 0;
+}
+
+# ── the walls ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# 1 when a wall that leaves the edge at corner `at` by `by` doesn't lie on the face there.
+fn _katachi_bridge_free(m: *KatachiMesh, e: *KatachiBridge, at, by: *f64): i64 {
+    var n: f64[3];
+    var into: f64[3];
+    var along: f64[3];
+    if (_katachi_face_normal(m, _katachi_bridge_face(m, e, at), &n) == 0) { return 1; }
+    hvec3d_sub(&along, _katachi_bridge_place(m, e, _katachi_bridge_next(m, e, at)), _katachi_bridge_place(m, e, at));
+    hvec3d_cross(&into, &n, &along);
+    if (hvec3d_try_normalize(&into, &into) == 0) { return 0; }
+    return f64_abs(_katachi_lean(&n, &into, by)) > _KATACHI_THIN;
+}
+
+# Works out the normal of each wall, and refuses those without an area, those that are twisted too much, and those that
+# lie on a face. An error code.
+fn _katachi_bridge_look(m: *KatachiMesh, e: *KatachiBridge): i64 {
+    var rim: *KatachiBuf = _katachi_bridge_rim(e, 1);
+    var walls: *KatachiBuf = _katachi_bridge_walls(e);
+    var by: f64[3];
+    if (_katachi_buf_add(walls, rim.len, 24) == 0) { return KATACHI_ERR_MEMORY; }
+    for (var i = 0; i < rim.len; i = i + 1) {
+        var here = _katachi_rim_at(e, 1, i);
+        var there = _katachi_rim_at(e, 2, e.shift - i - 1);
+        var a: *f64 = _katachi_bridge_place(m, e, _katachi_bridge_next(m, e, here));
+        var b: *f64 = _katachi_bridge_place(m, e, here);
+        var c: *f64 = _katachi_bridge_place(m, e, _katachi_bridge_next(m, e, there));
+        var d: *f64 = _katachi_bridge_place(m, e, there);
+        if (_katachi_four_normal(a, b, c, d, walls.ptr + 24 * i) == 0) { return KATACHI_ERR_FOLD; }
+        for (var k = 0; k < 3; k = k + 1) { by[k] = c[k] + d[k] - a[k] - b[k]; }
+        if (_katachi_bridge_free(m, e, here, &by) == 0) { return KATACHI_ERR_FOLD; }
+        hvec3d_neg(&by, &by);
+        if (_katachi_bridge_free(m, e, there, &by) == 0) { return KATACHI_ERR_FOLD; }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# 1 when the edge that starts at corner `at` is marked on either side.
+fn _katachi_bridge_sharp(m: *KatachiMesh, e: *KatachiBridge, at): i64 {
+    var c: *KatachiCorner = _katachi_corner_at(m, e.base + at);
+    var other = _katachi_bridge_across(e, at);
+    if (c.sharp == 1 || other < 0) { return c.sharp; }
+    c = _katachi_corner_at(m, e.base + other);
+    return c.sharp;
+}
+
+# Whether the light breaks between wall `i` and the face at its edge `at`.
+fn _katachi_bridge_foot(m: *KatachiMesh, e: *KatachiBridge, i, at): i64 {
+    var n: f64[3];
+    var walls: *KatachiBuf = _katachi_bridge_walls(e);
+    if (_katachi_bridge_sharp(m, e, at) == 1) { return 1; }
+    if (_katachi_face_normal(m, _katachi_bridge_face(m, e, at), &n) == 0) { return 1; }
+    return _katachi_breaks(walls.ptr + 24 * i, &n);
+}
+
+# Whether it breaks between wall `i` and the one before it. As for the walls of a push: when the faces at the first
+# opening meet there in an edge that bends, the walls are as round as they are.
+fn _katachi_bridge_mark(m: *KatachiMesh, e: *KatachiBridge, i): i64 {
+    var walls: *KatachiBuf = _katachi_bridge_walls(e);
+    var here = _katachi_rim_at(e, 1, i);
+    var before = _katachi_rim_at(e, 1, i - 1);
+    var a: f64[3];
+    var b: f64[3];
+    var edge = _katachi_bridge_before(m, e, here);
+    if (_katachi_bridge_across(e, edge) == _katachi_bridge_next(m, e, before)) {
+        if (_katachi_face_normal(m, _katachi_bridge_face(m, e, here), &a) == 1
+          && _katachi_face_normal(m, _katachi_bridge_face(m, e, before), &b) == 1) {
+            if (_katachi_even(&a, &b) == 0) { return _katachi_bridge_sharp(m, e, edge); }
+        }
+    }
+    return _katachi_breaks(walls.ptr + 24 * i, walls.ptr + 24 * ((i + walls.len - 1) % walls.len));
+}
+
+# Writes wall `i` into the new part: it hangs from the face at the first opening, with its material and its texture.
+fn _katachi_bridge_wall(m: *KatachiMesh, e: *KatachiBridge, i): i64 {
+    var d: *KatachiDraft = _katachi_bridge_draft(e);
+    var rim: *KatachiBuf = _katachi_bridge_rim(e, 1);
+    var here = _katachi_rim_at(e, 1, i);
+    var there = _katachi_rim_at(e, 2, e.shift - i - 1);
+    var over = _katachi_bridge_next(m, e, here);
+    var beyond = _katachi_bridge_next(m, e, there);
+    var f: *KatachiFace = _katachi_bridge_face(m, e, here);
+    var a: *KatachiCorner = _katachi_corner_at(m, e.base + here);
+    var b: *KatachiCorner = _katachi_corner_at(m, e.base + over);
+    var p: *KatachiPart = _katachi_part_at(m, e.part);
+    var mirrored: f64 = _katachi_uv_sum(m, p.first_face + load64(e.owner + 8 * here));
+    var top: *f64 = _katachi_bridge_place(m, e, here);
+    var along: f64[3];
+    var c: f64[2];
+    var g: f64[2];
+    hvec3d_sub(&along, _katachi_bridge_place(m, e, over), top);
+    _katachi_fold(top, &along, a, b, mirrored, _katachi_bridge_place(m, e, beyond), &c);
+    _katachi_fold(top, &along, a, b, mirrored, _katachi_bridge_place(m, e, there), &g);
+    _katachi_draft_face(d, f.material);
+    _katachi_draft_corner(d, b.vertex - e.first_vertex, _katachi_bridge_foot(m, e, i, here), b.u, b.v);
+    _katachi_draft_corner(d, a.vertex - e.first_vertex, _katachi_bridge_mark(m, e, i), a.u, a.v);
+    var low = _katachi_bridge_vertex(m, e, beyond) - e.first_vertex;
+    _katachi_draft_corner(d, low, _katachi_bridge_foot(m, e, i, there), c[0], c[1]);
+    return _katachi_draft_corner(d, _katachi_bridge_vertex(m, e, there) - e.first_vertex,
+      _katachi_bridge_mark(m, e, (i + 1) % rim.len), g[0], g[1]);
+}
+
+# Writes the new part: the faces that stay, and the walls. Vertices that only faces had that go away go with them. An
+# error code.
+fn _katachi_bridge_write(m: *KatachiMesh, e: *KatachiBridge): i64 {
+    var d: *KatachiDraft = _katachi_bridge_draft(e);
+    var taken: *i64 = _katachi_i64s(e.taken);
+    var rim: *KatachiBuf = _katachi_bridge_rim(e, 1);
+    var faces = katachi_part_faces(m, e.part);
+    if (_katachi_draft_old_vertices(m, e.part, d) == 0) { return KATACHI_ERR_MEMORY; }
+    for (var k = 0; k < faces; k = k + 1) {
+        if (taken[k] == 0) { _katachi_draft_old_face(m, e.part, k, d); }
+    }
+    for (var i = 0; i < rim.len; i = i + 1) { _katachi_bridge_wall(m, e, i); }
+    var vertices: *KatachiBuf = _katachi_draft_vertices(d);
+    var corners: *KatachiBuf = _katachi_draft_corners(d);
+    var away: *i64 = _katachi_i64s(_katachi_words(vertices.len));
+    if (away == 0) { return KATACHI_ERR_MEMORY; }
+    for (var k = 0; k < faces; k = k + 1) {
+        if (taken[k] == 0) { continue; }
+        for (var i = 0; i < katachi_face_corners(m, e.part, k); i = i + 1) {
+            away[katachi_face_vertex(m, e.part, k, i)] = 1;
+        }
+    }
+    for (var i = 0; i < corners.len; i = i + 1) {
+        var c: *KatachiCorner = _katachi_draft_corner_at(d, i);
+        away[c.vertex] = 0;
+    }
+    _katachi_draft_without(d, away);
+    fl_free(away);
+    return d.bad;
+}
+
+# Joins two openings of a part with walls, one for each edge. `a` and `b` are each a choice of the edges around an
+# opening, or of the faces that close it, which go away. Both have as many edges. Of all ways to join their corners the
+# shortest is taken. `made` is a new record that will name the walls, to be freed with katachi_choice_drop, or 0.
+#
+# Two sides of a box give a tunnel through it, and two faces that look at each other a bar between them. The walls hang
+# from the faces around the first opening, with their material and their texture folded over. What was round stays
+# round.
+#
+# Without faces that go away every number stays, and the walls come last. Else those behind them move up, and `a` and
+# `b` are good for nothing afterwards.
+#
+# KATACHI_ERR_OUTLINE when the edges are no opening, which means open edges that go around once; KATACHI_ERR_COUNT when
+# one has more of them than the other; KATACHI_ERR_FOLD when the openings touch, when a wall would lie on a face or be
+# twisted too much, or when no straight way leads out of one opening and into the other. An error code.
+fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *KatachiChoice): i64 {
+    var e: KatachiBridge;
+    memset(&e, 0, sizeof(KatachiBridge));
+    if (a == b || made == a || made == b) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (made != 0) {
+        memset(made, 0, sizeof(KatachiChoice));
+        made.part = a.part;
+    }
+    if (_katachi_choice_ok(m, a, -1) == 0 || _katachi_choice_ok(m, b, -1) == 0) { return m.error; }
+    if (a.part != b.part) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (katachi_chosen(a) == 0 || katachi_chosen(b) == 0) { return _katachi_fail(m, KATACHI_ERR_OUTLINE, a.part, -1); }
+    var l: *KatachiLinks = _katachi_bridge_links(&e);
+    if (katachi_links(m, a.part, l) != KATACHI_ERR_NONE) { return m.error; }
+    var p: *KatachiPart = _katachi_part_at(m, a.part);
+    var begin: *KatachiFace = _katachi_face_at(m, p.first_face);
+    e.part = a.part;
+    e.base = begin.first;
+    e.first_vertex = p.first_vertex;
+    e.owner = _katachi_words(l.corners);
+    e.taken = _katachi_words(p.faces);
+    e.start = _katachi_words(p.vertices);
+    var bad = KATACHI_ERR_NONE;
+    if (e.owner == 0 || e.taken == 0 || e.start == 0) { bad = KATACHI_ERR_MEMORY; }
+    for (var k = 0; k < p.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
+        var end = load64(l.first + 8 * k + 8);
+        for (var i = load64(l.first + 8 * k); i < end; i = i + 1) { store64(e.owner + 8 * i, k); }
+    }
+    for (var which = 1; which < 3 && bad == KATACHI_ERR_NONE; which = which + 1) {
+        var c: *KatachiChoice = a;
+        if (which == 2) { c = b; }
+        for (var i = 0; i < katachi_chosen(c) && c.edges == 0; i = i + 1) {
+            var at = e.taken + 8 * katachi_chosen_face(c, i);
+            if (load64(at) != 0) { bad = KATACHI_ERR_FOLD; }
+            store64(at, which);
+        }
+    }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_edges(m, &e, a, 1); }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_edges(m, &e, b, 2); }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_order(m, &e, 1); }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_order(m, &e, 2); }
+    var one: *KatachiBuf = _katachi_bridge_rim(&e, 1);
+    var two: *KatachiBuf = _katachi_bridge_rim(&e, 2);
+    if (bad == KATACHI_ERR_NONE && one.len != two.len) { bad = KATACHI_ERR_COUNT; }
+    if (bad == KATACHI_ERR_NONE) { if (_katachi_bridge_faces(m, &e) == 0) { bad = KATACHI_ERR_FOLD; } }
+    if (bad == KATACHI_ERR_NONE) {
+        _katachi_bridge_match(m, &e);
+        bad = _katachi_bridge_look(m, &e);
+    }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_write(m, &e); }
+    if (bad == KATACHI_ERR_NONE && made != 0) {
+        var d: *KatachiDraft = _katachi_bridge_draft(&e);
+        for (var k = _katachi_draft_count(d) - one.len; k < _katachi_draft_count(d); k = k + 1) {
+            var to = _katachi_buf_add(_katachi_chosen(made), 1, 8);
+            if (to == 0) { bad = KATACHI_ERR_MEMORY; } else { store64(to, k << 32); }
+        }
+    }
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, a.part, -1); }
+    else { _katachi_draft_put(m, a.part, _katachi_bridge_draft(&e)); }
+    if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
+    _katachi_bridge_drop(&e);
+    return m.error;
+}

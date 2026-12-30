@@ -15,8 +15,23 @@ fn _katachi_key_order(keys: *i64, a, b): i64 {
     return a - b;
 }
 
+# 1 when the triangle a, b, c is so thin that rounding can take its area: three points on a line, or nearly so.
+fn _katachi_thin(a: *KatachiPoint, b: *KatachiPoint, c: *KatachiPoint): i64 {
+    var ux: f64 = b.x - a.x;
+    var uy: f64 = b.y - a.y;
+    var vx: f64 = c.x - a.x;
+    var vy: f64 = c.y - a.y;
+    var far: f64 = ux * ux + uy * uy;
+    var next: f64 = vx * vx + vy * vy;
+    if (next > far) { far = next; }
+    next = (vx - ux) * (vx - ux) + (vy - uy) * (vy - uy);
+    if (next > far) { far = next; }
+    return f64_abs(ux * vy - uy * vx) <= far * 0.000000000001;
+}
+
 # Replaces diagonals by shorter ones among the `n` triangles at `tri`, three point numbers each and counter-clockwise,
-# until none is left. `p` has the points, seen in X and Y. 1, or 0 when memory is refused.
+# until none is left. One beside a triangle without an area is replaced by any that leaves none. `p` has the points,
+# seen in X and Y. 1, or 0 when memory is refused.
 fn _katachi_shorten(p: *KatachiPath, tri: *i64, n): i64 {
     var edges = 3 * n;
     var keys: *i64 = _katachi_i64s(_katachi_words(edges));
@@ -57,7 +72,10 @@ fn _katachi_shorten(p: *KatachiPath, tri: *i64, n): i64 {
                 var d: *KatachiPoint = _katachi_point_at(p, tri[gb]);
                 var now: f64 = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
                 var then: f64 = (d.x - c.x) * (d.x - c.x) + (d.y - c.y) * (d.y - c.y);
-                if (then >= now * 0.999999999999) { continue; }
+                if (_katachi_thin(a, d, c) == 1 || _katachi_thin(d, b, c) == 1) { continue; }
+                if (then >= now * 0.999999999999) {
+                    if (_katachi_thin(a, b, c) == 0 && _katachi_thin(b, a, d) == 0) { continue; }
+                }
                 if (_katachi_bend(d, b, c) <= 0 || _katachi_bend(c, a, d) <= 0) { continue; }
                 # Now a, d, c in place of the first and d, b, c in place of the second.
                 var na = tri[h];

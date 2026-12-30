@@ -1,0 +1,762 @@
+# cut.cyr — cutting a part along a plane.
+#
+#     katachi_cut(m, tub, KATACHI_CUT_CLOSE, 0.0, 1.0, 0.0, 0.4, &lid);      # all that is higher than 0.4 goes away
+#
+# The plane is square to a direction and stands so many metres from the origin along it. A vertex that lies in it but
+# for a thousand-millionth of the part's size counts as lying in it and stays where it is, so no slivers come out.
+#
+# A face may turn inward and be crossed several times. Its corners and the crossings are taken as a ring. What lies on
+# one side is a number of runs along that ring, from the plane and back to it. A line just above the plane goes into
+# the face and out of it by turns, at the ends of these runs: so sorted along the line, each two of the ends belong
+# together, and the piece goes on from one to the other.
+
+# What becomes of the two sides. Codes are append-only.
+enum KatachiCut {
+    KATACHI_CUT_DIVIDE = 0;          # both stay: there are only edges where the plane went through
+    KATACHI_CUT_OPEN = 1;            # what lies beyond the plane goes away and leaves an opening
+    KATACHI_CUT_CLOSE = 2;           # the same, and a lid closes it
+}
+
+# One place on the ring of a face. side: -1 below the plane, 1 beyond it, 0 in it. sharp: the mark of the edge that
+# starts here. along: how far it lies along the line of the cut, and rank its place among those in the plane.
+struct KatachiRingItem { vertex; side; sharp; u: f64; v: f64; along: f64; rank; }
+
+# A run on one side: its first and last item, the items in the plane before and after it, and the run that follows it in
+# the piece they belong to.
+struct KatachiRun { side; first; last; leave; arrive; next; done; }
+
+# Where a run begins or ends: along the line, and how that place moves when the line rises. ends: 1 when it is the end.
+struct KatachiRunEnd { along: f64; slope: f64; run; ends; }
+
+# A cut at work. kept: the new part, with the first piece of each face in its place. rest: the other pieces, which come
+# last. gone: what goes away. heights: how far each old vertex lies beyond the plane; sides: -1, 0 or 1 for each vertex,
+# the new ones too. crossed: for each corner of the part the new vertex on the edge that starts there, or -1. way: the
+# direction, 3 f64.
+struct KatachiCutter {
+    kept: KatachiDraft; rest: KatachiDraft; gone: KatachiDraft;
+    ring: KatachiBuf; runs: KatachiBuf; ends: KatachiBuf; plane: KatachiBuf;
+    part; how; base; heights; sides; crossed; way;
+}
+
+fn _katachi_cut_kept(e: *KatachiCutter): *KatachiDraft { var p = e; return p + offsetof(KatachiCutter, kept); }
+fn _katachi_cut_rest(e: *KatachiCutter): *KatachiDraft { var p = e; return p + offsetof(KatachiCutter, rest); }
+fn _katachi_cut_gone(e: *KatachiCutter): *KatachiDraft { var p = e; return p + offsetof(KatachiCutter, gone); }
+fn _katachi_cut_ring(e: *KatachiCutter): *KatachiBuf { var p = e; return p + offsetof(KatachiCutter, ring); }
+fn _katachi_cut_runs(e: *KatachiCutter): *KatachiBuf { var p = e; return p + offsetof(KatachiCutter, runs); }
+fn _katachi_cut_ends(e: *KatachiCutter): *KatachiBuf { var p = e; return p + offsetof(KatachiCutter, ends); }
+fn _katachi_cut_plane(e: *KatachiCutter): *KatachiBuf { var p = e; return p + offsetof(KatachiCutter, plane); }
+
+fn _katachi_ring_at(e: *KatachiCutter, i): *KatachiRingItem {
+    var b: *KatachiBuf = _katachi_cut_ring(e);
+    return b.ptr + i * sizeof(KatachiRingItem);
+}
+fn _katachi_run_at(e: *KatachiCutter, i): *KatachiRun {
+    var b: *KatachiBuf = _katachi_cut_runs(e);
+    return b.ptr + i * sizeof(KatachiRun);
+}
+fn _katachi_end_at(e: *KatachiCutter, i): *KatachiRunEnd {
+    var b: *KatachiBuf = _katachi_cut_ends(e);
+    return b.ptr + i * sizeof(KatachiRunEnd);
+}
+
+# Frees what the cut holds.
+fn _katachi_cutter_drop(e: *KatachiCutter): i64 {
+    _katachi_draft_drop(_katachi_cut_kept(e));
+    _katachi_draft_drop(_katachi_cut_rest(e));
+    _katachi_draft_drop(_katachi_cut_gone(e));
+    katachi_buf_drop(_katachi_cut_ring(e));
+    katachi_buf_drop(_katachi_cut_runs(e));
+    katachi_buf_drop(_katachi_cut_ends(e));
+    katachi_buf_drop(_katachi_cut_plane(e));
+    if (e.heights != 0) { fl_free(e.heights); }
+    if (e.sides != 0) { fl_free(e.sides); }
+    if (e.crossed != 0) { fl_free(e.crossed); }
+    e.heights = 0;
+    e.sides = 0;
+    e.crossed = 0;
+    return 0;
+}
+
+# ── where the plane goes ────────────────────────────────────────────────────────────────────────────────────────────
+
+# Finds on which side each vertex lies, and makes a new one on every edge that goes through the plane. 1, or 0 with an
+# error noted.
+fn _katachi_cut_begin(m: *KatachiMesh, e: *KatachiCutter, far: f64): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, e.part);
+    var begin: *KatachiFace = _katachi_face_at(m, p.first_face);
+    var end: *KatachiFace = _katachi_face_at(m, p.first_face + p.faces - 1);
+    var n = end.first + end.count - begin.first;
+    e.base = begin.first;
+    e.heights = _katachi_words(p.vertices);
+    e.sides = _katachi_words(p.vertices + n);
+    e.crossed = _katachi_words(n);
+    var keys: *i64 = _katachi_i64s(_katachi_words(n));
+    var order: *i64 = _katachi_i64s(_katachi_words(n));
+    var spare = _katachi_words(n);
+    var ok = e.heights != 0 && e.sides != 0 && e.crossed != 0 && keys != 0 && order != 0 && spare != 0;
+    if (ok == 1) { ok = _katachi_draft_old_vertices(m, e.part, _katachi_cut_kept(e)); }
+    if (ok == 1) {
+        var heights: *f64 = _katachi_f64s(e.heights);
+        var sides: *i64 = _katachi_i64s(e.sides);
+        var crossed: *i64 = _katachi_i64s(e.crossed);
+        var size: f64 = f64_abs(far);
+        for (var v = 0; v < p.vertices; v = v + 1) {
+            var at: *f64 = _katachi_vertex_at(m, p.first_vertex + v);
+            heights[v] = _katachi_dot(at, e.way) - far;
+            for (var k = 0; k < 3; k = k + 1) { if (f64_abs(at[k]) > size) { size = f64_abs(at[k]); } }
+        }
+        for (var v = 0; v < p.vertices; v = v + 1) {
+            if (f64_abs(heights[v]) <= size * 0.000000001) { heights[v] = 0.0; }
+            sides[v] = (heights[v] > 0.0) - (heights[v] < 0.0);
+        }
+        var many = 0;
+        for (var k = p.first_face; k < p.first_face + p.faces; k = k + 1) {
+            var f: *KatachiFace = _katachi_face_at(m, k);
+            for (var i = f.first; i < f.first + f.count; i = i + 1) {
+                var a = _katachi_corner_vertex(m, i) - p.first_vertex;
+                var b = _katachi_corner_vertex(m, _katachi_next(f, i)) - p.first_vertex;
+                crossed[i - e.base] = -1;
+                if (sides[a] * sides[b] >= 0) { continue; }
+                if (a > b) { keys[i - e.base] = b * 0x80000000 + a; } else { keys[i - e.base] = a * 0x80000000 + b; }
+                order[many] = i - e.base;
+                many = many + 1;
+            }
+        }
+        sort_stable_words(order, many, spare, &_katachi_edge_order, keys);
+        var d: *KatachiDraft = _katachi_cut_kept(e);
+        for (var i = 0; i < many; i = i + 1) {
+            if (i > 0 && keys[order[i]] == keys[order[i - 1]]) {
+                crossed[order[i]] = crossed[order[i - 1]];
+                continue;
+            }
+            # From the vertex with the lower number, so that all faces of the edge get the same place.
+            var a = keys[order[i]] >> 31;
+            var b = keys[order[i]] & 0x7FFFFFFF;
+            var t: f64 = heights[a] / (heights[a] - heights[b]);
+            var x: f64[3];
+            _katachi_between(m, p.first_vertex + a, p.first_vertex + b, &x);
+            var from: *f64 = _katachi_vertex_at(m, p.first_vertex + a);
+            crossed[order[i]] = _katachi_draft_vertex(d, from[0] + t * x[0], from[1] + t * x[1], from[2] + t * x[2],
+              0);
+        }
+        ok = d.bad == KATACHI_ERR_NONE;
+    }
+    if (keys != 0) { fl_free(keys); }
+    if (order != 0) { fl_free(order); }
+    if (spare != 0) { fl_free(spare); }
+    if (ok == 0) { _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    return ok;
+}
+
+# ── one face ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds the item to the ring: 1, or 0 when memory is refused.
+fn _katachi_ring_add(e: *KatachiCutter, vertex, side, sharp, u: f64, v: f64): i64 {
+    var b: *KatachiBuf = _katachi_cut_ring(e);
+    if (_katachi_buf_add(b, 1, sizeof(KatachiRingItem)) == 0) { return 0; }
+    var r: *KatachiRingItem = _katachi_ring_at(e, b.len - 1);
+    r.vertex = vertex;
+    r.side = side;
+    r.sharp = sharp;
+    r.u = u;
+    r.v = v;
+    return 1;
+}
+
+# Lays out the ring of face `f`, whose normal is `looks`: its corners, and its crossings with the plane. The items in
+# the plane are ranked along the line of the cut. 1, or 0 when memory is refused.
+fn _katachi_cut_lay(m: *KatachiMesh, e: *KatachiCutter, f: *KatachiFace, looks: *f64): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, e.part);
+    var heights: *f64 = _katachi_f64s(e.heights);
+    var sides: *i64 = _katachi_i64s(e.sides);
+    var crossed: *i64 = _katachi_i64s(e.crossed);
+    var ring: *KatachiBuf = _katachi_cut_ring(e);
+    var plane: *KatachiBuf = _katachi_cut_plane(e);
+    var line: f64[3];
+    ring.len = 0;
+    plane.len = 0;
+    hvec3d_cross(&line, looks, e.way);
+    for (var i = f.first; i < f.first + f.count; i = i + 1) {
+        var c: *KatachiCorner = _katachi_corner_at(m, i);
+        var d: *KatachiCorner = _katachi_corner_at(m, _katachi_next(f, i));
+        var a = c.vertex - p.first_vertex;
+        var b = d.vertex - p.first_vertex;
+        if (_katachi_ring_add(e, a, sides[a], c.sharp, c.u, c.v) == 0) { return 0; }
+        if (crossed[i - e.base] < 0) { continue; }
+        var t: f64 = heights[a] / (heights[a] - heights[b]);
+        if (_katachi_ring_add(e, crossed[i - e.base], 0, c.sharp, c.u + t * (d.u - c.u), c.v + t * (d.v - c.v)) == 0) {
+            return 0;
+        }
+    }
+    for (var i = 0; i < ring.len; i = i + 1) {
+        var r: *KatachiRingItem = _katachi_ring_at(e, i);
+        r.along = _katachi_dot(_katachi_draft_vertex_at(_katachi_cut_kept(e), r.vertex), &line);
+        if (r.side != 0) { continue; }
+        if (_katachi_buf_add(plane, 1, 8) == 0) { return 0; }
+        var at = plane.len - 1;
+        var order: *i64 = _katachi_i64s(plane.ptr);
+        while (at > 0) {
+            var before: *KatachiRingItem = _katachi_ring_at(e, order[at - 1]);
+            if (before.along <= r.along) { break; }
+            order[at] = order[at - 1];
+            at = at - 1;
+        }
+        order[at] = i;
+    }
+    var ranks: *i64 = _katachi_i64s(plane.ptr);
+    for (var i = 0; i < plane.len; i = i + 1) {
+        var r: *KatachiRingItem = _katachi_ring_at(e, ranks[i]);
+        r.rank = i;
+    }
+    return 1;
+}
+
+# How far the ring's line moves along when the plane rises by 1 towards the item `to`, beyond it or below, from `at`.
+fn _katachi_ring_slope(e: *KatachiCutter, at, to): f64 {
+    var a: *KatachiRingItem = _katachi_ring_at(e, at);
+    var b: *KatachiRingItem = _katachi_ring_at(e, to);
+    var height: f64 = f64_abs(load64(e.heights + 8 * b.vertex));
+    return (b.along - a.along) / height;
+}
+
+# Finds the runs of the ring, and for each the one that follows it in its piece: KATACHI_ERR_NONE, KATACHI_ERR_MEMORY,
+# or KATACHI_ERR_OUTLINE when the ends don't belong together, as in a face that crosses itself.
+fn _katachi_cut_find(e: *KatachiCutter): i64 {
+    var ring: *KatachiBuf = _katachi_cut_ring(e);
+    var runs: *KatachiBuf = _katachi_cut_runs(e);
+    var ends: *KatachiBuf = _katachi_cut_ends(e);
+    var n = ring.len;
+    runs.len = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var r: *KatachiRingItem = _katachi_ring_at(e, i);
+        var before: *KatachiRingItem = _katachi_ring_at(e, (i + n - 1) % n);
+        if (r.side == 0 || before.side != 0) { continue; }
+        if (_katachi_buf_add(runs, 1, sizeof(KatachiRun)) == 0) { return KATACHI_ERR_MEMORY; }
+        var run: *KatachiRun = _katachi_run_at(e, runs.len - 1);
+        run.side = r.side;
+        run.first = i;
+        run.leave = (i + n - 1) % n;
+        run.next = -1;
+        var last = i;
+        var after: *KatachiRingItem = _katachi_ring_at(e, (last + 1) % n);
+        while (after.side != 0) {
+            last = (last + 1) % n;
+            after = _katachi_ring_at(e, (last + 1) % n);
+        }
+        run.last = last;
+        run.arrive = (last + 1) % n;
+    }
+    for (var side = -1; side < 2; side = side + 2) {
+        ends.len = 0;
+        for (var i = 0; i < 2 * runs.len; i = i + 1) {
+            var run: *KatachiRun = _katachi_run_at(e, i / 2);
+            if (run.side != side) { continue; }
+            if (_katachi_buf_add(ends, 1, sizeof(KatachiRunEnd)) == 0) { return KATACHI_ERR_MEMORY; }
+            var x: KatachiRunEnd;
+            x.run = i / 2;
+            x.ends = i % 2;
+            var on = run.leave;
+            var off = run.first;
+            if (x.ends == 1) {
+                on = run.arrive;
+                off = run.last;
+            }
+            var item: *KatachiRingItem = _katachi_ring_at(e, on);
+            x.along = item.along;
+            x.slope = _katachi_ring_slope(e, on, off);
+            var at = ends.len - 1;
+            while (at > 0) {
+                var before: *KatachiRunEnd = _katachi_end_at(e, at - 1);
+                if (before.along < x.along || (before.along == x.along && before.slope <= x.slope)) { break; }
+                memcpy(_katachi_end_at(e, at), before, sizeof(KatachiRunEnd));
+                at = at - 1;
+            }
+            memcpy(_katachi_end_at(e, at), &x, sizeof(KatachiRunEnd));
+        }
+        for (var i = 0; i + 1 < ends.len; i = i + 2) {
+            var a: *KatachiRunEnd = _katachi_end_at(e, i);
+            var b: *KatachiRunEnd = _katachi_end_at(e, i + 1);
+            if (a.ends == b.ends) { return KATACHI_ERR_OUTLINE; }
+            var from: *KatachiRun = _katachi_run_at(e, a.run);
+            if (a.ends == 1) { from.next = b.run; }
+            else {
+                from = _katachi_run_at(e, b.run);
+                from.next = a.run;
+            }
+        }
+    }
+    return KATACHI_ERR_NONE;
+}
+
+# Writes the piece that begins with run `first` as a face of `d`.
+fn _katachi_cut_piece(e: *KatachiCutter, first, d: *KatachiDraft, material): i64 {
+    var ring: *KatachiBuf = _katachi_cut_ring(e);
+    var plane: *KatachiBuf = _katachi_cut_plane(e);
+    var order: *i64 = _katachi_i64s(plane.ptr);
+    _katachi_draft_face(d, material);
+    var at = first;
+    while (d.bad == KATACHI_ERR_NONE) {
+        var run: *KatachiRun = _katachi_run_at(e, at);
+        run.done = 1;
+        var i = run.leave;
+        while (1) {
+            var r: *KatachiRingItem = _katachi_ring_at(e, i);
+            _katachi_draft_corner(d, r.vertex, r.sharp, r.u, r.v);
+            i = (i + 1) % ring.len;
+            if (i == run.arrive) { break; }          # which can be where it left
+        }
+        # Then along the line, over whatever else lies on it, to where the next run leaves.
+        var next: *KatachiRun = _katachi_run_at(e, run.next);
+        var here: *KatachiRingItem = _katachi_ring_at(e, run.arrive);
+        var there: *KatachiRingItem = _katachi_ring_at(e, next.leave);
+        var k = here.rank;
+        while (k != there.rank) {
+            var on = order[k];
+            if (k < there.rank) { k = k + 1; } else { k = k - 1; }
+            # An edge that was there before keeps its mark. A new one is flat, inside a face.
+            var r: *KatachiRingItem = _katachi_ring_at(e, on);
+            var sharp = 0;
+            if ((on + 1) % ring.len == order[k]) { sharp = r.sharp; }
+            _katachi_draft_corner(d, r.vertex, sharp, r.u, r.v);
+        }
+        at = run.next;
+        if (at == first) { break; }
+    }
+    return d.bad;
+}
+
+# Cuts face `k` of the part, or puts it whole where it belongs. An error code.
+fn _katachi_cut_face(m: *KatachiMesh, e: *KatachiCutter, k): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, e.part);
+    var f: *KatachiFace = _katachi_face_at(m, p.first_face + k);
+    var sides: *i64 = _katachi_i64s(e.sides);
+    var looks: f64[3];
+    var below = 0;
+    var beyond = 0;
+    for (var i = f.first; i < f.first + f.count; i = i + 1) {
+        var side = sides[_katachi_corner_vertex(m, i) - p.first_vertex];
+        if (side < 0) { below = 1; }
+        if (side > 0) { beyond = 1; }
+    }
+    hvec3d_set(&looks, 0.0, 0.0, 0.0);
+    _katachi_face_normal(m, f, &looks);
+    if (below == 0 || beyond == 0) {
+        # A face that lies in the plane belongs to what it is the skin of, which is behind it.
+        if (below == 0 && beyond == 0) { beyond = _katachi_dot(&looks, e.way) < 0.0; }
+        var to: *KatachiDraft = _katachi_cut_kept(e);
+        if (e.how != KATACHI_CUT_DIVIDE && beyond == 1) { to = _katachi_cut_gone(e); }
+        _katachi_draft_old_face(m, e.part, k, to);
+        return to.bad;
+    }
+    if (_katachi_cut_lay(m, e, f, &looks) == 0) { return KATACHI_ERR_MEMORY; }
+    var bad = _katachi_cut_find(e);
+    var runs: *KatachiBuf = _katachi_cut_runs(e);
+    var kept = 0;
+    for (var i = 0; i < runs.len && bad == KATACHI_ERR_NONE; i = i + 1) {
+        var run: *KatachiRun = _katachi_run_at(e, i);
+        if (run.done == 1) { continue; }
+        var to: *KatachiDraft = _katachi_cut_kept(e);
+        if (kept == 1) { to = _katachi_cut_rest(e); }
+        if (e.how != KATACHI_CUT_DIVIDE && run.side > 0) { to = _katachi_cut_gone(e); } else { kept = 1; }
+        bad = _katachi_cut_piece(e, i, to, f.material);
+    }
+    return bad;
+}
+
+# ── along the plane ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+# An edge that lies in the plane: its two vertices, and the face and corner of the new part where it starts, or -1 for
+# one of a face that is gone.
+struct KatachiCutLine { key; face; corner; }
+
+fn _katachi_cut_line(lines, i): *KatachiCutLine { return lines + i * sizeof(KatachiCutLine); }
+
+fn _katachi_cut_line_order(lines, a, b): i64 {
+    var x: *KatachiCutLine = _katachi_cut_line(lines, a);
+    var y: *KatachiCutLine = _katachi_cut_line(lines, b);
+    if (x.key < y.key) { return -1; }
+    if (x.key > y.key) { return 1; }
+    return a - b;
+}
+
+# Adds the edges of the faces of `d` that lie in the plane to `lines`: 1, or 0 when memory is refused. `named` is 1 when
+# they are to have their face and corner.
+fn _katachi_cut_lines(e: *KatachiCutter, d: *KatachiDraft, named, lines: *KatachiBuf): i64 {
+    var sides: *i64 = _katachi_i64s(e.sides);
+    for (var k = 0; k < _katachi_draft_count(d); k = k + 1) {
+        var f: *KatachiFace = _katachi_draft_face_at(d, k);
+        for (var i = 0; i < f.count; i = i + 1) {
+            var c: *KatachiCorner = _katachi_draft_corner_at(d, f.first + i);
+            var n: *KatachiCorner = _katachi_draft_corner_at(d, f.first + (i + 1) % f.count);
+            var a = c.vertex;
+            var b = n.vertex;
+            if (sides[a] != 0 || sides[b] != 0) { continue; }
+            if (_katachi_buf_add(lines, 1, sizeof(KatachiCutLine)) == 0) { return 0; }
+            var line: *KatachiCutLine = _katachi_cut_line(lines.ptr, lines.len - 1);
+            line.key = a * 0x80000000 + b;
+            if (a > b) { line.key = b * 0x80000000 + a; }
+            line.face = -1;
+            if (named == 1) {
+                line.face = k;
+                line.corner = i;
+            }
+        }
+    }
+    return 1;
+}
+
+# Finds the edges along the plane that the cut is about, into the choice `c` of edges: all that lie in it, or with
+# something taken away those of the opening, which had a face there that is gone. 1, or 0 when memory is refused.
+fn _katachi_cut_choose(e: *KatachiCutter, c: *KatachiChoice): i64 {
+    var lines: KatachiBuf;
+    katachi_buf_init(&lines);
+    var ok = _katachi_cut_lines(e, _katachi_cut_kept(e), 1, &lines);
+    if (ok == 1) { ok = _katachi_cut_lines(e, _katachi_cut_gone(e), 0, &lines); }
+    var order: *i64 = _katachi_i64s(_katachi_words(lines.len));
+    var picked: *i64 = _katachi_i64s(_katachi_words(lines.len));
+    var spare = _katachi_words(lines.len);
+    if (order == 0 || picked == 0 || spare == 0) { ok = 0; }
+    if (ok == 1) {
+        for (var i = 0; i < lines.len; i = i + 1) { order[i] = i; }
+        sort_stable_words(order, lines.len, spare, &_katachi_cut_line_order, lines.ptr);
+        var i = 0;
+        while (i < lines.len) {
+            var first: *KatachiCutLine = _katachi_cut_line(lines.ptr, order[i]);
+            var here = 0;
+            var gone = 0;
+            var end = i;
+            while (end < lines.len) {
+                var line: *KatachiCutLine = _katachi_cut_line(lines.ptr, order[end]);
+                if (line.key != first.key) { break; }
+                if (line.face >= 0) { here = here + 1; } else { gone = gone + 1; }
+                end = end + 1;
+            }
+            # The faces of the new part were put in first, so the first of them leads its edge.
+            if (here > 0 && (e.how == KATACHI_CUT_DIVIDE || (here == 1 && gone > 0))) { picked[order[i]] = 1; }
+            i = end;
+        }
+        for (var k = 0; k < lines.len && ok == 1; k = k + 1) {
+            if (picked[k] == 0) { continue; }
+            var line: *KatachiCutLine = _katachi_cut_line(lines.ptr, k);
+            var to = _katachi_buf_add(_katachi_chosen(c), 1, 8);
+            if (to == 0) { ok = 0; } else { store64(to, (line.face << 32) + line.corner); }
+        }
+    }
+    if (order != 0) { fl_free(order); }
+    if (picked != 0) { fl_free(picked); }
+    if (spare != 0) { fl_free(spare); }
+    katachi_buf_drop(&lines);
+    return ok;
+}
+
+# ── the lid ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Which way a line turns from (ax, ay) to (bx, by), in quarters of a turn, as _katachi_lean has it: 2 is the sharpest to
+# the left. Straight back comes last.
+fn _katachi_left(ax: f64, ay: f64, bx: f64, by: f64): f64 {
+    var x: f64 = ax * bx + ay * by;
+    var y: f64 = ax * by - ay * bx;
+    var size: f64 = f64_abs(x) + f64_abs(y);
+    if (size == 0.0) { return -2.0; }
+    var turn: f64 = y / size;
+    if (x < 0.0) {
+        if (y > 0.0) { turn = 2.0 - turn; } else { turn = -2.0 - turn; }
+    }
+    return turn;
+}
+
+# Follows the edges of the opening, chosen in `rim`, around and around, into the loops of `all`: seen from beyond the
+# plane, and the way a lid goes, against the faces that are there. A point has its vertex in `curved`, the mark of the
+# edge that starts there in `smooth`, and its face in `z`. An error code: KATACHI_ERR_OUTLINE when a loop doesn't
+# close.
+fn _katachi_cut_loops(e: *KatachiCutter, rim: *KatachiChoice, all: *KatachiPath): i64 {
+    var d: *KatachiDraft = _katachi_cut_kept(e);
+    var vertices: *KatachiBuf = _katachi_draft_vertices(d);
+    var right, up = _katachi_flat_axes(e.way);
+    var n = katachi_chosen(rim);
+    var head: *i64 = _katachi_i64s(_katachi_words(vertices.len));            # the first edge + 1 that leaves a vertex
+    var chain: *i64 = _katachi_i64s(_katachi_words(n));                      # and the next one there
+    var from: *i64 = _katachi_i64s(_katachi_words(n));
+    var to: *i64 = _katachi_i64s(_katachi_words(n));
+    var used: *i64 = _katachi_i64s(_katachi_words(n));
+    var bad = KATACHI_ERR_NONE;
+    if (head == 0 || chain == 0 || from == 0 || to == 0 || used == 0) { bad = KATACHI_ERR_MEMORY; }
+    for (var i = n - 1; i >= 0 && bad == KATACHI_ERR_NONE; i = i - 1) {
+        var f: *KatachiFace = _katachi_draft_face_at(d, katachi_chosen_face(rim, i));
+        var corner = katachi_chosen_corner(rim, i);
+        var a: *KatachiCorner = _katachi_draft_corner_at(d, f.first + corner);
+        var b: *KatachiCorner = _katachi_draft_corner_at(d, f.first + (corner + 1) % f.count);
+        from[i] = b.vertex;
+        to[i] = a.vertex;
+        chain[i] = head[from[i]];
+        head[from[i]] = i + 1;
+    }
+    for (var start = 0; start < n && bad == KATACHI_ERR_NONE; start = start + 1) {
+        if (used[start] == 1) { continue; }
+        var loops = _katachi_buf_add(_katachi_loops(all), 1, 8);
+        if (loops == 0) { bad = KATACHI_ERR_MEMORY; } else { store64(loops, katachi_path_points(all)); }
+        var i = start;
+        while (bad == KATACHI_ERR_NONE) {
+            used[i] = 1;
+            var p: *f64 = _katachi_draft_vertex_at(d, from[i]);
+            var q: *f64 = _katachi_draft_vertex_at(d, to[i]);
+            if (_katachi_buf_add(_katachi_points(all), 1, sizeof(KatachiPoint)) == 0) {
+                bad = KATACHI_ERR_MEMORY;
+                continue;
+            }
+            var point: *KatachiPoint = _katachi_point_at(all, katachi_path_points(all) - 1);
+            var sum: f64[3];
+            _katachi_draft_sum(d, katachi_chosen_face(rim, i), &sum);
+            hvec3d_normalize_or_zero(&sum, &sum);
+            point.x = p[right];
+            point.y = p[up];
+            point.z = f64_from(katachi_chosen_face(rim, i));
+            point.curved = from[i];
+            point.smooth = _katachi_breaks(&sum, e.way);
+            # Where loops touch, the sharpest turn to the left keeps them apart.
+            var best = -1;
+            var most: f64 = -3.0;
+            for (var k = head[to[i]]; k > 0; k = chain[k - 1]) {
+                if (used[k - 1] == 1 && k - 1 != start) { continue; }
+                var r: *f64 = _katachi_draft_vertex_at(d, to[k - 1]);
+                var turn: f64 = _katachi_left(q[right] - p[right], q[up] - p[up], r[right] - q[right], r[up] - q[up]);
+                if (turn > most) { most = turn; best = k - 1; }
+            }
+            if (best < 0) { bad = KATACHI_ERR_OUTLINE; }
+            if (best == start) { break; }
+            i = best;
+        }
+    }
+    if (head != 0) { fl_free(head); }
+    if (chain != 0) { fl_free(chain); }
+    if (from != 0) { fl_free(from); }
+    if (to != 0) { fl_free(to); }
+    if (used != 0) { fl_free(used); }
+    return bad;
+}
+
+# Twice the area of loop `l`, above 0 when it goes around counter-clockwise.
+fn _katachi_loop_area(p: *KatachiPath, l): f64 {
+    var sum: f64 = 0.0;
+    var o: *KatachiPoint = _katachi_point_at(p, _katachi_loop_first(p, l));
+    for (var i = _katachi_loop_first(p, l) + 1; i + 1 < _katachi_loop_first(p, l + 1); i = i + 1) {
+        var a: *KatachiPoint = _katachi_point_at(p, i);
+        var b: *KatachiPoint = _katachi_point_at(p, i + 1);
+        sum = sum + (a.x - o.x) * (b.y - o.y) - (b.x - o.x) * (a.y - o.y);
+    }
+    return sum;
+}
+
+# The loop of `all` that the hole `l` lies in: the smallest one that goes around it, or -1.
+fn _katachi_hole_of(all: *KatachiPath, l): i64 {
+    var best = -1;
+    for (var k = 0; k < _katachi_loop_count(all); k = k + 1) {
+        if (k == l || _katachi_leftward(all, k) == 0) { continue; }
+        if (_katachi_inside(all, k, _katachi_point_at(all, _katachi_loop_first(all, l))) == 0) { continue; }
+        if (best < 0) { best = k; continue; }
+        if (_katachi_loop_area(all, k) < _katachi_loop_area(all, best)) { best = k; }
+    }
+    return best;
+}
+
+# Adds loop `l` of `all` to the outline `one`: 1, or 0 when memory is refused.
+fn _katachi_loop_copy(all: *KatachiPath, l, one: *KatachiPath): i64 {
+    var n = _katachi_loop_size(all, l);
+    var loop = _katachi_buf_add(_katachi_loops(one), 1, 8);
+    if (loop == 0) { return 0; }
+    store64(loop, katachi_path_points(one));
+    var to = _katachi_buf_add(_katachi_points(one), n, sizeof(KatachiPoint));
+    if (to == 0) { return 0; }
+    memcpy(to, _katachi_point_at(all, _katachi_loop_first(all, l)), n * sizeof(KatachiPoint));
+    return 1;
+}
+
+# Where the point `a` of a lid lies in the texture before it is fitted, at `out`: as _katachi_seen has it, so the
+# picture stands on a lid as it does on the side of a box.
+fn _katachi_cut_seen(e: *KatachiCutter, a: *KatachiPoint, out: *f64): i64 {
+    var way: *f64 = _katachi_f64s(e.way);
+    var axis = 0;
+    for (var k = 1; k < 3; k = k + 1) {
+        var here: f64 = f64_abs(way[k]);
+        var best: f64 = f64_abs(way[axis]);
+        if (here > best) { axis = k; }
+    }
+    var side: f64 = 1.0;
+    if (way[axis] < 0.0) { side = -1.0; }
+    return _katachi_seen(_katachi_draft_vertex_at(_katachi_cut_kept(e), a.curved), axis, side, out);
+}
+
+# Writes the lid with the outline `one` into the new part: one face, or triangles when it has holes. Its own rectangle
+# fills the texture, as on the lids of a plate, and its material is that of the first face it meets. An error code.
+fn _katachi_cut_cover(e: *KatachiCutter, one: *KatachiPath): i64 {
+    var d: *KatachiDraft = _katachi_cut_kept(e);
+    if (_katachi_outline_ok(one) == 0) { return KATACHI_ERR_OUTLINE; }
+    var n = katachi_path_points(one);
+    var tri: KatachiBuf;
+    katachi_buf_init(&tri);
+    var size = 3;
+    var bad = KATACHI_ERR_NONE;
+    if (_katachi_loop_count(one) > 1) { bad = _katachi_fill(one, &tri); }
+    else {
+        size = n;
+        if (_katachi_buf_add(&tri, n, 8) == 0) { return KATACHI_ERR_MEMORY; }
+        for (var i = 0; i < n; i = i + 1) { store64(tri.ptr + 8 * i, i); }
+    }
+    var a: *KatachiPoint = _katachi_point_at(one, 0);
+    var first: *KatachiFace = _katachi_draft_face_at(d, f64_to(a.z));
+    var material = first.material;
+    var at: f64[2];
+    _katachi_cut_seen(e, a, &at);
+    var left: f64 = at[0];
+    var right: f64 = at[0];
+    var top: f64 = at[1];
+    var bottom: f64 = at[1];
+    for (var i = 1; i < n; i = i + 1) {
+        _katachi_cut_seen(e, _katachi_point_at(one, i), &at);
+        if (at[0] < left) { left = at[0]; }
+        if (at[0] > right) { right = at[0]; }
+        if (at[1] < top) { top = at[1]; }
+        if (at[1] > bottom) { bottom = at[1]; }
+    }
+    for (var i = 0; i < tri.len && bad == KATACHI_ERR_NONE; i = i + 1) {
+        if (i % size == 0) { _katachi_draft_face(d, material); }
+        var here = load64(tri.ptr + 8 * i);
+        var next = load64(tri.ptr + 8 * (i - i % size + (i % size + 1) % size));
+        a = _katachi_point_at(one, here);
+        var l = 0;
+        while (_katachi_loop_first(one, l + 1) <= here) { l = l + 1; }
+        var sharp = 0;
+        if (_katachi_after(one, l, here) == next) { sharp = a.smooth; }
+        _katachi_cut_seen(e, a, &at);
+        _katachi_draft_corner(d, a.curved, sharp, (at[0] - left) / (right - left), (at[1] - top) / (bottom - top));
+        bad = d.bad;
+    }
+    katachi_buf_drop(&tri);
+    return bad;
+}
+
+# Closes the openings whose edges are chosen in `rim`: a lid on each that has something around it, and holes where there
+# is something inside. An error code.
+fn _katachi_cut_close(e: *KatachiCutter, rim: *KatachiChoice): i64 {
+    var all: KatachiPath;
+    katachi_path_init(&all);
+    var bad = _katachi_cut_loops(e, rim, &all);
+    var loops = _katachi_loop_count(&all);
+    for (var l = 0; l < loops && bad == KATACHI_ERR_NONE; l = l + 1) {
+        if (_katachi_loop_size(&all, l) < 3) { bad = KATACHI_ERR_OUTLINE; continue; }
+        if (_katachi_leftward(&all, l) == 0) {
+            if (_katachi_hole_of(&all, l) < 0) { bad = KATACHI_ERR_OUTLINE; }
+            continue;
+        }
+        var one: KatachiPath;
+        katachi_path_init(&one);
+        if (_katachi_loop_copy(&all, l, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
+        for (var k = 0; k < loops && bad == KATACHI_ERR_NONE; k = k + 1) {
+            if (_katachi_loop_size(&all, k) < 3 || _katachi_leftward(&all, k) == 1) { continue; }
+            if (_katachi_hole_of(&all, k) != l) { continue; }
+            if (_katachi_loop_copy(&all, k, &one) == 0) { bad = KATACHI_ERR_MEMORY; }
+        }
+        if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut_cover(e, &one); }
+        katachi_path_drop(&one);
+    }
+    katachi_path_drop(&all);
+    return bad;
+}
+
+# ── the cut ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Takes away the vertices that lie beyond the plane, and those that only had faces that are gone: 1, or 0 when memory is
+# refused.
+fn _katachi_cut_vertices(e: *KatachiCutter): i64 {
+    var d: *KatachiDraft = _katachi_cut_kept(e);
+    var gone: *KatachiDraft = _katachi_cut_gone(e);
+    var sides: *i64 = _katachi_i64s(e.sides);
+    var vertices: *KatachiBuf = _katachi_draft_vertices(d);
+    var corners: *KatachiBuf = _katachi_draft_corners(d);
+    var lost: *KatachiBuf = _katachi_draft_corners(gone);
+    var away: *i64 = _katachi_i64s(_katachi_words(vertices.len));
+    if (away == 0) { return 0; }
+    for (var i = 0; i < vertices.len; i = i + 1) { away[i] = sides[i] > 0; }
+    for (var i = 0; i < lost.len; i = i + 1) {
+        var c: *KatachiCorner = _katachi_draft_corner_at(gone, i);
+        away[c.vertex] = 1;
+    }
+    for (var i = 0; i < corners.len; i = i + 1) {
+        var c: *KatachiCorner = _katachi_draft_corner_at(d, i);
+        away[c.vertex] = 0;
+    }
+    _katachi_draft_without(d, away);
+    fl_free(away);
+    return 1;
+}
+
+# Cuts `part` along the plane that is square to the direction (x, y, z) and stands `far` metres from the origin along
+# it, or behind it when that is below 0. `how` is a KatachiCut and says what becomes of what lies beyond the plane, on
+# the side where the direction points.
+#
+# `made` is a new record, to be freed with katachi_choice_drop, or 0. With a lid it will name the lid's faces. Without
+# one it will name edges: those of the opening, or with KATACHI_CUT_DIVIDE all that lie in the plane.
+#
+# When nothing goes away, every face and vertex keeps its number: a face that was cut is now the piece with its first
+# corner, and the other pieces come last. When something does, those behind it move up. The pieces have the material,
+# the texture and the marks of their face. A lid is one face, or triangles when it has holes; the outline's own
+# rectangle fills the texture, and its material is that of a face at its edge.
+#
+# KATACHI_ERR_EMPTY when nothing would be left, and KATACHI_ERR_OUTLINE when a face crosses itself, or an opening can't
+# be closed: a lid needs an edge all around. An error code.
+fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, far: f64, made: *KatachiChoice): i64 {
+    var e: KatachiCutter;
+    var way: f64[3];
+    var rim: KatachiChoice;
+    memset(&e, 0, sizeof(KatachiCutter));
+    memset(&rim, 0, sizeof(KatachiChoice));
+    if (made != 0) {
+        memset(made, 0, sizeof(KatachiChoice));
+        made.part = part;
+        made.edges = how != KATACHI_CUT_CLOSE;
+    }
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (part < 1 || part > katachi_parts(m)) { return _katachi_fail(m, KATACHI_ERR_PART, 0, -1); }
+    if (how < KATACHI_CUT_DIVIDE || how > KATACHI_CUT_CLOSE || _katachi_near(far) == 0) {
+        return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1);
+    }
+    if (_katachi_way(m, x, y, z, &way) == 0) { return m.error; }
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    if (p.faces == 0) { return _katachi_fail(m, KATACHI_ERR_EMPTY, part, -1); }
+    e.part = part;
+    e.how = how;
+    e.way = &way;
+    var d: *KatachiDraft = _katachi_cut_kept(&e);
+    var ok = _katachi_cut_begin(m, &e, far);
+    for (var k = 0; ok == 1 && k < katachi_part_faces(m, part); k = k + 1) {
+        var bad = _katachi_cut_face(m, &e, k);
+        if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, part, k); ok = 0; }
+    }
+    if (ok == 1) {
+        var bad = _katachi_draft_join(d, _katachi_cut_rest(&e));
+        var faces = _katachi_draft_count(d);
+        if (bad == KATACHI_ERR_NONE && faces == 0) { bad = KATACHI_ERR_EMPTY; }
+        if (bad == KATACHI_ERR_NONE) { if (_katachi_cut_choose(&e, &rim) == 0) { bad = KATACHI_ERR_MEMORY; } }
+        if (bad == KATACHI_ERR_NONE && how == KATACHI_CUT_CLOSE) { bad = _katachi_cut_close(&e, &rim); }
+        if (bad == KATACHI_ERR_NONE && how != KATACHI_CUT_DIVIDE) {
+            if (_katachi_cut_vertices(&e) == 0) { bad = KATACHI_ERR_MEMORY; }
+        }
+        if (made != 0 && bad == KATACHI_ERR_NONE) {
+            if (how == KATACHI_CUT_CLOSE) {
+                for (var k = faces; k < _katachi_draft_count(d) && bad == KATACHI_ERR_NONE; k = k + 1) {
+                    var to = _katachi_buf_add(_katachi_chosen(made), 1, 8);
+                    if (to == 0) { bad = KATACHI_ERR_MEMORY; } else { store64(to, k << 32); }
+                }
+            } else {
+                memcpy(_katachi_chosen(made), _katachi_chosen(&rim), sizeof(KatachiBuf));
+                katachi_buf_init(_katachi_chosen(&rim));
+            }
+        }
+        if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, part, -1); }
+        else { _katachi_draft_put(m, part, d); }
+        if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
+    }
+    katachi_choice_drop(&rim);
+    _katachi_cutter_drop(&e);
+    return m.error;
+}

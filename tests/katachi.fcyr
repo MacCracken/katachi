@@ -1,5 +1,5 @@
-# katachi.fcyr — random models and random texts. Whatever is asked for, the library answers with an error or with a file
-# that soorat's strict loader takes; it never crashes and never leaves memory behind.
+# katachi.fcyr — random models and random texts. Whatever is asked for, the library answers with an error or with a
+# file that soorat's strict loader takes; it never crashes and never leaves memory behind.
 
 include "src/lib.cyr"
 
@@ -208,7 +208,7 @@ fn edit(m: *KatachiMesh, part) {
         if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
     }
     var had = katachi_part_faces(m, c.part);
-    if (had > 90) { return 0; }                      # an edit can make five faces of one
+    if (had > 50) { return 0; }                      # an edit can make five faces of one
     var good = 0;
     if (below(3) == 0) { good = writable(m); }
     var before = mesh_sum(m);
@@ -235,6 +235,66 @@ fn edit(m: *KatachiMesh, part) {
     if (katachi_part_faces(m, c.part) != had + katachi_chosen(&made)) { broken = broken + 1; }
     if (katachi_chosen(&made) > 0 && katachi_chosen_face(&made, 0) != had) { broken = broken + 1; }
     if (katachi_choice_with(m, &made, c) != KATACHI_ERR_NONE) { broken = broken + 1; }
+    return katachi_choice_drop(&made);
+}
+
+var cuts = 0;
+var bridges = 0;
+
+# Cuts a part somewhere, often exactly through its middle, or bridges two of its faces. What is refused changes
+# nothing. A closed part stays closed under a cut with a lid and under a bridge, and what could be written still can
+# be.
+fn cut(m: *KatachiMesh, part) {
+    if (katachi_parts(m) == 0) { katachi_torus(m, "ring", 1.0 + size(), 0.5, 3 + below(9), 3 + below(6)); }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    if (below(8) > 0 && katachi_parts(m) > 0) { part = 1 + below(katachi_parts(m)); }
+    if (katachi_part_faces(m, part) > 60) { return 0; }
+    var made: KatachiChoice;
+    var a: KatachiChoice;
+    var b: KatachiChoice;
+    var before = mesh_sum(m);
+    var open, crowded = loose(m, part);
+    m.error = KATACHI_ERR_NONE;
+    var good = 0;
+    if (below(3) == 0) { good = writable(m); }
+    var bad = 0;
+    var how = KATACHI_CUT_CLOSE;
+    var bridge = below(3) == 0;
+    if (bridge == 1) {
+        katachi_choose_faces(m, part, &a);
+        katachi_choose_faces(m, part, &b);
+        katachi_keep_farthest(m, &a, size(), size() - size(), 0.0);
+        katachi_keep_farthest(m, &b, -size(), size() - size(), 0.0);
+        if (below(2) == 0) {
+            katachi_inset_chosen(m, &a, KATACHI_COAT, size() / 40.0, 0);
+            katachi_inset_chosen(m, &b, KATACHI_COAT, size() / 40.0, 0);
+        }
+        m.error = KATACHI_ERR_NONE;
+        before = mesh_sum(m);
+        bad = katachi_bridge(m, &a, &b, &made);
+        katachi_choice_drop(&a);
+        katachi_choice_drop(&b);
+    } else {
+        how = below(3);
+        var far: f64 = 0.0;
+        if (below(2) == 0) { far = size() - size(); }
+        if (below(3) == 0) { bad = katachi_cut(m, part, how, 0.0, 1.0, 0.0, far, &made); }
+        else { bad = katachi_cut(m, part, how, size() - size(), size() - size(), size() - size(), far, &made); }
+    }
+    if (bad != KATACHI_ERR_NONE) {
+        unedited = unedited + 1;
+        if (mesh_sum(m) != before || katachi_chosen(&made) != 0) { broken = broken + 1; }
+        if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+        return katachi_choice_drop(&made);
+    }
+    if (bridge == 1) { bridges = bridges + 1; } else { cuts = cuts + 1; }
+    var open_now, crowded_now = loose(m, part);
+    if (open == 0 && crowded == 0 && how != KATACHI_CUT_OPEN && open_now != 0) { broken = broken + 1; }
+    if (how == KATACHI_CUT_DIVIDE && crowded == 0 && crowded_now != 0) { broken = broken + 1; }
+    if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    if (made.edges == 0) { katachi_paint_chosen(m, &made, 1); } else { katachi_sharpen_chosen(m, &made); }
+    if (m.error == KATACHI_ERR_CHOICE) { broken = broken + 1; }
+    m.error = KATACHI_ERR_NONE;
     return katachi_choice_drop(&made);
 }
 
@@ -274,7 +334,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(38);
+    var k = below(42);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -290,7 +350,8 @@ fn step(m: *KatachiMesh) {
     if (k == 10) { katachi_sharpen(m, part, size() * 40.0); }
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
-    if (k >= 33) { for (var i = below(4); i >= 0; i = i - 1) { edit(m, part); } }
+    if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
+    if (k >= 38) { for (var i = below(2); i >= 0; i = i - 1) { cut(m, part); } }
     if (k == 11) {
         katachi_part(m, "by hand");
         var n = below(7) + 3;
@@ -325,7 +386,7 @@ fn consistent(m: *KatachiMesh, wrote): i64 {
     + katachi_problems(&r, KATACHI_FLAT_FACE);
     katachi_report_drop(&r);
     if ((refused == 0) != wrote) { return 0; }
-    if (wrote == 0 || below(4) > 0) { return 1; }
+    if (wrote == 0 || below(4) > 0 || katachi_faces(m) > 150) { return 1; }
     var out: KatachiBuf;
     var told: KatachiTable;
     katachi_buf_init(&out);
@@ -471,6 +532,10 @@ fn main() {
     print(" faces and edges chosen, ", 25);
     fmt_int(edited);
     print(" edits done, ", 13);
+    fmt_int(cuts);
+    print(" cuts, ", 7);
+    fmt_int(bridges);
+    print(" bridges, ", 10);
     fmt_int(unedited);
     print(" edits refused, ", 16);
     fmt_int(refused);

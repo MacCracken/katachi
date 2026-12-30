@@ -8,11 +8,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **edit** — chosen faces are pushed out or in, and inset: `katachi_extrude_chosen` and `katachi_inset_chosen`. Faces that meet go as a coat, as a block, or each by itself, and an inset has one rim
   around all of them or one in each. The choice still names the pushed faces, and the new ones come back as a second choice. No other face or vertex gets another number
   ([ADR 0015](docs/adr/0015-edits-keep-the-numbers.md)).
+- **cut** — a part is cut along a plane with `katachi_cut`: it is only divided there, or what lies beyond goes away, and a lid closes it if you like. Faces that turn inward and sections with holes are
+  no matter ([ADR 0016](docs/adr/0016-cuts-and-bridges.md)).
+- **bridge** — `katachi_bridge` joins two openings of a part with walls: a tunnel, or a bar between two bodies. An opening is given by its edges, or by the faces that close it.
 - `examples/edits.cyr`: a crate, a gear, an acorn and a post, each made from one simple shape by these calls.
 
 ### Changed
 - There is a new error, `KATACHI_ERR_FOLD`, for a push or an inset that goes too far or can't be done evenly.
-- The fuzzer edits its models, too: an edit may open nothing, leave nothing that can't be written, and change nothing when it is refused.
+- The fuzzer edits its models, cuts and bridges them, too: an edit may open nothing, leave nothing that can't be written, and change nothing when it is refused.
+
+### Fixed
+- **fill** — a face with corners almost on a line could be refused as crossing itself when the file was written, because one of its triangles had no area left. Such triangles are avoided now.
 
 ### Performance
 - Edits, on a Ryzen 7 5800H with a load of 30: all faces of a ball of 1,024 pushed out each by itself in 34 ms, inset in 46 ms, and its upper third as a coat in 13 ms. For 65,536 faces 2.5 s, 2.7 s

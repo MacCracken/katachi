@@ -3,6 +3,7 @@
 
 include "src/lib.cyr"
 include "tests/measure.cyr"
+include "tests/helpers.cyr"
 
 # A new mesh in `m` with a box of 2 by 1 by 3, and all of its faces that look in this direction in `c`.
 fn box(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64) {
@@ -12,48 +13,6 @@ fn box(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64) {
     katachi_choose_faces(m, part, c);
     katachi_keep_looking(m, c, x, y, z, 1.0);
     return part;
-}
-
-# Adds the faces of `part` that look in this direction to `c`.
-fn also(m: *KatachiMesh, part, c: *KatachiChoice, x: f64, y: f64, z: f64) {
-    var more: KatachiChoice;
-    katachi_choose_faces(m, part, &more);
-    katachi_keep_looking(m, &more, x, y, z, 1.0);
-    katachi_choice_with(m, c, &more);
-    return katachi_choice_drop(&more);
-}
-
-# Chooses the faces of the first part that look in this direction, instead of what `c` had.
-fn look(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64) {
-    katachi_choice_drop(c);
-    katachi_choose_faces(m, 1, c);
-    return katachi_keep_looking(m, c, x, y, z, 1.0);
-}
-
-# An outline of `n` points at `at`, 2 f64 each, as a plate a metre thick: its part. `at` may be an L, or two squares and
-# the neck between them.
-fn plate(m: *KatachiMesh, at: *f64, n) {
-    var o: KatachiPath;
-    katachi_path_init(&o);
-    for (var i = 0; i < n; i = i + 1) { katachi_to(&o, at[2 * i], at[2 * i + 1]); }
-    var part = katachi_extrude(m, "plate", &o, 1.0);
-    katachi_path_drop(&o);
-    return part;
-}
-
-# An L of 2 by 2 with arms a metre wide.
-fn angle(m: *KatachiMesh) {
-    var at: f64[12];
-    memset(&at, 0, 96);
-    at[2] = 2.0;
-    at[4] = 2.0;
-    at[5] = 1.0;
-    at[6] = 1.0;
-    at[7] = 1.0;
-    at[8] = 1.0;
-    at[9] = 2.0;
-    at[11] = 2.0;
-    return plate(m, &at, 6);
 }
 
 # A new mesh in `m` with an hourglass: two pyramids of four sides, without a floor, that share their tip, vertex 0. All
@@ -73,32 +32,6 @@ fn hourglass(m: *KatachiMesh, c: *KatachiChoice) {
     return katachi_choose_faces(m, 1, c);
 }
 
-# The area of the chosen faces, which are flat and look in one direction each. Shares no code with the library.
-fn area(m: *KatachiMesh, c: *KatachiChoice): f64 {
-    var sum: f64 = 0.0;
-    var o: f64[3];
-    var p: f64[3];
-    var q: f64[3];
-    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
-        var k = katachi_chosen_face(c, i);
-        var x: f64 = 0.0;
-        var y: f64 = 0.0;
-        var z: f64 = 0.0;
-        katachi_vertex_place(m, c.part, katachi_face_vertex(m, c.part, k, 0), &o);
-        for (var j = 1; j < katachi_face_corners(m, c.part, k) - 1; j = j + 1) {
-            katachi_vertex_place(m, c.part, katachi_face_vertex(m, c.part, k, j), &p);
-            katachi_vertex_place(m, c.part, katachi_face_vertex(m, c.part, k, j + 1), &q);
-            var ax: f64 = p[0] - o[0]; var ay: f64 = p[1] - o[1]; var az: f64 = p[2] - o[2];
-            var bx: f64 = q[0] - o[0]; var by: f64 = q[1] - o[1]; var bz: f64 = q[2] - o[2];
-            x = x + ay * bz - az * by;
-            y = y + az * bx - ax * bz;
-            z = z + ax * by - ay * bx;
-        }
-        sum = sum + f64_sqrt(x * x + y * y + z * z) / 2.0;
-    }
-    return sum;
-}
-
 # How far the plane of face `k` of the first part is from the origin.
 fn far(m: *KatachiMesh, k): f64 {
     var n: f64[3];
@@ -106,49 +39,6 @@ fn far(m: *KatachiMesh, k): f64 {
     katachi_face_looks(m, 1, k, &n);
     katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, k, 0), &p);
     return n[0] * p[0] + n[1] * p[1] + n[2] * p[2];
-}
-
-# How many edges of the faces in `c` are marked as sharp, on either side.
-fn marks(m: *KatachiMesh, c: *KatachiChoice, corner): i64 {
-    var l: KatachiLinks;
-    var n = 0;
-    katachi_links(m, c.part, &l);
-    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
-        n = n + katachi_edge_sharp(m, &l, c.part, katachi_chosen_face(c, i), corner);
-    }
-    katachi_links_drop(&l);
-    return n;
-}
-
-# How many problems of `kind` the check of the whole mesh finds.
-fn found(m: *KatachiMesh, kind): i64 {
-    var r: KatachiReport;
-    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return -1; }
-    var n = katachi_problems(&r, kind);
-    katachi_report_drop(&r);
-    return n;
-}
-
-# What a mesh holds, byte for byte: its vertices, corners, faces and parts.
-fn keep(m: *KatachiMesh, k: *KatachiBuf) {
-    katachi_buf_init(k);
-    var v: *KatachiBuf = _katachi_vertices(m);
-    var c: *KatachiBuf = _katachi_corners(m);
-    var f: *KatachiBuf = _katachi_faces(m);
-    var p: *KatachiBuf = _katachi_parts(m);
-    var ok = _katachi_buf_bytes(k, v.ptr, v.len * sizeof(KatachiVertex));
-    ok = ok + _katachi_buf_bytes(k, c.ptr, c.len * sizeof(KatachiCorner));
-    ok = ok + _katachi_buf_bytes(k, f.ptr, f.len * sizeof(KatachiFace));
-    return ok + _katachi_buf_bytes(k, p.ptr, p.len * sizeof(KatachiPart));
-}
-# 1 when the mesh is what was kept.
-fn unchanged(m: *KatachiMesh, k: *KatachiBuf): i64 {
-    var now: KatachiBuf;
-    keep(m, &now);
-    var same = k.len == now.len;
-    if (same == 1) { same = memeq(k.ptr, now.ptr, k.len) == 1; }
-    katachi_buf_drop(&now);
-    return same;
 }
 
 # Asks for something that is refused with `code`, which has to change nothing and give an empty choice. `inset` 1
@@ -867,16 +757,6 @@ fn refuse(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
     assert_eq(katachi_extrude_chosen(m, c, KATACHI_COAT, 0.5, w), KATACHI_ERR_PART, "after an error nothing is done");
     assert_eq(katachi_part_faces(m, 1) * 10 + katachi_chosen(w), 60, "...at all");
     return katachi_choice_drop(w);
-}
-
-var seed = 88172645463325252;
-
-# A pseudo-random number from `low` to `high` (Marsaglia's xorshift64), in 4096 steps.
-fn between(low: f64, high: f64): f64 {
-    seed = seed ^ (seed << 13);
-    seed = seed ^ (seed >> 7);
-    seed = seed ^ (seed << 17);
-    return low + (high - low) * f64_from((seed >> 20) & 4095) / 4096.0;
 }
 
 # The width at which the outline of `n` points at `at`, counter-clockwise, first has no room for a frame. Its sides
