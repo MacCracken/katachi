@@ -29,7 +29,7 @@ middle.
 - **Positive** — The number of cells that are looked at grows with the surface and not with the space: 240,000 triangles take a second.
 - **Positive** — No table of 256 cases that has to be believed.
 - **Negative** — A solid has to be about twice as thick as a cell to be safe. What is thinner than that can break up, and what is much thinner can fall between the corners and be missed. Nothing tells that.
-- **Negative** — In cells much too large for a shape the surface can pass through itself: 3 of 873 random solids. `check` tells it.
+- **Negative** — In cells much too large for a shape the surface can pass through itself: 3 of 873 random solids then, and 1 of 400 since [ADR 0026](0026-edges-are-where-two-sheets-meet.md). `check` tells it.
 - **Neutral** — The mesh has as many triangles in flat places as in round ones. `katachi_reduce` takes them away.
 
 ## Alternatives considered

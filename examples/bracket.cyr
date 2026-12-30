@@ -1,0 +1,77 @@
+# bracket.cyr — a bracket for a shaft: shapes that are joined, cut and blended as solids, and become a mesh at the end.
+#
+# cyrius build examples/bracket.cyr build/bracket && build/bracket build bracket.glb
+#
+# The plate, the boss and the rib are one casting: they flow into each other. The bore and the four holes are cut, so
+# their edges are sharp, and the bore is of bare metal, because what cuts can have a material of its own.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+
+# What the command line can change.
+fn declare(p: *KatachiParams) {
+    katachi_number(p, "length", 0.12, 0.09, 0.3, "how long the plate is, in metres");
+    katachi_number(p, "bore", 0.024, 0.01, 0.032, "how wide the bore is");
+    katachi_number(p, "soft", 0.012, 0.0, 0.03, "how far before the edge the parts begin to flow into each other");
+    katachi_number(p, "cell", 0.0015, 0.0005, 0.01, "the size of the cells: smaller ones follow round parts closer");
+    katachi_whole(p, "triangles", 3000, 0, 1000000, "how many triangles are kept, 0 for as few as can be");
+    return 0;
+}
+
+# A hole for a screw with a flat head, down from y = 0.
+fn screw(s: *KatachiSolid) {
+    var shaft = katachi_solid_cylinder(s, 0.003, 0.05);
+    var head = katachi_solid_cone(s, 0.003, 0.0063, 0.0033);
+    katachi_solid_move(s, head, 0.0, -0.00165, 0.0);
+    var top = katachi_solid_cylinder(s, 0.0063, 0.02);
+    katachi_solid_move(s, top, 0.0, 0.01, 0.0);
+    return katachi_solid_join(s, katachi_solid_join(s, shaft, head, 0.0), top, 0.0);
+}
+
+# The bracket: it lies on the ground, and the shaft goes through it from front to back.
+fn build(m: *KatachiMesh, p: *KatachiParams) {
+    var length: f64 = katachi_param(p, "length");
+    var soft: f64 = katachi_param(p, "soft");
+    var paint = katachi_material(m, "paint", 0x2F5D7C, 0.0, 0.45);
+    var steel = katachi_material(m, "steel", 0xB9BCC0, 1.0, 0.3);
+    var s: KatachiSolid;
+    katachi_solid_init(&s);
+
+    var plate = katachi_solid_grow(&s, katachi_solid_box(&s, length - 0.004, 0.006, 0.066), 0.002);
+    katachi_solid_move(&s, plate, 0.0, 0.005, 0.0);
+    var boss = katachi_solid_cylinder(&s, 0.022, 0.05);
+    katachi_solid_turn(&s, boss, KATACHI_X, 90.0);
+    katachi_solid_move(&s, boss, 0.0, 0.05, 0.0);
+    var o: KatachiPath;                              # the foot under the boss, narrower at the top
+    katachi_path_init(&o);
+    katachi_to(&o, -0.03, 0.005);
+    katachi_to(&o, 0.03, 0.005);
+    katachi_to(&o, 0.018, 0.05);
+    katachi_to(&o, -0.018, 0.05);
+    var foot = katachi_solid_extrude(&s, &o, 0.02);
+    katachi_path_drop(&o);
+
+    var cast = katachi_solid_join(&s, katachi_solid_join(&s, plate, foot, soft), boss, soft / 2.0);
+    katachi_solid_paint(&s, cast, paint);
+    var bore = katachi_solid_cylinder(&s, katachi_param(p, "bore") / 2.0, 0.2);
+    katachi_solid_turn(&s, bore, KATACHI_X, 90.0);
+    katachi_solid_move(&s, bore, 0.0, 0.05, 0.0);
+    katachi_solid_paint(&s, bore, steel);
+    var all = katachi_solid_cut(&s, cast, bore, 0.0);
+    for (var i = 0; i < 4; i = i + 1) {
+        var hole = screw(&s);
+        var x: f64 = length / 2.0 - 0.012;
+        if (i % 2 == 0) { x = -x; }
+        katachi_solid_move(&s, hole, x, 0.0101, 0.023 * f64_from((i & 2) - 1));
+        katachi_solid_paint(&s, hole, steel);
+        all = katachi_solid_cut(&s, all, hole, 0.0);
+    }
+
+    var part = katachi_solid_mesh(m, "bracket", &s, all, katachi_param(p, "cell"));
+    katachi_solid_drop(&s);
+    katachi_reduce(m, part, katachi_param_whole(p, "triangles"), 0.001);
+    return 0;
+}
+
+var r = katachi_main("bracket", &declare, &build);
+sys_exit_group(r);

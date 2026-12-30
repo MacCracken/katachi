@@ -7,16 +7,6 @@ include "tests/measure.cyr"
 include "tests/helpers.cyr"
 include "tests/solids.cyr"
 
-# What is wrong with the model: every edge has two faces when nothing is. measure() would compare each edge with every
-# other one, which is too slow here.
-fn wrongs(m: *KatachiMesh) {
-    var r: KatachiReport;
-    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return -1; }
-    var n = katachi_problems(&r, KATACHI_ALL);
-    katachi_report_drop(&r);
-    return n;
-}
-
 # Vertices less edges and with faces of the first part, all of whose edges have two faces: 2 for each piece, less 2 for
 # each hole through it.
 fn euler(m: *KatachiMesh) {
@@ -27,23 +17,6 @@ fn euler(m: *KatachiMesh) {
 # Checks the first part of `m`: every edge has two faces, nothing is wrong with it, and it has `holes` holes through it.
 fn whole(m: *KatachiMesh, holes, what: cstring) {
     return assert(katachi_error(m) == KATACHI_ERR_NONE && wrongs(m) == 0 && euler(m) == 2 - 2 * holes, what);
-}
-
-# How much is in the first part: the pyramids over its triangles, up to the origin.
-fn volume(m: *KatachiMesh): f64 {
-    var sum: f64 = 0.0;
-    var p: f64[9];
-    var n: f64[3];
-    for (var i = 0; i < katachi_part_faces(m, 1); i = i + 1) {
-        for (var j = 2; j < katachi_face_corners(m, 1, i); j = j + 1) {
-            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, 0), &p);
-            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, j - 1), &p + 24);
-            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, j), &p + 48);
-            hvec3d_cross(&n, &p + 24, &p + 48);
-            sum = sum + p[0] * n[0] + p[1] * n[1] + p[2] * n[2];
-        }
-    }
-    return sum / 6.0;
 }
 
 # Meshes solid `i` in cells of 1 m, whose corners are at whole numbers from -8 to 8: vertices less edges and with faces.
@@ -322,6 +295,7 @@ fn noisy_edges(w: *KatachiMesher, i) {
         o.py = o.py + f64_abs(o.ny) * w.size / 2.0;
         o.pz = o.pz + f64_abs(o.nz) * w.size / 2.0;
         o.leaf = 1;
+        o.sheet = -1;
     }
     return 0;
 }

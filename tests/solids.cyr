@@ -1,4 +1,4 @@
-# solids.cyr — random solids for the suites. It needs tests/helpers.cyr.
+# solids.cyr — random solids for the suites, and what they ask of a mesh. It needs tests/helpers.cyr.
 
 # A whole number from 0 to n - 1.
 fn below(n) { return f64_to(between(0.0, f64_from(n))); }
@@ -55,4 +55,31 @@ fn random_solid(s: *KatachiSolid, n) {
         if (kind == 7) { all = katachi_solid_hollow(s, all, between(0.1, 0.3)); }
     }
     return all;
+}
+
+# What is wrong with the model: every edge has two faces when nothing is. measure() would compare each edge with every
+# other one, which is too slow here.
+fn wrongs(m: *KatachiMesh) {
+    var r: KatachiReport;
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return -1; }
+    var n = katachi_problems(&r, KATACHI_ALL);
+    katachi_report_drop(&r);
+    return n;
+}
+
+# How much is in the first part: the pyramids over its triangles, up to the origin.
+fn volume(m: *KatachiMesh): f64 {
+    var sum: f64 = 0.0;
+    var p: f64[9];
+    var n: f64[3];
+    for (var i = 0; i < katachi_part_faces(m, 1); i = i + 1) {
+        for (var j = 2; j < katachi_face_corners(m, 1, i); j = j + 1) {
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, 0), &p);
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, j - 1), &p + 24);
+            katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, i, j), &p + 48);
+            hvec3d_cross(&n, &p + 24, &p + 48);
+            sum = sum + p[0] * n[0] + p[1] * n[1] + p[2] * n[2];
+        }
+    }
+    return sum / 6.0;
 }

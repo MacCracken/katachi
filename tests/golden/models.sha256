@@ -15,5 +15,7 @@ febfa7ba97061de458afcfea39e1ac3a298ab4eddc89ea865d43670c8f411125  nets:build --s
 9d413be09eb206cf45c3c9bd7bb169608df583f23b3a7eb614052d2584a8349d  urn:build --images ../../../..
 6ea8fb2701d5ce4b6bab59f2fc1590f7a1af0eebdb88242e72c22c96dad611b3  urn:build --images ../../../.. --set detail=1
 8922f628d6c2977fa21201de3209847afbc2fe8f13adb7dd172e778e8442b196  urn:build --images ../../../.. --set detail=2
+edce09dc948ce248adaa2738697ca81b88bbdfb34cbfd2f218e667d9378f9640  bracket:build
+70f96c05b2a878e1a4f27cc866031a062338ab081b949f08dbf60a5021b42e2f  bracket:build --set soft=0 --set bore=0.03 --set cell=0.003 --set triangles=0
 ff2141a054456f2c7a0cf9feba9da7fd8e3ce00ffec13c04a941d45034076284  cart:build --set pose=1
 4c06d852d1780bcb46ae2349808b0a7e384964d73fb3247a4a485719a5715701  cart:table

@@ -34,6 +34,8 @@ The methods that katachi's code will follow. A function names its source in its 
 | Meshing solids with sharp edges | Ju, Losasso, Schaefer, Warren (2002), *Dual contouring of Hermite data*, ACM TOG 21(3) | M6 |
 | A vertex for each piece of the surface in a cell | Nielson (2004), *Dual marching cubes*, IEEE Visualization 2004 | M6 |
 | ...and other ways to keep such a mesh closed | Schaefer, Ju, Warren (2007), *Manifold dual contouring*, IEEE TVCG 13(3); Wenger (2013), *Isosurfaces: geometry, topology, and algorithms*, CRC Press | M6 |
+| Lines swapped for the edge | Kobbelt, Botsch, Schwanecke, Seidel (2001), *Feature sensitive surface extraction from volume data*, SIGGRAPH 2001 | M6 |
+| A corner put among triangles | Bowyer (1981), *Computing Dirichlet tessellations*, and Watson (1981), *Computing the n-dimensional Delaunay tessellation*, The Computer Journal 24(2) | M6 |
 | Where a surface crosses a line | Dowell, Jarratt (1971), *A modified regula falsi method for computing the root of an equation*, BIT 11 | M6 |
 
 An inset needs none to decide whether it is right: when every rim has the way around of its face, and every smaller face is an outline that goes that way around, they cover the old face exactly once.

@@ -92,12 +92,15 @@ fn _katachi_index_put(t: *KatachiIndex, key, value): i64 {
 # four are crossed. pieces: for each of its twelve edges 3 bits, which piece of the surface crosses it, as long as
 # nothing is cut. cuts: a bit for each side where one piece had to be cut in two. many: how many pieces there are.
 # first: the vertex of the first one.
-struct KatachiCell { x; y; z; inside; pairs; pieces; cuts; many; first; }
+# look: the round in which the faces in it have to be compared (src/crease.cyr).
+struct KatachiCell { x; y; z; inside; pairs; pieces; cuts; many; first; look; }
 
-# Where the surface crosses an edge of the grid, and how it looks there. axis: along which the edge goes. up: 1 when its
-# lower end is inside. leaf: the shape whose surface it is.
+# Where the surface crosses an edge of the grid, and how it looks there. axis: along which the edge goes. up: 1 when
+# its lower end is inside. leaf: the shape whose surface it is. first, many: the vertices around it, in a list for all
+# edges. fan: from which of them its face is cut into triangles. calm: 1 when these are all on one sheet that hardly
+# bends, 0 when not, and -1 when one of the triangles turns away from the surface.
 struct KatachiCrossed {
-    px: f64; py: f64; pz: f64; nx: f64; ny: f64; nz: f64; x; y; z; axis; up; sheet; leaf;
+    px: f64; py: f64; pz: f64; nx: f64; ny: f64; nz: f64; x; y; z; axis; up; sheet; leaf; first; many; fan; calm;
 }
 
 # The mesher at work. low: the corner where the grid begins. size: of a cell. top: how many cells the grid is wide, a
@@ -105,7 +108,10 @@ struct KatachiCrossed {
 # crossed edges by their places. joined: the pairs of vertices with a line between them. bad: an error code.
 struct KatachiMesher {
     space: KatachiSpace; cells: KatachiBuf; edges: KatachiBuf; values: KatachiBuf; corners: KatachiIndex;
-    of_cell: KatachiIndex; of_edge: KatachiIndex; joined: KatachiIndex; low: f64[3]; size: f64; solid; top; bad;
+    of_cell: KatachiIndex; of_edge: KatachiIndex; joined: KatachiIndex; guests: KatachiIndex; spots: KatachiBuf;
+    sheets: KatachiBuf;
+    rings: KatachiBuf; triangles: KatachiBuf; low: f64[3];
+    size: f64; solid; top; bad;
 }
 
 fn _katachi_mesher_space(w: *KatachiMesher): *KatachiSpace { var p = w; return p + offsetof(KatachiMesher, space); }
@@ -127,6 +133,17 @@ fn _katachi_mesher_of_edge(w: *KatachiMesher): *KatachiIndex {
 fn _katachi_mesher_joined(w: *KatachiMesher): *KatachiIndex {
     var p = w;
     return p + offsetof(KatachiMesher, joined);
+}
+fn _katachi_mesher_guests(w: *KatachiMesher): *KatachiIndex {
+    var p = w;
+    return p + offsetof(KatachiMesher, guests);
+}
+fn _katachi_mesher_spots(w: *KatachiMesher): *KatachiBuf { var p = w; return p + offsetof(KatachiMesher, spots); }
+fn _katachi_mesher_sheets(w: *KatachiMesher): *KatachiBuf { var p = w; return p + offsetof(KatachiMesher, sheets); }
+fn _katachi_mesher_rings(w: *KatachiMesher): *KatachiBuf { var p = w; return p + offsetof(KatachiMesher, rings); }
+fn _katachi_mesher_triangles(w: *KatachiMesher): *KatachiBuf {
+    var p = w;
+    return p + offsetof(KatachiMesher, triangles);
 }
 
 # Cell `i`, and crossed edge `i`, from 0.
@@ -580,67 +597,9 @@ fn _katachi_edge_vertices(w: *KatachiMesher, o: *KatachiCrossed, v: *i64): i64 {
     return n;
 }
 
-# Puts a vertex for each piece of cell `i` into the draft: in the middle of the places where the piece crosses the
-# edges.
-fn _katachi_cell_vertices(w: *KatachiMesher, i, d: *KatachiDraft): i64 {
-    var c: *KatachiCell = _katachi_cell_at(w, i);
-    var had: *KatachiBuf = _katachi_draft_vertices(d);
-    var q: KatachiPieces;
-    var sums: f64[24];                               # for each piece, and how many places it has
-    var many: i64[8];
-    memset(&sums, 0, 192);
-    memset(&many, 0, 64);
-    c.first = had.len;
-    if (c.cuts != 0) { _katachi_pieces(&q, c); }
-    for (var e = 0; e < 12; e = e + 1) {
-        if (_katachi_edge_crossed(c.inside, e) == 0) { continue; }
-        var o: *KatachiCrossed = _katachi_cell_crossed(w, c, e);
-        var around: i64[8];
-        var n = 1;
-        if (c.cuts == 0) { around[0] = _katachi_piece_at(c, e); }
-        else { n = _katachi_pieces_around(&q, e, 0, &around); }
-        for (var j = 0; j < n; j = j + 1) {
-            var k = around[j];
-            sums[3 * k] = sums[3 * k] + o.px;
-            sums[3 * k + 1] = sums[3 * k + 1] + o.py;
-            sums[3 * k + 2] = sums[3 * k + 2] + o.pz;
-            many[k] = many[k] + 1;
-        }
-    }
-    for (var k = 0; k < c.many; k = k + 1) {
-        var n: f64 = f64_from(many[k]);
-        _katachi_draft_vertex(d, sums[3 * k] / n, sums[3 * k + 1] / n, sums[3 * k + 2] / n, 0);
-    }
-    return 0;
-}
-
 # The crossed edge `e` of cell `c`.
 fn _katachi_cell_crossed(w: *KatachiMesher, c: *KatachiCell, e): *KatachiCrossed {
     return _katachi_crossed_at(w, _katachi_index_get(_katachi_mesher_of_edge(w), _katachi_edge_key(c, e)));
-}
-
-# How well the triangle p, q, r looks the way `n` does: the cosine between them, or -1 for one without an area.
-fn _katachi_triangle_well(p: *f64, q: *f64, r: *f64, n: *f64): f64 {
-    var u: f64[3];
-    var v: f64[3];
-    var x: f64[3];
-    hvec3d_sub(&u, q, p);
-    hvec3d_sub(&v, r, p);
-    hvec3d_cross(&x, &u, &v);
-    var long: f64 = hvec3d_length(&x);
-    var side: f64 = f64_max(hvec3d_length(&u), hvec3d_length(&v));
-    if (!(long > side * side * _KATACHI_SLIVER)) { return -1.0; }
-    return _katachi_dot(&x, n) / long;
-}
-
-# The same for the worst of the triangles from the place `p` to the sides of the ring of `n` vertices at `v`.
-fn _katachi_middle_well(d: *KatachiDraft, p: *f64, v: *i64, n, looks: *f64): f64 {
-    var worst: f64 = 1.0;
-    for (var j = 0; j < n; j = j + 1) {
-        var a: *f64 = _katachi_draft_vertex_at(d, v[j]);
-        worst = f64_min(worst, _katachi_triangle_well(p, a, _katachi_draft_vertex_at(d, v[(j + 1) % n]), looks));
-    }
-    return worst;
 }
 
 # One number for two vertices.
@@ -649,83 +608,171 @@ fn _katachi_two_key(a, b): i64 {
     return a | (b << 30);
 }
 
-# Notes the sides of all faces: which vertices are joined already.
-fn _katachi_joined_sides(w: *KatachiMesher): i64 {
+# The vertices around the crossed edge `o`.
+fn _katachi_ring_of(w: *KatachiMesher, o: *KatachiCrossed): *i64 {
+    var b: *KatachiBuf = _katachi_mesher_rings(w);
+    return _katachi_i64s(b.ptr + 8 * o.first);
+}
+
+# Works out the vertices around every crossed edge, and notes which of them are joined by that.
+fn _katachi_rings(w: *KatachiMesher): i64 {
     var edges: *KatachiBuf = _katachi_mesher_edges(w);
-    var t: *KatachiIndex = _katachi_mesher_joined(w);
+    var rings: *KatachiBuf = _katachi_mesher_rings(w);
     for (var i = 0; i < edges.len; i = i + 1) {
+        var o: *KatachiCrossed = _katachi_crossed_at(w, i);
         var v: i64[32];
-        var n = _katachi_edge_vertices(w, _katachi_crossed_at(w, i), &v);
-        for (var j = 0; j < n; j = j + 1) { _katachi_index_put(t, _katachi_two_key(v[j], v[(j + 1) % n]), 1); }
+        o.first = rings.len;
+        o.many = _katachi_edge_vertices(w, o, &v);
+        var to = _katachi_buf_add(rings, o.many, 8);
+        if (to == 0) {
+            w.bad = KATACHI_ERR_MEMORY;
+            return 0;
+        }
+        memcpy(to, &v, 8 * o.many);
+        for (var j = 0; j < o.many; j = j + 1) {
+            _katachi_index_put(_katachi_mesher_joined(w), _katachi_two_key(v[j], v[(j + 1) % o.many]), 1);
+        }
     }
     return 0;
 }
 
 # The corner of the ring of `n` vertices at `v` from which it is best cut into triangles, a fan: where the one that
-# looks least the way `looks` does still does so the most. How well that is goes to `well`. A line may only be drawn
-# between two vertices that nothing else joins, or four faces would meet there. -1 when there is no such corner.
-fn _katachi_ring_fan(w: *KatachiMesher, d: *KatachiDraft, v: *i64, n, looks: *f64, well: *f64): i64 {
+# lies on the surface the least well still does so the best. How well that is goes to `well`. joined: 1 when a line may
+# only be drawn between two vertices that nothing else joins, or four faces would meet there. -1 when there is no such
+# corner.
+fn _katachi_ring_fan(w: *KatachiMesher, v: *i64, n, joined, well: *f64): i64 {
     var t: *KatachiIndex = _katachi_mesher_joined(w);
     var best = -1;
     well[0] = -2.0;
     for (var i = 0; i < n; i = i + 1) {
         var worst: f64 = 1.0;
         for (var j = 1; j < n - 1 && worst > -2.0; j = j + 1) {
-            var a: *f64 = _katachi_draft_vertex_at(d, v[(i + j) % n]);
-            var b: *f64 = _katachi_draft_vertex_at(d, v[(i + j + 1) % n]);
-            worst = f64_min(worst, _katachi_triangle_well(_katachi_draft_vertex_at(d, v[i]), a, b, looks));
-            if (j == 1) { continue; }
-            if (_katachi_index_get(t, _katachi_two_key(v[i], v[(i + j) % n])) >= 0) { worst = -2.0; }
+            worst = f64_min(worst, _katachi_spots_well(w, v[i], v[(i + j) % n], v[(i + j + 1) % n]));
+            if (j == 1 || joined == 0) { continue; }
+            if (_katachi_index_get(t, _katachi_two_key(v[i], v[(i + j) % n])) > 0) { worst = -2.0; }
         }
         if (worst > well[0] + _KATACHI_CLOSE) {
             well[0] = worst;
             best = i;
         }
+        if (worst > 0.999 || (n == 4 && i == 1)) { break; }          # as flat as can be; and 2 and 3 cut as 0 and 1 do
     }
     return best;
 }
 
-# Puts a triangle into the draft.
-fn _katachi_put_triangle(d: *KatachiDraft, material, a, b, c): i64 {
-    _katachi_draft_face(d, material);
-    _katachi_draft_corner(d, a, 0, 0.0, 0.0);
-    _katachi_draft_corner(d, b, 0, 0.0, 0.0);
-    return _katachi_draft_corner(d, c, 0, 0.0, 0.0);
+# How well the triangles around the spot `middle` lie on the surface, up to the sides of the ring: that of the worst.
+fn _katachi_ring_middle(w: *KatachiMesher, v: *i64, n, middle): f64 {
+    var worst: f64 = 1.0;
+    for (var j = 0; j < n; j = j + 1) { worst = f64_min(worst, _katachi_spots_well(w, middle, v[j], v[(j + 1) % n])); }
+    return worst;
 }
 
-# Puts the face of the crossed edge `i` into the draft, in triangles: a fan from one of its corners. When that would
-# turn one of them away from the surface, a vertex in the middle can be better: where the surface crosses the edge, or
-# halfway between the corners.
-fn _katachi_edge_face(w: *KatachiMesher, i, d: *KatachiDraft): i64 {
-    var o: *KatachiCrossed = _katachi_crossed_at(w, i);
-    var v: i64[32];
-    var looks: f64[3];
-    var well: f64[1];
+# Triangle `i`, from 0: its three vertices, the first one -1 when it is gone.
+fn _katachi_triangle_at(w: *KatachiMesher, i): *i64 {
+    var b: *KatachiBuf = _katachi_mesher_triangles(w);
+    return _katachi_i64s(b.ptr + 24 * i);
+}
+
+# Adds a triangle.
+fn _katachi_add_triangle(w: *KatachiMesher, a, b, c): i64 {
+    var t: *KatachiBuf = _katachi_mesher_triangles(w);
+    if (_katachi_buf_add(t, 1, 24) == 0) {
+        w.bad = KATACHI_ERR_MEMORY;
+        return 0;
+    }
+    var v: *i64 = _katachi_triangle_at(w, t.len - 1);
+    v[0] = a;
+    v[1] = b;
+    v[2] = c;
+    return 0;
+}
+
+# Puts triangle `i` into the draft, with the material of the shape whose surface it lies on. across: see
+# _katachi_lines_sheets.
+fn _katachi_put_triangle(w: *KatachiMesher, d: *KatachiDraft, across: *KatachiIndex, i): i64 {
+    var v: *i64 = _katachi_triangle_at(w, i);
+    if (v[0] < 0) { return 0; }
+    var p: *KatachiSpot = _katachi_spot_at(w, v[0]);
+    var q: *KatachiSpot = _katachi_spot_at(w, v[1]);
+    var r: *KatachiSpot = _katachi_spot_at(w, v[2]);
     var s: *KatachiSpace = _katachi_mesher_space(w);
-    var leaf: *KatachiNode = _katachi_solid_node(s.solid, o.leaf);
-    var n = _katachi_edge_vertices(w, o, &v);
-    hvec3d_set(&looks, o.nx, o.ny, o.nz);
-    var from = _katachi_ring_fan(w, d, &v, n, &looks, &well);
+    var l: KatachiProbe;
+    _katachi_probe(s, w.solid, (p.x + q.x + r.x) / 3.0, (p.y + q.y + r.y) / 3.0, (p.z + q.z + r.z) / 3.0,
+      _KATACHI_NO_SHEET, &l);
+    var leaf: *KatachiNode = _katachi_solid_node(s.solid, l.leaf);
+    _katachi_draft_face(d, leaf.material);
+    for (var j = 0; j < 3; j = j + 1) {
+        var a: *KatachiSpot = _katachi_spot_at(w, v[j]);
+        _katachi_draft_corner(d, a.used, _katachi_line_sharp(w, across, v[j], v[(j + 1) % 3]), 0.0, 0.0);
+    }
+    return 0;
+}
+
+# Adds a spot at a place where no cell has one: its number, or -1.
+fn _katachi_spot_new(w: *KatachiMesher, p: *f64, way: *f64): i64 {
+    var b: *KatachiBuf = _katachi_mesher_spots(w);
+    if (_katachi_buf_add(b, 1, sizeof(KatachiSpot)) == 0) {
+        w.bad = KATACHI_ERR_MEMORY;
+        return -1;
+    }
+    var s: *KatachiSpot = _katachi_spot_at(w, b.len - 1);
+    memset(s, 0, sizeof(KatachiSpot));
+    s.mx = p[0];
+    s.my = p[1];
+    s.mz = p[2];
+    _katachi_spot_middle(w, s, way);
+    s.x = p[0];                                      # there, whichever cell that is in
+    s.y = p[1];
+    s.z = p[2];
+    return b.len - 1;
+}
+
+# Cuts the face of the crossed edge `i` into triangles: a fan from one of its corners. When that would turn one of them
+# away from the surface, a vertex in the middle can be better: where the surface crosses the edge, or halfway between
+# the corners.
+fn _katachi_edge_face(w: *KatachiMesher, i): i64 {
+    var o: *KatachiCrossed = _katachi_crossed_at(w, i);
+    var v: *i64 = _katachi_ring_of(w, o);
+    var well: f64[1];
+    var n = o.many;
+    var from = o.fan;
+    var free = o.calm >= 0;                          # as it was compared, unless one of its lines is drawn already
+    well[0] = 1.0;
+    for (var j = 2; j < n - 1; j = j + 1) {
+        var line = _katachi_two_key(v[from], v[(from + j) % n]);
+        if (_katachi_index_get(_katachi_mesher_joined(w), line) > 0) { free = 0; }
+    }
+    if (free == 0) { from = _katachi_ring_fan(w, v, n, 1, &well); }
     if (well[0] <= 0.0) {
-        var p: f64[6];
+        var p: f64[3];
+        var way: f64[3];
+        var spots: *KatachiBuf = _katachi_mesher_spots(w);
+        hvec3d_set(&way, o.nx, o.ny, o.nz);
         hvec3d_set(&p, o.px, o.py, o.pz);
-        hvec3d_set(&p + 24, 0.0, 0.0, 0.0);
-        for (var j = 0; j < n; j = j + 1) { hvec3d_add(&p + 24, &p + 24, _katachi_draft_vertex_at(d, v[j])); }
-        hvec3d_div(&p + 24, &p + 24, f64_from(n));
-        var a: f64 = _katachi_middle_well(d, &p, &v, n, &looks);
-        var b: f64 = _katachi_middle_well(d, &p + 24, &v, n, &looks);
+        var one = _katachi_spot_new(w, &p, &way);
+        hvec3d_set(&p, 0.0, 0.0, 0.0);
+        for (var j = 0; j < n; j = j + 1) { hvec3d_add(&p, &p, _katachi_spot_at(w, v[j])); }
+        hvec3d_div(&p, &p, f64_from(n));
+        var two = _katachi_spot_new(w, &p, &way);
+        if (one < 0 || two < 0) { return 0; }
+        var a: f64 = _katachi_ring_middle(w, v, n, one);
+        var b: f64 = _katachi_ring_middle(w, v, n, two);
         if (b > a) {
-            memcpy(&p, &p + 24, 24);
+            memcpy(_katachi_spot_at(w, one), _katachi_spot_at(w, two), sizeof(KatachiSpot));
             a = b;
         }
+        spots.len = spots.len - 1;
         if (a > well[0]) {
-            var middle = _katachi_draft_vertex(d, p[0], p[1], p[2], 0);
-            for (var j = 0; j < n; j = j + 1) { _katachi_put_triangle(d, leaf.material, middle, v[j], v[(j + 1) % n]); }
+            for (var j = 0; j < n; j = j + 1) {
+                _katachi_add_triangle(w, one, v[j], v[(j + 1) % n]);
+                _katachi_index_put(_katachi_mesher_joined(w), _katachi_two_key(one, v[j]), 1);
+            }
             return 0;
         }
+        spots.len = spots.len - 1;
     }
     for (var j = 1; j < n - 1; j = j + 1) {
-        _katachi_put_triangle(d, leaf.material, v[from], v[(from + j) % n], v[(from + j + 1) % n]);
+        _katachi_add_triangle(w, v[from], v[(from + j) % n], v[(from + j + 1) % n]);
         if (j > 1) { _katachi_index_put(_katachi_mesher_joined(w), _katachi_two_key(v[from], v[(from + j) % n]), 1); }
     }
     return 0;
@@ -764,6 +811,7 @@ fn _katachi_mesher_begin(w: *KatachiMesher, s: *KatachiSolid, i, size: f64): i64
     _katachi_index(_katachi_mesher_of_cell(w));
     _katachi_index(_katachi_mesher_of_edge(w));
     _katachi_index(_katachi_mesher_joined(w));
+    _katachi_index(_katachi_mesher_guests(w));
     return _katachi_mesher_grid(w, s, i, size);
 }
 
@@ -773,9 +821,14 @@ fn _katachi_mesher_end(w: *KatachiMesher): i64 {
     _katachi_index_drop(_katachi_mesher_of_cell(w));
     _katachi_index_drop(_katachi_mesher_of_edge(w));
     _katachi_index_drop(_katachi_mesher_joined(w));
+    _katachi_index_drop(_katachi_mesher_guests(w));
     _katachi_space_drop(_katachi_mesher_space(w));
     katachi_buf_drop(_katachi_mesher_cells(w));
     katachi_buf_drop(_katachi_mesher_edges(w));
+    katachi_buf_drop(_katachi_mesher_spots(w));
+    katachi_buf_drop(_katachi_mesher_sheets(w));
+    katachi_buf_drop(_katachi_mesher_rings(w));
+    katachi_buf_drop(_katachi_mesher_triangles(w));
     return katachi_buf_drop(_katachi_mesher_values(w));
 }
 
@@ -799,12 +852,31 @@ fn _katachi_mesher_run(w: *KatachiMesher, d: *KatachiDraft): i64 {
 fn _katachi_mesher_faces(w: *KatachiMesher, d: *KatachiDraft): i64 {
     var cells: *KatachiBuf = _katachi_mesher_cells(w);
     var edges: *KatachiBuf = _katachi_mesher_edges(w);
+    var spots: *KatachiBuf = _katachi_mesher_spots(w);
+    var joined: *KatachiIndex = _katachi_mesher_joined(w);
+    var triangles: *KatachiBuf = _katachi_mesher_triangles(w);
     for (var i = 0; i < cells.len; i = i + 1) { _katachi_cell_twice(w, i); }
-    for (var i = 0; i < cells.len; i = i + 1) { _katachi_cell_vertices(w, i, d); }
-    _katachi_joined_sides(w);
-    for (var i = 0; i < edges.len; i = i + 1) { _katachi_edge_face(w, i, d); }
-    var j: *KatachiIndex = _katachi_mesher_joined(w);
-    if (j.bad == 1) { w.bad = KATACHI_ERR_MEMORY; }
+    _katachi_spots(w);
+    if (w.bad != KATACHI_ERR_NONE) { return 0; }
+    for (var i = 0; i < edges.len && w.bad == KATACHI_ERR_NONE; i = i + 1) { _katachi_edge_face(w, i); }
+    if (w.bad == KATACHI_ERR_NONE) { _katachi_triangles_swap(w); }
+    for (var i = 0; i < triangles.len; i = i + 1) {
+        var v: *i64 = _katachi_triangle_at(w, i);
+        for (var j = 0; j < 3 && v[0] >= 0; j = j + 1) {
+            var s: *KatachiSpot = _katachi_spot_at(w, v[j]);
+            s.used = 1;
+        }
+    }
+    for (var i = 0; i < spots.len; i = i + 1) {
+        var s: *KatachiSpot = _katachi_spot_at(w, i);
+        if (s.used == 1) { s.used = _katachi_draft_vertex(d, s.x, s.y, s.z, 0); }
+    }
+    var across: KatachiIndex;
+    if (_katachi_lines_sheets(w, &across) == 0) { w.bad = KATACHI_ERR_MEMORY; }
+    for (var i = 0; i < triangles.len; i = i + 1) { _katachi_put_triangle(w, d, &across, i); }
+    _katachi_index_drop(&across);
+    var guests: *KatachiIndex = _katachi_mesher_guests(w);
+    if (joined.bad + guests.bad > 0) { w.bad = KATACHI_ERR_MEMORY; }
     if (d.bad != KATACHI_ERR_NONE) { w.bad = d.bad; }
     return 0;
 }

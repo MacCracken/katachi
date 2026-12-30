@@ -1,0 +1,79 @@
+# solids.fcyr — random solids in random cells, with every memory error made visible (`cyrius fuzz --poison`). Whatever a
+# solid is, its mesh is closed, it is written, and nothing is left in memory.
+
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "tests/helpers.cyr"
+include "tests/solids.cyr"
+
+# Runs the fuzzer: 0, or 1 with a word about what went wrong.
+fn main() {
+    var m: KatachiMesh;
+    var s: KatachiSolid;
+    var out: KatachiBuf;
+    var made = 0;
+    var nothing = 0;
+    var triangles = 0;
+    var through = 0;
+    var held = 0;
+    alloc_init();
+    katachi_init(&m);
+    katachi_solid_init(&s);
+    for (var round = 0; round < 260; round = round + 1) {
+        katachi_drop(&m);
+        katachi_solid_drop(&s);
+        if (round == 1) { held = fl_live_count(); }
+        var all = random_solid(&s, 1 + below(6));
+        if (below(4) == 0) { all = katachi_solid_grow(&s, all, between(-0.1, 0.2)); }
+        katachi_solid_turn(&s, all, below(3), between(-180.0, 180.0));
+        var part = katachi_solid_mesh(&m, "x", &s, all, between(0.07, 0.5));
+        if (part == 0) {
+            nothing = nothing + 1;
+            if (katachi_error(&m) == KATACHI_ERR_SOLID && katachi_parts(&m) == 0) { continue; }
+            println("fuzz: a solid that can't be meshed");
+            return 1;
+        }
+        made = made + 1;
+        triangles = triangles + katachi_triangles(&m, part);
+        var r: KatachiReport;
+        if (katachi_check(&m, &r) != KATACHI_ERR_NONE) { return 1; }
+        var wrong = katachi_problems(&r, KATACHI_ALL);
+        var over = katachi_problems(&r, KATACHI_SELF_OVERLAP);
+        katachi_report_drop(&r);
+        through = through + (over > 0);              # in cells too large for the solid that can happen, see ADR 0025
+        if (wrong != over) {
+            println("fuzz: a mesh of a solid that isn't closed, or has a face without area");
+            return 1;
+        }
+        katachi_buf_init(&out);
+        if (below(3) == 0) { katachi_reduce(&m, part, katachi_triangles(&m, part) / 4, 0.1); }
+        if (katachi_glb(&m, &out, 0) != KATACHI_ERR_NONE) {
+            println("fuzz: a mesh of a solid that can't be written");
+            return 1;
+        }
+        katachi_buf_drop(&out);
+    }
+    katachi_drop(&m);
+    katachi_solid_drop(&s);
+    if (fl_live_count() > held) {
+        println("fuzz: memory left behind");
+        return 1;
+    }
+    if (through * 50 > made) {
+        println("fuzz: more than 1 of 50 solids passes through itself");
+        return 1;
+    }
+    print("fuzz: ", 6);
+    fmt_int(made);
+    print(" solids meshed in ", 18);
+    fmt_int(triangles);
+    print(" triangles, ", 12);
+    fmt_int(nothing);
+    print(" of which nothing was left, ", 28);
+    fmt_int(through);
+    println(" that pass through themselves");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -45,6 +45,7 @@ MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --s
     "nets:build --set packed=1"
     "urn:build --images ../../../.." "urn:build --images ../../../.. --set detail=1"
     "urn:build --images ../../../.. --set detail=2"
+    "bracket:build" "bracket:build --set soft=0 --set bore=0.03 --set cell=0.003 --set triangles=0"
     "cart:build --set pose=1" "cart:table")
 
 have() { command -v "$1" > /dev/null; }
@@ -169,7 +170,7 @@ build_models() { # build_models <dir> [flags...]
     [ "${1:-}" != --win ] || end=.exe
     rm -rf "$dir"
     mkdir -p "$dir"
-    for name in stool shapes solids edits radio nets urn cart; do
+    for name in stool shapes solids edits radio nets urn bracket cart; do
         cyrius build "$@" "examples/$name.cyr" "$dir/$name$end" > "$dir/$name.log" 2>&1 & jobs+=($!)
     done
     for i in "${jobs[@]}"; do wait "$i" || { tail -n 5 "$dir"/*.log; return 1; }; done
@@ -277,16 +278,17 @@ part_fuzz() {
 PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --normals" "tubes:b3:--view above"
     "box-wire:b2:--view corner --wire" "shapes-plain:shapes:--view front --plain"
     "solids:solids:--view corner" "edits:edits:--view corner" "radio:radio:--view corner"
-    "nets:nets:--view 0,50" "urn:urn:--view 20,12" "urn-far:urn-far:--view 20,12" "panes:panes:--view front --plain" "tiles:tiles:--view corner")
+    "nets:nets:--view 0,50" "urn:urn:--view 20,12" "urn-far:urn-far:--view 20,12" "bracket:bracket:--view 30,28"
+    "panes:panes:--view front --plain" "tiles:tiles:--view corner")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()
-    for t in examples/stool examples/shapes examples/solids examples/edits examples/radio examples/nets examples/urn \
+    for t in examples/stool examples/shapes examples/solids examples/edits examples/radio examples/nets examples/urn examples/bracket \
         tests/models/tiles tests/models/broken tests/models/look; do
         cyrius build "$t.cyr" "$OUT/view/$(basename "$t")" > "$OUT/view/$(basename "$t").log" 2>&1 & jobs+=($!)
     done
     for t in "${jobs[@]}"; do wait "$t" || return 1; done
-    for t in stool shapes solids edits radio nets urn tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
+    for t in stool shapes solids edits radio nets urn bracket tiles; do "$OUT/view/$t" build "$OUT/view/$t.glb" > /dev/null || return 1; done
     "$OUT/view/urn" build "$OUT/view/urn-far.glb" --set detail=2 > /dev/null || return 1
     for i in 0 1 2 3; do "$OUT/view/broken" build "$OUT/view/b$i.glb" --set mistake=$i > /dev/null || return 1; done
 }

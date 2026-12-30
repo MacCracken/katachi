@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([ADR 0024](docs/adr/0024-a-solid-knows-which-surface-decides.md)). They are in a bundle of their own, `dist/katachi-solid.cyr`, which a project lists instead of `dist/katachi.cyr`.
 - **solids** — `katachi_solid_mesh` makes a part of one, in cells of a given size. Only the cells near the surface are looked at, and every edge has exactly two faces, whatever the solid is
   ([ADR 0025](docs/adr/0025-a-solid-becomes-a-closed-mesh.md)).
+- **solids** — edges, corners and tips are kept: vertices lie on them to the last digits, also on the rims of bores, and the light breaks there
+  ([ADR 0026](docs/adr/0026-edges-are-where-two-sheets-meet.md)).
+- `examples/bracket.cyr`: a bracket for a shaft, whose plate, foot and boss flow into each other, with a bore of bare metal and holes for screws.
+- A fuzzer for solids: random ones in random cells, all of them closed.
 
 ### Changed
 - There is a new error, `KATACHI_ERR_SOLID`, for a solid that isn't there or is part of another one already.

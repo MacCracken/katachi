@@ -257,7 +257,9 @@ fn _katachi_probe_shape(s: *KatachiSolid, n: *KatachiNode, x: f64, y: f64, z: f6
             a = _katachi_outline_sheet(s, n, sub, x, y, &g);
             which = which / (2 * n.many);
         }
-        return _katachi_probe_slab(n, a, &g, z, which, out) * 2 * n.many + sub;
+        which = _katachi_probe_slab(n, a, &g, z, which, out);
+        if (which == 1 || which == 2) { sub = 0; }   # the front and the back are one sheet each
+        return which * 2 * n.many + sub;
     }
     var out_x: f64 = 1.0;                            # the way out from the axis
     var out_z: f64 = 0.0;
@@ -434,6 +436,36 @@ fn _katachi_probe(w: *KatachiSpace, i, x: f64, y: f64, z: f64, sheet, out: *Kata
     out.sheet = sheet;
     if (sheet == -1) { out.sheet = _katachi_sheet_of(w, i, a, b); }
     return 0;
+}
+
+# The tip of a sheet of number `i`, at `p`: where the slanting line of a turned outline meets its axis. 1, or 0 when
+# the sheet has none. It may lie beyond the edges of the sheet, and what was grown or is hollow has its tip somewhere
+# else.
+fn _katachi_sheet_tip(w: *KatachiSpace, i, sheet, p: *f64): i64 {
+    var s: *KatachiSolid = w.solid;
+    var n: *KatachiNode = _katachi_solid_node(s, i);
+    var f: *f64 = _katachi_solid_frame(s, i);
+    var given: *KatachiSheet = _katachi_sheet(w, sheet);
+    if (n.a != 0) {
+        if (given.a >= 0 && given.b >= 0) { return 0; }                          # a blend
+        if (given.a >= 0) { if (_katachi_sheet_tip(w, n.a, given.a, p) == 0) { return 0; } }
+        elif (n.b == 0) { return 0; }
+        elif (_katachi_sheet_tip(w, n.b, given.b, p) == 0) { return 0; }
+    } else {
+        if (n.kind != _KATACHI_TURNED || given.a >= n.many) { return 0; }
+        var l: *KatachiLine = _katachi_solid_line(s, n.first + given.a);
+        var e: *KatachiLine = _katachi_solid_line(s, l.after);
+        if (l.dy == 0.0 || (l.ax != 0.0 && e.ax != 0.0)) { return 0; }
+        hvec3d_set(p, 0.0, l.ay, 0.0);
+        if (l.ax != 0.0) { hvec3d_set(p, 0.0, e.ay, 0.0); }
+    }
+    var x: f64 = p[0];
+    var y: f64 = p[1];
+    var z: f64 = p[2];
+    for (var k = 0; k < 3; k = k + 1) {
+        p[k] = f[9 + k] + f[12] * (f[3 * k] * x + f[3 * k + 1] * y + f[3 * k + 2] * z);
+    }
+    return 1;
 }
 
 # ── boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -96,6 +96,7 @@ modules = [
     "src/field.cyr",
     "src/distance.cyr",
     "src/mesher.cyr",
+    "src/crease.cyr",
 ]
 
 [deps]

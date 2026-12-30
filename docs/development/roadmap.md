@@ -79,7 +79,8 @@ Every edit is one call with numbers and changes nothing when it fails, so that t
 - [x] **6.1 Shapes as distances** (2026-12-30), and joining, cutting and blending them. Every place says how far it is from the solid, and which smooth surface decides there
       ([ADR 0024](../adr/0024-a-solid-knows-which-surface-decides.md)). A bundle of its own, `dist/katachi-solid.cyr`.
 - [x] **6.2 The mesher** (2026-12-30), which skips empty space. Whatever the solid is, every edge of the mesh has exactly two faces ([ADR 0025](../adr/0025-a-solid-becomes-a-closed-mesh.md)).
-- [ ] **6.3 Sharp edges** in what it makes, and reduction with 5.4.
+- [x] **6.3 Sharp edges** (2026-12-30) in what it makes: vertices lie on edges and corners to the last digits, on round ones as well ([ADR 0026](../adr/0026-edges-are-where-two-sheets-meet.md)). And
+      reduction with 5.4: [the bracket](../../examples/bracket.cyr) goes from 34,000 triangles to 3,000.
 - [ ] **Release 0.4.0**
 
 ## 0.5.0 — Ready for the frontend (M7, katachi's half)

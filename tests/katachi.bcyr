@@ -1,6 +1,7 @@
 # katachi.bcyr — how long shapes, normals, files, checks and tables take. `cyrius bench` runs it.
 
 include "src/lib.cyr"
+include "src/lib_solid.cyr"
 
 # Makes `m` a single ball.
 fn ball(m: *KatachiMesh, segments, rings): i64 {
@@ -263,6 +264,37 @@ fn reduce(name: cstring, segments, rings, rounds) {
     return 0;
 }
 
+# Times `rounds` runs with the plan's bracket, a plate with a hole and a ball that flows into it: 0 asks how far 100,000
+# places are from it, 1 makes a mesh of it in cells of this size.
+fn bracket(name: cstring, what, cell: f64, rounds) {
+    var m: KatachiMesh;
+    var s: KatachiSolid;
+    katachi_init(&m);
+    katachi_solid_init(&s);
+    var plate = katachi_solid_box(&s, 0.12, 0.02, 0.08);
+    var knob = katachi_solid_sphere(&s, 0.02);
+    katachi_solid_move(&s, knob, -0.02, 0.01, 0.0);
+    var hole = katachi_solid_cylinder(&s, 0.01, 0.1);
+    katachi_solid_move(&s, hole, 0.04, 0.0, 0.0);
+    var all = katachi_solid_cut(&s, katachi_solid_join(&s, plate, knob, 0.01), hole, 0.0);
+    var sum: f64 = 0.0;
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        katachi_drop(&m);
+        bench_start(b);
+        if (what == 1) { katachi_solid_mesh(&m, "bracket", &s, all, cell); }
+        for (var k = 0; k < 100000 && what == 0; k = k + 1) {
+            sum = sum + katachi_solid_distance(&s, all, 0.001 * f64_from(k % 100), 0.001 * f64_from(k / 1000), 0.0);
+        }
+        bench_stop(b);
+    }
+    if (katachi_error(&m) != KATACHI_ERR_NONE || sum < 0.0) { println("the bracket was not made"); }
+    bench_report(b);
+    katachi_solid_drop(&s);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -305,6 +337,9 @@ fn main(): i64 {
     pack("pieces_1k_pack", 32, 32, 1);
     reduce("ball_1k_reduce", 32, 32, 5);
     reduce("ball_16k_reduce", 128, 128, 1);
+    bracket("bracket_100k_asked", 0, 0.0, 3);
+    bracket("bracket_4k_mesh", 1, 0.004, 5);
+    bracket("bracket_62k_mesh", 1, 0.001, 1);
     return 0;
 }
 

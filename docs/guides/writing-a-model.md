@@ -62,6 +62,47 @@ katachi_path_drop(&o);
 
 All of them are closed. For a cup, draw the wall with its inside, not only its outer line. A way must not bend more tightly than the outline is wide.
 
+## Solids that are joined and cut
+
+Some things are easier as solids: a plate, a boss that flows into it, and holes through both. They are put together before there are any faces.
+
+```cyrius
+include "src/lib_solid.cyr"                                   # after src/lib.cyr
+
+var s: KatachiSolid;
+katachi_solid_init(&s);
+var plate = katachi_solid_box(&s, 0.12, 0.02, 0.08);
+var knob = katachi_solid_sphere(&s, 0.02);
+katachi_solid_move(&s, knob, -0.02, 0.01, 0.0);
+var both = katachi_solid_join(&s, plate, knob, 0.01);         # flowing into each other, from 1 cm before the edge on
+var hole = katachi_solid_cylinder(&s, 0.01, 0.1);
+katachi_solid_move(&s, hole, 0.04, 0.0, 0.0);
+var bracket = katachi_solid_cut(&s, both, hole, 0.0);         # with a sharp edge
+katachi_solid_mesh(m, "bracket", &s, bracket, 0.002);         # now it is a part, made in cells of 2 mm
+katachi_solid_drop(&s);
+```
+
+![A bracket for a shaft, of painted metal with a bare bore and four holes](../images/bracket.png)
+
+| Call | Makes |
+|---|---|
+| `katachi_solid_box`, `_sphere`, `_cylinder`, `_cone`, `_torus` | the shapes above, without a number of segments: they are round |
+| `katachi_solid_capsule(&s, radius, length)` | a rod with half a ball at each end |
+| `katachi_solid_extrude(&s, &o, depth)`, `katachi_solid_lathe(&s, &o)` | an outline with a depth, or turned around Y |
+| `katachi_solid_join`, `_cut`, `_common` | one from two: both, the first without the second, or what is in both. The last number is how far before the edge a blend begins, 0 for none |
+| `katachi_solid_grow(&s, a, by)` | everything nearer than that as well, so its edges become round; less than 0 shrinks it |
+| `katachi_solid_hollow(&s, a, wall)` | only the outermost `wall` metres |
+| `katachi_solid_move`, `_turn`, `_scale`, `_paint` | what they do for a part, also for what is part of something already |
+| `katachi_solid_copy(&s, a)` | another one. A solid can be used once, so take a copy for each hole |
+
+- **The size of the cells** decides how closely the mesh follows round shapes, and how fine a detail may be: it should be two cells thick. Edges and corners are exact in any case.
+- **Every flat side has many triangles at first.** `katachi_reduce(m, part, 3000, 0.001)` takes away what isn't needed, and the edges stay.
+- What cuts gives its material to the hole. When it has none, the hole has that of what was cut.
+- `check` tells when a surface passes through itself. Then the cells are too large for something.
+- `katachi_solid_distance(&s, a, x, y, z)` is how far a place is from the solid, and less than 0 inside.
+
+A project that uses solids lists `dist/katachi-solid.cyr` instead of `dist/katachi.cyr`. It has everything of the other one.
+
 ## Choosing faces and edges
 
 A face has a number in its part, but the number changes with the parameters: with one more side, the lid of a cylinder has another one. So choose by what the
