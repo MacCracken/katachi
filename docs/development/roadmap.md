@@ -16,8 +16,9 @@
 | **0.4.0** | Solids | M6 | 2026-12-30 |
 | **0.5.0** | Ready for the frontend | M7, katachi's half | 2026-12-30 |
 | **0.6.0** | What a hand does | M8 | 2026-12-30 |
-| **0.7.0** | For games and windows | M9 | in work |
-| **0.9.0** | Hardening | | |
+| **0.7.0** | For games and windows | M9 | 2026-12-30 |
+| **0.8.0** | Hardening | | |
+| **0.9.0** | Freeze, after kiran's port | | |
 | **1.0.0** | Stable | | |
 
 ## 0.1.0 — First models ✅
@@ -135,12 +136,20 @@ draws its glass and its wheels, turned by their nodes, and not yet its glow.
 
 Left for later, as they can be added without breaking anything: cutting one part with another, moving a side while its neighbours stay in their planes, and sliders for colors and for yes and no.
 
-## 0.9.0 — Hardening
+## 0.8.0 — Hardening
 
-- [ ] **10.1 The calls once more.** What 0.6.0 and 0.7.0 added is read together with the rest. Whatever is still to change changes here.
+- [ ] **10.1 The calls once more.** What 0.6.0 and 0.7.0 added is read together with the rest. What is found wrong changes here.
 - [ ] **10.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
 - [ ] **10.3 Security audit** in `docs/audit/`, with everything that reads a file or a command line.
 - [ ] **10.4 Documents**: every public function, and the guides read against the code.
+- [ ] **Release 0.8.0**
+
+## 0.9.0 — Freeze
+
+It waits until kiran's port is done, so that what comes up while katachi's models are used there can still change a call (the maintainer, 2026-12-30).
+
+- [ ] **11.1 Feedback is repaired**, from kiran and from everybody else who uses katachi by then.
+- [ ] **11.2 The calls are frozen**: names, arguments, constants, and the lists of steps.
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable

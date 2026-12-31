@@ -32,8 +32,8 @@
   ([0034](../adr/0034-the-way-around-an-opening-is-found.md)), and parts are joined ([0035](../adr/0035-a-part-that-went-away-leaves-its-number.md)). [The anvil](../../examples/anvil.cyml) is made that way. **M9, for games and windows, is done**, and that is 0.7.0:
   choices know when they are too old ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)), textures go on chosen faces ([0037](../adr/0037-textures-go-on-chosen-faces.md)), and there are glass, holes and glow
   ([0038](../adr/0038-what-is-seen-through-and-what-glows.md)), parts that hang on others ([0039](../adr/0039-what-hangs-goes-along.md)), and rings and rows of edges ([0040](../adr/0040-rings-rows-and-faces-that-leave.md)).
-  [The hand cart](../../examples/handcart.cyml) shows it, and kiran turns its wheels. **Next: 0.9.0**,
-  hardening; the frontend has no name yet
+  [The hand cart](../../examples/handcart.cyml) shows it, and kiran turns its wheels. **Next: 0.8.0**,
+  hardening. 0.9.0, the freeze, waits for kiran's port and its feedback. The frontend has no name yet
   ([roadmap](roadmap.md)).
 - Not possible yet: moving a face so that the sides beside it stay in their planes. `katachi_move_chosen` moves it, and they lean along.
 - `check` finds every mistake that the plan names, in models and in any `.glb`.
