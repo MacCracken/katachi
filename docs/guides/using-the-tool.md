@@ -37,7 +37,8 @@ faces without a place in a texture that they have. `--triangles` is how many the
 Each node of the file is a part, called what the node or its mesh is called, and faces are counted by triangles. Corners at exactly the same place count as one: a file has them several times, for each normal and
 each place in the texture. A gap of a thousandth of a millimetre is a hole.
 
-Files can come from strangers. They have to be valid glTF, may be 256 MB large and have 4 million triangles, and are refused with a reason otherwise. A fuzzer feeds it thousands of damaged files in every run
+Files can come from strangers. They have to be valid glTF, may be 256 MB large and have 4 million triangles and 12 million vertices, and are refused with a reason otherwise. What a name in them has for a terminal to obey is shown as `?`.
+A large file takes its time, about 20 s for a million triangles. A fuzzer feeds it thousands of damaged files in every run
 of the gate.
 
 ## Lists of steps

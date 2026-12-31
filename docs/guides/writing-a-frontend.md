@@ -15,8 +15,9 @@ katachi_show(&m, &w);                                         # after each chang
 for (var i = 1; i <= katachi_show_parts(&w); i = i + 1) {
     var q: *KatachiShowPart = katachi_show_part(&w, i);
     if (q.stamp == mine[i]) { continue; }                     # the GPU has it already
-    # q.vertices.ptr, q.vertices.len: KATACHI_SHOW_VERTEX (48) bytes a vertex
-    # q.indices.ptr, q.indices.len: u32, three a triangle
+    # The vertices are the q.vertices.len bytes at q.vertices.ptr, KATACHI_SHOW_VERTEX (48) for each,
+    # and the indices the q.indices.len bytes at q.indices.ptr, a u32 each and three for a triangle.
+    # How many there are is katachi_show_vertices(q) and katachi_show_indices(q).
     mine[i] = q.stamp;
 }
 ```

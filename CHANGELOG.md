@@ -4,6 +4,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+Hardening: what strangers' files, very large models, wrong arguments and little memory can do was tried, and what was found is repaired ([audit](docs/audit/2026-12-30-audit.md)). No call changes its meaning, and models have the same bytes as before.
+
+### Security
+- **A file from anywhere has an end in time and memory.** A `.glb` may have 12 million vertices for `katachi check` and 60 million for `katachi-view`, counted where its nodes put them; a small one could take any amount of memory. No array of a model takes more than
+  1 GB, and a list has 4,096 sliders at most ([ADR 0041](docs/adr/0041-a-model-has-an-end.md)).
+- **Names from files can't command the terminal.** The tool and the commands of a model show control characters and marks that turn a text around as `?`, and as `\u001b` in JSON.
+- **A picture that a list names can't be a device of Windows**, such as `con` or `aux.png`, or end with a dot or a space.
+
+### Fixed
+- **glb, steps, show, play** — when memory was refused once and not again, writing a `.glb` could crash, saving a list could leave out a piece of it, a window could get wrong triangles, and a step could count as failed that had been done.
+- **tool** — `build` and `table` don't write over a list, `convert` not over the list that it reads, and `--triangles 1e6` is a million.
+- **check** — `katachi_problem` is 0 for a number that isn't in the list.
+- **calls** — the table of calls had room for four more and no check.
+
+### Added
+- [All calls](docs/reference.md): every function, record and constant on one page, written from the comments in the code by `scripts/reference.sh`.
+- **step** — `KATACHI_MAX_SLIDERS`.
+
+### Changed
+- `KATACHI_ERR_COUNT` says "too few or too many, such as of segments, sides, copies or sliders".
+
+### Performance
+- `check` looks at each part by itself where parts may be in each other: 4,000 boxes 2 s instead of more than 20 s. Surfaces that cross themselves everywhere: 16,000 triangles 1.1 s instead of 14.9 s.
+- `katachi check` on a `.glb` with whole numbers as places, such as a grid, no longer takes time by the square of its size.
+- Lists with very many steps, names or numbers take time by their length. `katachi_sharpen` and `katachi_paint` look only at the part that they are for.
+
 ## [0.7.0] - 2026-12-30
 
 What games and windows still missed: glass and glow, parts that hang on others, textures on chosen faces, and cuts along a ring of edges. Models have the same bytes as before, once

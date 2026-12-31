@@ -3,9 +3,9 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.7.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
-> New in 0.7.0: glass, glow and holes; parts that hang on others and turn about a place of their own; textures on chosen faces; rings and rows of edges, and cutting along them. Two calls take less than before:
-> [moving to 0.7.0](docs/guides/moving-to-0.7.md).
+> **Status: 0.8.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
+> 0.8.0 is hardening: files from strangers, wrong arguments, very large models and little memory were tried ([audit](docs/audit/2026-12-30-audit.md)). 0.7.0 brought glass and glow, parts that hang on others, textures on chosen faces, and
+> cutting along rings of edges ([moving to 0.7.0](docs/guides/moving-to-0.7.md)).
 > [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
@@ -127,6 +127,7 @@ katachi makes shapes, and is meant to be the library under a frontend for modeli
 - [The tool `katachi`](docs/guides/using-the-tool.md): new models, checking any file, and lists of steps
 - [Moving to 0.7.0](docs/guides/moving-to-0.7.md) and [to 0.6.0](docs/guides/moving-to-0.6.md): new names, and a script that brings older projects along
 - [Writing a program around katachi](docs/guides/writing-a-frontend.md): a window that shows models and changes them
+- [All calls](docs/reference.md): every function, record and constant, with its step in a list
 - [Getting started](docs/guides/getting-started.md) for work on katachi itself
 
 ## Build

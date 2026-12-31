@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.7.0**, of 2026-12-30, and 0.6.0, 0.5.0, 0.4.0 and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.8.0**, of 2026-12-30, and 0.7.0, 0.6.0, 0.5.0, 0.4.0 and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -32,8 +32,8 @@
   ([0034](../adr/0034-the-way-around-an-opening-is-found.md)), and parts are joined ([0035](../adr/0035-a-part-that-went-away-leaves-its-number.md)). [The anvil](../../examples/anvil.cyml) is made that way. **M9, for games and windows, is done**, and that is 0.7.0:
   choices know when they are too old ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)), textures go on chosen faces ([0037](../adr/0037-textures-go-on-chosen-faces.md)), and there are glass, holes and glow
   ([0038](../adr/0038-what-is-seen-through-and-what-glows.md)), parts that hang on others ([0039](../adr/0039-what-hangs-goes-along.md)), and rings and rows of edges ([0040](../adr/0040-rings-rows-and-faces-that-leave.md)).
-  [The hand cart](../../examples/handcart.cyml) shows it, and kiran turns its wheels. **Next: 0.8.0**,
-  hardening. 0.9.0, the freeze, waits for kiran's port and its feedback. The frontend has no name yet
+  [The hand cart](../../examples/handcart.cyml) shows it, and kiran turns its wheels. **0.8.0 is hardening**: the
+  [audit](../audit/2026-12-30-audit.md) says what was tried and found. **Next: 0.9.0**, the freeze, which waits for kiran's port and its feedback. The frontend has no name yet
   ([roadmap](roadmap.md)).
 - Not possible yet: moving a face so that the sides beside it stay in their planes. `katachi_move_chosen` moves it, and they lean along.
 - `check` finds every mistake that the plan names, in models and in any `.glb`.
@@ -44,20 +44,23 @@
 
 ## Source
 
-57 modules: 45 in `dist/katachi.cyr`, 17,500 lines; 4 more, for solids, in `dist/katachi-solid.cyr`, 20,500 lines; and 8 more, for lists of steps, in `dist/katachi-steps.cyr`, 23,500 lines. Twelve examples, three of them lists. The tool `katachi` has 2 modules, and `katachi-view` 7.
+57 modules: 45 in `dist/katachi.cyr`, 17,500 lines; 4 more, for solids, in `dist/katachi-solid.cyr`, 20,600 lines; and 8 more, for lists of steps, in `dist/katachi-steps.cyr`, 23,600 lines. Twelve examples, three of them lists. The tool `katachi` has 2 modules, and `katachi-view` 7.
 
 ## Tests
 
-- 43 suites with 3,254 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
+- 46 suites with 3,307 checks, those on x86-64 with checked bounds of arrays, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
 - 20 sample models, a table and 10 lists of steps, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 4 fuzzers under poisoned memory: 6,000 damaged lists and 4,000 damaged files for the tool, 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 350 pushes and insets, 170 cuts, 20 bridges, 100 bevels, 220 lines along rings, 40 parts put on others, 65 subdivisions, 240 movements, 950 faces deleted, 150 openings closed, 150 parts joined, 60 welds, 150 parts laid flat, 110 textures packed, 240 reductions and 110 lightings, and 1,440 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
+- every step of every list with arguments that it wasn't meant for and with one allocation refused, some 8,000 tries ([tests/every.cyr](../../tests/every.cyr)), and files and lists made to be slow, large or misleading
+- 4 fuzzers under poisoned memory and with checked bounds: 6,000 damaged lists and 4,000 damaged files for the tool, 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 350 pushes and insets, 170 cuts, 20 bridges, 100 bevels, 220 lines along rings, 40 parts put on others, 65 subdivisions, 240 movements, 950 faces deleted, 150 openings closed, 150 parts joined, 60 welds, 150 parts laid flat, 110 textures packed, 240 reductions and 110 lightings, and 1,440 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
   files for `katachi-view`'s reader
 - 3 broken models that `check` must name and pictures must show, and 20 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in a few minutes. On GitHub each part has a machine of its own, a real one for aarch64 and for
   Windows, and fails when something it needs is missing
 
 ## Speed
+
+All 60 benchmarks were measured before and after 0.8.0 with a load of 2 to 6, and none got slower. A check takes about 20 s for a million triangles, 4,000 boxes 2 s, and the largest model of all, 10.6 million triangles, is made and written in 45 s.
 
 `cyrius bench tests` on a Ryzen 7 5800H, 2026-12-27, on a quiet machine. A ball of 1,024 faces: made in 0.5 ms, written in 10 ms. One of 65,536
 faces: 43 ms and 650 ms, of which 470 ms are normals. From a saved change to the sheet of the stool: about 2.4 s, 1.6 s of it compiling, or 2.0 s to a

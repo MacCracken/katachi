@@ -652,6 +652,8 @@ No call needs checking. The first error stays in the mesh, everything after it d
 stool: a face has no area, in part 'seat', face 3
 ```
 
+A model may have some 11 million triangles ([ADR 0041](../adr/0041-a-model-has-an-end.md)). A call that would make more says that memory is refused.
+
 ## The same file everywhere
 
 A model gives the same bytes on every target if its own arithmetic does. `+`, `-`, `*`, `/` and `f64_sqrt` are safe. For the rest use the

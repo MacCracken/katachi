@@ -17,7 +17,7 @@
 | **0.5.0** | Ready for the frontend | M7, katachi's half | 2026-12-30 |
 | **0.6.0** | What a hand does | M8 | 2026-12-30 |
 | **0.7.0** | For games and windows | M9 | 2026-12-30 |
-| **0.8.0** | Hardening | | |
+| **0.8.0** | Hardening | | 2026-12-30 |
 | **0.9.0** | Freeze, after kiran's port | | |
 | **1.0.0** | Stable | | |
 
@@ -136,31 +136,32 @@ draws its glass and its wheels, turned by their nodes, and not yet its glow.
 
 Left for later, as they can be added without breaking anything: cutting one part with another, moving a side while its neighbours stay in their planes, and sliders for colors and for yes and no.
 
-## 0.8.0 — Hardening
+## 0.8.0 — Hardening ✅
 
-- [ ] **10.1 The calls once more.** What 0.6.0 and 0.7.0 added is read together with the rest. What is found wrong changes here.
-- [ ] **10.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
-- [ ] **10.3 Security audit** in `docs/audit/`, with everything that reads a file or a command line.
-- [ ] **10.4 Documents**: every public function, and the guides read against the code.
-- [ ] **Release 0.8.0**
+- [x] **10.1 The calls once more** (2026-12-30). What 0.6.0 and 0.7.0 added was read together with the rest. No call changes its meaning.
+- [x] **10.2 The hardening pass** (2026-12-30): each step with arguments that it wasn't meant for, and with one allocation refused at a time ([tests/every.cyr](../../tests/every.cyr)); models with very many parts; bounds checked in suites and
+      fuzzers; benchmarks before and after.
+- [x] **10.3 Security audit** (2026-12-30), of everything that reads a file or a command line ([the audit](../audit/2026-12-30-audit.md), [ADR 0041](../adr/0041-a-model-has-an-end.md)).
+- [x] **10.4 Documents** (2026-12-30): [all calls](../reference.md) on one page, written from the comments, and the guides compared with the code.
+- [x] **Release 0.8.0** (2026-12-30)
 
 ## 0.9.0 — Freeze
 
 It waits until kiran's port is done, so that what comes up while katachi's models are used there can still change a call (the maintainer, 2026-12-30).
 
 - [ ] **11.1 Feedback is repaired**, from kiran and from everybody else who uses katachi by then.
-- [ ] **11.2 The calls are frozen**: names, arguments, constants, and the lists of steps.
+- [ ] **11.2 The calls are frozen**: names, arguments, constants, and the lists of steps. [All calls](../reference.md) are on a page that the gate compares with the code, so a change shows there.
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable
 
-- [ ] Every public function documented and tested, 80 % coverage or more
+- [x] Every public function documented and tested, 80 % coverage or more (2026-12-30: 275 calls on [a page](../reference.md), all but `katachi_main` run by a suite, and that one by every sample model)
 - [x] The same bytes for every sample model on three targets, in CI (2026-12-30: on a real aarch64 Linux and a real Windows)
 - [ ] Every check of the plan's §6.3 has a model that fails it and one that just passes
 - [x] `katachi check` fuzzed with hostile files (2026-12-30)
-- [ ] Benchmarks recorded
+- [x] Benchmarks recorded (2026-12-30: [state](state.md#speed))
 - [ ] Two consumers in use. The first is cyrius-mine-cart; the second is the frontend, or kiran, whose levels can name a `.glb` since its phase 8.1
-- [ ] The security audit has no open finding
+- [x] The security audit has no open finding ([2026-12-30](../audit/2026-12-30-audit.md)); once more after 0.9.0
 - [ ] From here on a call doesn't change its meaning without 2.0.0
 
 ## Out of scope for 1.0
