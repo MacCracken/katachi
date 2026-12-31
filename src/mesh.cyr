@@ -73,6 +73,12 @@ fn _katachi_face_at(m: *KatachiMesh, i): *_KatachiFace {
     var b: *KatachiBuf = _katachi_faces(m);
     return b.ptr + i * sizeof(_KatachiFace);
 }
+# The first face of `part` in the mesh, and the one after its last. All of them for KATACHI_ALL.
+fn _katachi_faces_of(m: *KatachiMesh, part): (i64, i64) {
+    if (part == KATACHI_ALL) { return (0, katachi_faces(m)); }
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    return (p.first_face, p.first_face + p.faces);
+}
 # Part `id`, from 1.
 fn _katachi_part_at(m: *KatachiMesh, id): *_KatachiPart {
     var b: *KatachiBuf = _katachi_parts(m);
@@ -344,7 +350,8 @@ fn _katachi_last_corner(m: *KatachiMesh, k): *_KatachiCorner {
     return _katachi_corner_at(m, f.first + k);
 }
 
-# Puts corner `k` of the face made last at (u, v) in the texture: u to the right, v down, 0 to 1 across it.
+# Puts corner `k` of the face made last at (u, v) in the texture: u to the right, v down, 0 to 1 across it. An error
+# code.
 fn katachi_uv(m: *KatachiMesh, k, u: f64, v: f64): i64 {
     var c: *_KatachiCorner = _katachi_last_corner(m, k);
     if (c == 0) { return m.error; }
@@ -356,7 +363,8 @@ fn katachi_uv(m: *KatachiMesh, k, u: f64, v: f64): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Marks the edge from corner `k` of the face made last to its next corner as sharp: the light breaks there.
+# Marks the edge from corner `k` of the face made last to its next corner as sharp: the light breaks there. An error
+# code.
 fn katachi_sharp(m: *KatachiMesh, k): i64 {
     var c: *_KatachiCorner = _katachi_last_corner(m, k);
     if (c == 0) { return m.error; }

@@ -2,6 +2,7 @@
 # mesh it came from; and what other programs do, which katachi doesn't, is written by hand.
 
 include "src/lib.cyr"
+include "lib/hashmap.cyr"
 include "view/scene.cyr"
 include "programs/foreign.cyr"
 include "tests/measure.cyr"

@@ -80,6 +80,7 @@ fn _katachi_stage_twin(from: *_KatachiStage, to: *_KatachiStage): i64 {
     ok = ok * _katachi_buf_twin(_katachi_solid_frames(a), _katachi_solid_frames(b), _KATACHI_FRAME * 8);
     ok = ok * _katachi_buf_twin(_katachi_solid_lines(a), _katachi_solid_lines(b), sizeof(_KatachiLine));
     ok = ok * _katachi_buf_twin(_katachi_stage_names(from), _katachi_stage_names(to), sizeof(_KatachiNamed));
+    ok = ok * _katachi_buf_twin(_katachi_stage_slots(from), _katachi_stage_slots(to), 8);
     var names: *KatachiBuf = _katachi_stage_names(to);
     for (var i = 0; i < names.len; i = i + 1) {
         var n: *_KatachiNamed = _katachi_named(to, i);
@@ -205,10 +206,10 @@ fn _katachi_in_word(c): i64 {
     return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
 }
 
-# The first step that uses the slider `name`, or how many there are.
-fn _katachi_first_use(s: *KatachiSteps, name): i64 {
+# The first step before step `end` that uses the slider `name`, or `end`.
+fn _katachi_first_use(s: *KatachiSteps, name, end): i64 {
     var arg: KatachiArg;
-    for (var i = 0; i < katachi_steps_count(s); i = i + 1) {
+    for (var i = 0; i < end; i = i + 1) {
         var a: *KatachiStep = katachi_steps_step(s, i);
         if (a.off != 0) { if (_katachi_mentions(a.off, name) == 1) { return i; } }
         var k = 0;
@@ -224,7 +225,7 @@ fn _katachi_first_use(s: *KatachiSteps, name): i64 {
             p = _katachi_arg_next(p, &arg);
         }
     }
-    return katachi_steps_count(s);
+    return end;
 }
 
 # The first step from which on the list has to be run again.
@@ -248,8 +249,7 @@ fn _katachi_live_stale(l: *KatachiLive): i64 {
                 var y: *KatachiParam = _katachi_param_at(b, k);
                 if (x.value == y.value) { continue; }
             }
-            var first = _katachi_first_use(s, x.name);
-            if (first < from) { from = first; }
+            from = _katachi_first_use(s, x.name, from);
         }
     }
     return from;

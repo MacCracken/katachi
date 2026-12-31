@@ -402,6 +402,9 @@ fn _kv_run(ctx, o: *KvOrder): i64 {
     _kv_say(", ");
     println(&open);
     if (o.mark == 1) { _kv_say_mark(&d); }
+    kv_picture_drop(&p);
+    kv_model_drop(&d);
+    kv_drop(&s);
     return 0;
 }
 

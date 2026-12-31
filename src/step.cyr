@@ -28,6 +28,7 @@ struct KatachiStep { call; off; note; args; }
 struct KatachiSteps { steps: KatachiBuf; sliders: KatachiParams; title; error; at; key; line; about; why; stale; }
 
 const KATACHI_MAX_LIST_STEPS = 65536;
+const KATACHI_MAX_SLIDERS = 4096;
 
 fn _katachi_steps_buf(s: *KatachiSteps): *KatachiBuf { var p = s; return p + offsetof(KatachiSteps, steps); }
 
@@ -125,23 +126,29 @@ fn _katachi_element_end(p): i64 {
 
 # How many elements a list has. One without anything in it has none.
 fn _katachi_elements(text): i64 {
-    if (load8(text) == 0) { return 0; }
-    var n = 1;
-    var p = _katachi_element_end(text);
-    while (load8(p) != 0) {
+    var n = 0;
+    var p = _katachi_element_first(text);
+    while (p != 0) {
         n = n + 1;
-        p = _katachi_element_end(p + 1);
+        p = _katachi_element_next(p);
     }
     return n;
 }
 
-# Element `i` of the list `text`, without spaces around it, as a text of its own on the freelist, or 0.
-fn _katachi_element(text, i): i64 {
-    var p = text;
-    while (i > 0) {
-        p = _katachi_element_end(p) + 1;
-        i = i - 1;
-    }
+# Where the first element of a list begins, or 0 when it has none, and where the one after that at `p` does, or 0.
+fn _katachi_element_first(text): i64 {
+    if (text == 0) { return 0; }
+    if (load8(text) == 0) { return 0; }
+    return text;
+}
+fn _katachi_element_next(p): i64 {
+    p = _katachi_element_end(p);
+    if (load8(p) == 0) { return 0; }
+    return p + 1;
+}
+
+# The element that begins at `p`, without spaces around it, as a text of its own on the freelist, or 0.
+fn _katachi_element(p): i64 {
     var end = _katachi_element_end(p);
     while (p < end && load8(p) == 32) { p = p + 1; }
     while (end > p && load8(end - 1) == 32) { end = end - 1; }
@@ -171,18 +178,47 @@ fn _katachi_arg_fits(a: *KatachiArg, text): i64 {
 }
 
 # 1 when the path leads to something in the folder where it begins: a list can come from anywhere, and is not to look
-# around.
+# around. It holds for every system what one of them takes for a way out: / and \ at the beginning, a drive or a stream
+# behind a colon, names that end with a dot or a space, which Windows leaves off, and its devices, as reading the
+# console would never end.
 fn _katachi_file_inside(path): i64 {
-    if (load8(path) == 47 || load8(path) == 92) { return 0; }
-    var from = 0;                                    # where the name of a folder begins
-    for (var i = 0; load8(path + i) != 0; i = i + 1) {
+    if (load8(path) == 47) { return 0; }
+    var from = 0;                                    # where the name of a folder or of the file begins
+    var i = 0;
+    while (from >= 0) {
         var c = load8(path + i);
-        if (c == 58 || c == 92) { return 0; }        # a drive of Windows, and its slash
-        if (c == 47) { from = i + 1; }
-        var end = load8(path + i + 1) == 0 || load8(path + i + 1) == 47;
-        if (i == from + 1 && end == 1 && c == 46 && load8(path + from) == 46) { return 0; }
+        if (c == 58 || c == 92) { return 0; }
+        if (c != 47 && c != 0) {
+            i = i + 1;
+            continue;
+        }
+        var n = i - from;
+        var last = 0;
+        if (n > 0) { last = load8(path + i - 1); }
+        if ((last == 46 && n > 1) || last == 32) { return 0; }
+        if (_katachi_is_device(path + from, n) == 1) { return 0; }
+        if (c == 0) { return 1; }
+        i = i + 1;
+        from = i;
     }
     return 1;
+}
+
+# 1 when the `n` bytes at `p` name a device of Windows, whatever stands behind a dot: con, prn, aux, nul, com1 or lpt9
+# (Microsoft, "Naming Files, Paths, and Namespaces").
+fn _katachi_is_device(p, n): i64 {
+    var t: u8[8];
+    var k = 0;
+    while (k < n && k < 7 && load8(p + k) != 46) {
+        store8(&t + k, load8(p + k) | 32);           # small letters
+        k = k + 1;
+    }
+    while (k > 0 && load8(&t + k - 1) == 32) { k = k - 1; }
+    store8(&t + k, 0);
+    if (streq(&t, "con") + streq(&t, "prn") + streq(&t, "aux") + streq(&t, "nul") > 0) { return 1; }
+    if (streq(&t, "conin$") + streq(&t, "conout$") > 0) { return 1; }
+    if (k != 4 || load8(&t + 3) < 48 || load8(&t + 3) > 57) { return 0; }
+    return memeq(&t, "com", 3) == 1 || memeq(&t, "lpt", 3) == 1;
 }
 
 # Sets the argument `key` of the step: a number or a formula, a name, a word such as "coat" or "y", "true", or a list
@@ -315,7 +351,8 @@ fn _katachi_slider_name_ok(name): i64 {
 
 # Adds a slider at the end: `value` is where it stands, from `low` to `high`, `whole` is 1 for one that has only whole
 # numbers, and `help` says what it is for, or is 0. The texts are copied. An error code: KATACHI_ERR_NAME for a name
-# that formulas can't have, and KATACHI_ERR_PARAM_TWICE for one that is there, or a value outside its range.
+# that formulas can't have, KATACHI_ERR_PARAM_TWICE for one that is there, or a value outside its range, and
+# KATACHI_ERR_COUNT when there are KATACHI_MAX_SLIDERS of them.
 fn katachi_slider(s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64, whole, help: cstring): i64 {
     if (_katachi_slider_name_ok(name) == 0) { return KATACHI_ERR_NAME; }
     if (whole == 1) {
@@ -324,6 +361,7 @@ fn katachi_slider(s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f
         }
     }
     var p: *KatachiParams = katachi_steps_sliders(s);
+    if (katachi_params_count(p) >= KATACHI_MAX_SLIDERS) { return KATACHI_ERR_COUNT; }
     var text = " ";
     if (help != 0) { if (load8(help) != 0) { text = help; } }
     var own = _katachi_copy_text(name);

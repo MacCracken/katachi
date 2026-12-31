@@ -7,7 +7,7 @@
 #
 # The file may come from a stranger, so nothing that is in it is believed.
 
-# The most triangles that are looked at. The check takes its time: about 10 s for a million.
+# The most triangles that are looked at. The check takes its time: about 20 s for a million.
 const KF_MAX_TRIANGLES = 4000000;
 
 # mesh: what the file becomes. first: the first vertex of the part that is being made. slots: a table of its vertices by
@@ -18,11 +18,12 @@ struct KfForeign { mesh: *KatachiMesh; slots: KatachiBuf; size; many; flat; flat
 fn _kf_slots(f: *KfForeign): *KatachiBuf { var p = f; return p + offsetof(KfForeign, slots); }
 fn _kf_flat_at(f: *KfForeign): *f64 { var p = f; return p + offsetof(KfForeign, flat_at); }
 
-# A slot for the place at `p`, 3 f64 (Fowler, Noll, Vo's hash, by words).
+# A slot for the place at `p`, 3 f64. The low bits of whole numbers are all 0, and the file may come from somebody who
+# wants every place in the same slot: so it is the standard library's hash, which mixes well and has a secret seed.
 fn _kf_hash(p, size): i64 {
-    var h = 0xCBF29CE484222325;
-    for (var i = 0; i < 24; i = i + 8) { h = (h ^ load64(p + i)) * 0x100000001B3; }
-    return (h ^ (h >> 32)) & (size - 1);
+    var h = 0;
+    for (var i = 0; i < 24; i = i + 8) { h = hash_u64(h ^ load64(p + i)); }
+    return h & (size - 1);
 }
 
 # Makes the table larger when it is half full: 1, or 0 when memory is refused.
@@ -92,13 +93,18 @@ fn _kf_take(f: *KfForeign, s: *KvScene, node, mesh, md, t: *f64): i64 {
                 fmt_int_buf(katachi_parts(m) + 1, &name + 5);
             }
         }
+        # The table of a large part isn't one to clear for each small part after it.
         var slots: *KatachiBuf = _kf_slots(f);
+        if (f.size > 4096) {
+            katachi_buf_drop(slots);
+            f.size = 0;
+        }
         if (slots.len > 0) { memset(slots.ptr, 0, 8 * slots.len); }
         f.many = 0;
         return katachi_part(m, &name) > 0;
     }
     if (m.error != KATACHI_ERR_NONE) { return 1; }   # that is what will be said of it
-    if (s.triangles > KF_MAX_TRIANGLES) { return 1; }
+    if (s.triangles > KF_MAX_TRIANGLES || s.points > 3 * KF_MAX_TRIANGLES) { return 1; }
     var n = load64(md + 8);
     var count = load64(md + 24) / 3 * 3;
     var id = load64(md + 32) + 1;
@@ -178,7 +184,9 @@ fn kf_read(f: *KfForeign, s: *KvScene, m: *KatachiMesh, bytes, len): cstring {
     s.taker = &_kf_begin;
     s.taken = f;
     var bad = kv_read(s, bytes, len);
-    if (bad == 0 && s.triangles > KF_MAX_TRIANGLES) { bad = "it has too many triangles to look at"; }
+    if (bad == 0 && (s.triangles > KF_MAX_TRIANGLES || s.points > 3 * KF_MAX_TRIANGLES)) {
+        bad = "it has too many triangles or vertices to look at";
+    }
     katachi_buf_drop(_kf_slots(f));
     return bad;
 }

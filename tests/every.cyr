@@ -1,0 +1,378 @@
+# every.cyr — each step of a list with arguments that it wasn't meant for, and with one allocation refused while it
+# runs, for tests/every.tcyr and tests/every_more.tcyr. The lists there have each call of the library's table, so each
+# is tried. A step that is refused leaves the mesh as it was, and one that isn't leaves a mesh that can be written as
+# well as before. Include it after src/lib_steps.cyr and tests/helpers.cyr.
+
+var tried = 0;                                       # steps that were tried with something else, and how many of those
+var taken = 0;                                       # were done all the same
+var at_allocation = -1;
+var wrong = 0;                                       # what broke a promise
+
+# Says which step of which list broke a promise, with what it was given.
+fn tell(s: *KatachiSteps, i, key: cstring, text: cstring, what: cstring) {
+    wrong = wrong + 1;
+    if (wrong > 90) { return 0; }
+    print("   ", 3);
+    print(s.title, strlen(s.title));
+    print(" ", 1);
+    fmt_int(i + 1);
+    print(" ", 1);
+    var a: *KatachiStep = katachi_steps_step(s, i);
+    print(katachi_call_name(a.call), strlen(katachi_call_name(a.call)));
+    print(" ", 1);
+    print(key, strlen(key));
+    print("=", 1);
+    if (text != 0) { print(text, strlen(text)); }
+    print(": ", 2);
+    fmt_int(at_allocation);
+    print(" ", 1);
+    return println(what);
+}
+
+# 1 when the mesh can be written.
+fn writes(m: *KatachiMesh) {
+    var out: KatachiBuf;
+    katachi_buf_init(&out);
+    var ok = katachi_glb(m, &out, 0) == KATACHI_ERR_NONE;
+    katachi_buf_drop(&out);
+    m.error = KATACHI_ERR_NONE;
+    if (m.lost != 0) { fl_free(m.lost); }
+    m.lost = 0;
+    return ok;
+}
+
+# What the mesh holds, without where the names of its parts are.
+fn holds(m: *KatachiMesh, k: *KatachiBuf) {
+    keep(m, k);
+    var parts: *KatachiBuf = _katachi_parts(m);
+    var from = k.len - parts.len * sizeof(_KatachiPart);
+    for (var i = 0; i < parts.len; i = i + 1) { store64(k.ptr + from + i * sizeof(_KatachiPart), 0); }
+    return 0;
+}
+
+# The same, and what the steps have chosen so far: what a step gives back is as much its work as what it does.
+fn holds_all(a: *_KatachiState, k: *KatachiBuf) {
+    holds(_katachi_state_mesh(a), k);
+    var names: *KatachiBuf = _katachi_stage_names(_katachi_state_stage(a));
+    for (var i = 0; i < names.len; i = i + 1) {
+        var n: *_KatachiNamed = _katachi_named(_katachi_state_stage(a), i);
+        if (n.kind != KATACHI_ARG_CHOICE) { continue; }
+        var b: *KatachiBuf = _katachi_chosen(n.value);
+        if (_katachi_buf_bytes(k, n.value, 16) == 0) { return tell_memory(); }                       # its part and kind
+        if (b.len > 0) { if (_katachi_buf_bytes(k, b.ptr, 8 * b.len) == 0) { return tell_memory(); } }
+    }
+    return 0;
+}
+# Says that the test itself has no memory.
+fn tell_memory() { return assert(0, "memory for the test itself"); }
+
+# 1 when the state holds that.
+fn still_all(a: *_KatachiState, k: *KatachiBuf) {
+    var now: KatachiBuf;
+    holds_all(a, &now);
+    var same = k.len == now.len;
+    if (same == 1) { same = memeq(k.ptr, now.ptr, k.len) == 1; }
+    katachi_buf_drop(&now);
+    return same;
+}
+
+# 1 when the mesh holds that.
+fn still(m: *KatachiMesh, k: *KatachiBuf) {
+    var now: KatachiBuf;
+    holds(m, &now);
+    var same = k.len == now.len;
+    if (same == 1) { same = memeq(k.ptr, now.ptr, k.len) == 1; }
+    katachi_buf_drop(&now);
+    return same;
+}
+
+# 1 when the step moves vertices as a hand does. That is believed, whatever comes of it (ADR 0033).
+fn by_hand(s: *KatachiSteps, i) {
+    var a: *KatachiStep = katachi_steps_step(s, i);
+    var call = katachi_call_name(a.call);
+    if (streq(call, "vertex_to") == 1) { return 1; }
+    return streq(call, "move_chosen") + streq(call, "turn_chosen") + streq(call, "scale_chosen");
+}
+
+# Plays step `i` on a copy of `before`, and looks at what is left: 0 when it was refused, else 1. `good` says whether
+# the mesh could be written before.
+fn play(s: *KatachiSteps, i, before: *_KatachiState, good, key: cstring, text: cstring) {
+    var now: _KatachiState;
+    var kept: KatachiBuf;
+    _katachi_state_twin(before, &now);
+    var m: *KatachiMesh = _katachi_state_mesh(&now);
+    keep(m, &kept);
+    _katachi_steps_begin(s);
+    var bad = _katachi_play_step(s, i, m, _katachi_state_stage(&now));
+    tried = tried + 1;
+    taken = taken + (bad == KATACHI_ERR_NONE);
+    var same = unchanged(m, &kept);
+    if (bad != KATACHI_ERR_NONE && same == 0) { tell(s, i, key, text, "refused, and changed the mesh"); }
+    if (bad == KATACHI_ERR_NONE && m.error != KATACHI_ERR_NONE) { tell(s, i, key, text, "an error that nobody tells"); }
+    if (bad == KATACHI_ERR_NONE && good == 1 && same == 0 && by_hand(s, i) == 0) {
+        if (writes(m) == 0) { tell(s, i, key, text, "done, and it can't be written any more"); }
+    }
+    katachi_buf_drop(&kept);
+    _katachi_state_drop(&now);
+    return bad == KATACHI_ERR_NONE;
+}
+
+# Gives the argument `key` of step `i` the text `text`, plays it, and puts back what it had.
+fn with(s: *KatachiSteps, i, before: *_KatachiState, good, key: cstring, text: cstring) {
+    var a: *KatachiStep = katachi_steps_step(s, i);
+    var had = katachi_step_get(a, key);
+    var own = 0;
+    if (had != 0) { own = _katachi_copy_text(had); }
+    if (katachi_step_set(a, key, text) == KATACHI_ERR_NONE) { play(s, i, before, good, key, text); }
+    katachi_step_set(a, key, own);
+    if (own != 0) { fl_free(own); }
+    return 0;
+}
+
+const NUMBERS = 9;
+
+# Number `i` of those that an argument is tried with.
+fn number(i): cstring {
+    if (i == 0) { return "0"; }
+    if (i == 1) { return "-1"; }
+    if (i == 2) { return "1"; }
+    if (i == 3) { return "3"; }
+    if (i == 4) { return "0.5"; }
+    if (i == 5) { return "0.000001"; }
+    if (i == 6) { return "1000000000"; }
+    if (i == 7) { return "-(2 ^ 63)"; }
+    return "2 ^ 62";
+}
+
+# Tries step `i` with everything that each of its arguments could be.
+fn arguments(s: *KatachiSteps, i, before: *_KatachiState, good) {
+    var a: *KatachiStep = katachi_steps_step(s, i);
+    var arg: KatachiArg;
+    for (var k = 0; katachi_call_arg(a.call, k, &arg) == 1; k = k + 1) {
+        var name: u8[16];
+        memcpy(&name, _katachi_arg_key(&arg), 16);
+        if (arg.needed == 0) { with(s, i, before, good, &name, 0); }
+        if (arg.kind == KATACHI_ARG_NUMBER || arg.kind == KATACHI_ARG_WHOLE || arg.kind == KATACHI_ARG_COLOR) {
+            for (var n = 0; n < NUMBERS; n = n + 1) { with(s, i, before, good, &name, number(n)); }
+        }
+        if (arg.kind == KATACHI_ARG_WORD) {
+            var word: u8[32];
+            for (var n = 0; katachi_arg_word(&arg, n, &word) == 1; n = n + 1) {
+                with(s, i, before, good, &name, &word);
+            }
+        }
+        if (arg.kind == KATACHI_ARG_YES) {
+            with(s, i, before, good, &name, "true");
+            with(s, i, before, good, &name, "false");
+        }
+        if (arg.kind == KATACHI_ARG_PART && arg.makes == 0) { with(s, i, before, good, &name, "all"); }
+        if (arg.kind < KATACHI_ARG_PART || arg.makes == 1) { continue; }
+        # Everything else that has a name and is of this kind.
+        var names: *KatachiBuf = _katachi_stage_names(_katachi_state_stage(before));
+        for (var n = 0; n < names.len; n = n + 1) {
+            var one: *_KatachiNamed = _katachi_named(_katachi_state_stage(before), n);
+            if (one.kind == arg.kind) { with(s, i, before, good, &name, one.name); }
+        }
+    }
+    return 0;
+}
+
+# Refuses allocation number `n`, from 0, and no other one. The library's hook refuses all from some number on, and
+# counts in an integer that begins anew after the largest one.
+fn refuse_once(n) {
+    fl_fail_after(0x7FFFFFFFFFFFFFFE);
+    _fl_fail_n = 0x7FFFFFFFFFFFFFFE - n;
+    return 0;
+}
+
+# How often one was refused by now, since refuse_once: 1 or 0. When it was the last one, the count hasn't begun anew.
+fn was_refused() { return _fl_fail_n < 0 || _fl_fail_n == 0x7FFFFFFFFFFFFFFF; }
+
+# Plays step `i` with one allocation refused, for some of those that it asks for: it has to say so, or to do the same as
+# otherwise. The step after it has to be possible either way.
+fn refusals(s: *KatachiSteps, i, before: *_KatachiState) {
+    var right: _KatachiState;
+    var want: KatachiBuf;
+    var had: KatachiBuf;
+    _katachi_state_twin(before, &right);
+    holds(_katachi_state_mesh(&right), &had);
+    _katachi_play_step(s, i, _katachi_state_mesh(&right), _katachi_state_stage(&right));
+    holds_all(&right, &want);
+    var n = 0;
+    var more = 1;
+    while (more == 1) {
+        var now: _KatachiState;
+        var live = fl_live_count();
+        _katachi_state_twin(before, &now);
+        var m: *KatachiMesh = _katachi_state_mesh(&now);
+        _katachi_steps_begin(s);
+        refuse_once(n);
+        var bad = _katachi_play_step(s, i, m, _katachi_state_stage(&now));
+        more = was_refused();
+        fl_fail_after(-1);
+        at_allocation = n;
+        if (more == 1) {
+            tried = tried + 1;
+            if (bad != KATACHI_ERR_NONE && bad != KATACHI_ERR_MEMORY && bad != KATACHI_ERR_FORMULA) {
+                tell(s, i, "memory", katachi_error_text(bad), "refused memory is another error");
+            }
+            if (bad != KATACHI_ERR_NONE && still(m, &had) == 0) {
+                tell(s, i, "memory", 0, "refused, and changed the mesh");
+            }
+            if (bad == KATACHI_ERR_NONE && still_all(&now, &want) == 0) {
+                tell(s, i, "memory", 0, "lost, and made something else");
+            }
+        }
+        _katachi_state_drop(&now);
+        _katachi_steps_begin(s);
+        if (fl_live_count() > live) { tell(s, i, "memory", 0, "something is still allocated"); }
+        n = n + 1 + (n > 40) * n / 2;                # the first ones, and then fewer and fewer
+    }
+    katachi_buf_drop(&want);
+    katachi_buf_drop(&had);
+    return _katachi_state_drop(&right);
+}
+
+# What can be made of a mesh or a list, by its number: the .glb, the report of a check, the triangles for a window, the
+# list in both formats, the program that is written from it, and the list that is read back.
+const MAKES = 8;
+
+# What it is called.
+fn make_name(what): cstring {
+    if (what == 0) { return "glb"; }
+    if (what == 1) { return "check"; }
+    if (what == 2) { return "show"; }
+    if (what == 3) { return "cyml"; }
+    if (what == 4) { return "toml"; }
+    if (what == 5) { return "program"; }
+    if (what == 6) { return "read"; }
+    return "live";
+}
+
+# Makes that and puts what it is into `out`: an error code.
+fn make(what, s: *KatachiSteps, m: *KatachiMesh, text: *KatachiBuf, out: *KatachiBuf): i64 {
+    var bad = 0;
+    if (what == 0) {
+        bad = katachi_glb(m, out, 0);
+        m.error = KATACHI_ERR_NONE;
+    }
+    if (what == 1) {
+        var r: KatachiReport;
+        bad = katachi_check(m, &r);
+        for (var i = 0; i < katachi_problems_kept(&r) && bad == 0; i = i + 1) {
+            var ok = _katachi_buf_bytes(out, katachi_problem(&r, i), sizeof(KatachiProblem));
+            if (ok == 0) { bad = KATACHI_ERR_MEMORY; }
+        }
+        katachi_report_drop(&r);
+        m.error = KATACHI_ERR_NONE;
+    }
+    if (what == 2) {
+        var w: KatachiShow;
+        katachi_show_init(&w);
+        bad = katachi_show(m, &w);
+        for (var i = 1; i <= katachi_show_parts(&w) && bad == 0; i = i + 1) {
+            var q: *KatachiShowPart = katachi_show_part(&w, i);
+            if (q.indices.len == 0) { continue; }
+            if (_katachi_buf_bytes(out, q.indices.ptr, q.indices.len) == 0) { bad = KATACHI_ERR_MEMORY; }
+        }
+        katachi_show_drop(&w);
+        m.error = KATACHI_ERR_NONE;
+    }
+    if (what == 3) { bad = katachi_steps_write(s, KATACHI_CYML, out); }
+    if (what == 4) { bad = katachi_steps_write(s, KATACHI_TOML, out); }
+    if (what == 5) { bad = katachi_steps_program(s, out); }
+    if (what == 6) {
+        var again: KatachiSteps;
+        katachi_steps_init(&again);
+        bad = katachi_steps_read(&again, text.ptr, text.len, KATACHI_CYML);
+        if (bad == 0) { bad = katachi_steps_write(&again, KATACHI_CYML, out); }
+        katachi_steps_drop(&again);
+    }
+    if (what == 7) {
+        var l: KatachiLive;
+        katachi_live_init(&l, s);
+        bad = katachi_live_update(&l);
+        if (bad == 0) { bad = katachi_glb(katachi_live_mesh(&l), out, 0); }
+        katachi_live_drop(&l);
+    }
+    if (bad != 0) { out.len = 0; }
+    return bad;
+}
+
+# Makes all of it with one allocation refused, for some of those that it asks for: it has to say so, or make the same.
+fn makes(s: *KatachiSteps, m: *KatachiMesh) {
+    var text: KatachiBuf;
+    katachi_buf_init(&text);
+    katachi_steps_write(s, KATACHI_CYML, &text);
+    for (var what = 0; what < MAKES; what = what + 1) {
+        var want: KatachiBuf;
+        katachi_buf_init(&want);
+        if (make(what, s, m, &text, &want) != 0) { tell(s, 0, make_name(what), 0, "can't be made at all"); }
+        var n = 0;
+        var more = 1;
+        while (more == 1 && wrong < 90) {
+            var live = fl_live_count();
+            var got: KatachiBuf;
+            katachi_buf_init(&got);
+            refuse_once(n);
+            var bad = make(what, s, m, &text, &got);
+            more = was_refused();
+            fl_fail_after(-1);
+            at_allocation = n;
+            tried = tried + more;
+            if (bad != 0 && bad != KATACHI_ERR_MEMORY && more == 1) {
+                tell(s, 0, make_name(what), katachi_error_text(bad), "refused memory is another error");
+            }
+            var same = got.len == want.len;
+            if (same == 1 && got.len > 0) { same = memeq(got.ptr, want.ptr, got.len) == 1; }
+            if (bad == 0 && same == 0) { tell(s, 0, make_name(what), 0, "lost, and made something else"); }
+            katachi_buf_drop(&got);
+            _katachi_steps_begin(s);
+            if (fl_live_count() > live) { tell(s, 0, make_name(what), 0, "something is still allocated"); }
+            n = n + 1 + (n > 20) * n / 2;
+        }
+        katachi_buf_drop(&want);
+    }
+    return katachi_buf_drop(&text);
+}
+
+# Goes through the list in the file `path`.
+fn list(path: cstring) {
+    var s: KatachiSteps;
+    var now: _KatachiState;
+    katachi_steps_init(&s);
+    memset(&now, 0, sizeof(_KatachiState));
+    var bad = katachi_steps_load(&s, path);
+    var from = tried;
+    var was = wrong;
+    var good = 0;
+    var changed = 1;
+    _katachi_formula_begin(0, katachi_steps_sliders(&s));
+    for (var i = 0; i < katachi_steps_count(&s) && bad == KATACHI_ERR_NONE; i = i + 1) {
+        if (i == 0 || changed == 1) {
+            good = 0;
+            if (katachi_faces(_katachi_state_mesh(&now)) > 0) { good = writes(_katachi_state_mesh(&now)); }
+        }
+        arguments(&s, i, &now, good);
+        refusals(&s, i, &now);
+        _katachi_steps_begin(&s);
+        var kept: KatachiBuf;
+        keep(_katachi_state_mesh(&now), &kept);
+        bad = _katachi_play_step(&s, i, _katachi_state_mesh(&now), _katachi_state_stage(&now));
+        changed = unchanged(_katachi_state_mesh(&now), &kept) == 0;
+        katachi_buf_drop(&kept);
+    }
+    if (bad == KATACHI_ERR_NONE) { makes(&s, _katachi_state_mesh(&now)); }
+    assert(bad == KATACHI_ERR_NONE && tried > from + 50 && wrong == was, path);
+    _katachi_state_drop(&now);
+    return katachi_steps_drop(&s);
+}
+
+# Ends the suite: many of the steps can be done with something else as well.
+fn all_tried() {
+    fmt_int(tried);
+    print(" steps tried, ", 14);
+    fmt_int(taken);
+    println(" of them done");
+    return assert(taken > tried / 20, "many of them can be done all the same");
+}

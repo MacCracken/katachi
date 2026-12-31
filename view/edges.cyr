@@ -10,9 +10,8 @@ fn _kv_weld(table, bits, p, id): i64 {
     var a = load32(p);
     var b = load32(p + 4);
     var c = load32(p + 8);
-    var h = (a * 73856093) ^ (b * 19349663) ^ (c * 83492791);
-    h = (h * 0x9E3779B97F4A7C15) >> (64 - bits);
     var mask = (1 << bits) - 1;
+    var h = hash_u64(hash_u64(a | (b << 32)) ^ c) & mask;
     while (load64(table + h * 16) != 0) {
         var q = load64(table + h * 16 + 8);
         if (load32(q) == a && load32(q + 4) == b && load32(q + 8) == c) { return load64(table + h * 16) - 1; }

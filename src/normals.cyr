@@ -108,32 +108,36 @@ fn _katachi_edge_order(keys: *i64, a, b): i64 {
     return a - b;
 }
 
-# The mesh's edges, one for each corner: `keys` holds its two ends, `order` the corners sorted so that equal edges lie
-# side by side, `after` the corner at its other end, and `owner` its face. n corners.
-struct _KatachiEdges { keys; order; after; owner; n; }
+# The edges of a part, or of the whole mesh, one for each corner. By the number of the corner, `keys` holds its two
+# ends, `after` the corner at its other end, and `owner` its face. order: the `n` corners sorted so that equal edges lie
+# side by side. block: the memory of all of them.
+struct _KatachiEdges { keys; order; after; owner; n; block; }
 
 fn _katachi_edges_drop(e: *_KatachiEdges): i64 {
-    if (e.keys != 0) { fl_free(e.keys); }
-    if (e.order != 0) { fl_free(e.order); }
-    if (e.after != 0) { fl_free(e.after); }
-    if (e.owner != 0) { fl_free(e.owner); }
+    if (e.block != 0) { fl_free(e.block); }
+    e.block = 0;
     return 0;
 }
 
-# Fills `e` with the edges of `m`: 1, or 0 when memory is refused. To be freed with _katachi_edges_drop either way.
-fn _katachi_edges(m: *KatachiMesh, e: *_KatachiEdges): i64 {
-    var cb: *KatachiBuf = _katachi_corners(m);
-    e.n = cb.len;
-    e.keys = _katachi_words(e.n);
-    e.order = _katachi_words(e.n);
-    e.after = _katachi_words(e.n);
-    e.owner = _katachi_words(e.n);
-    var spare = _katachi_words(e.n);
-    if (e.keys == 0 || e.order == 0 || e.after == 0 || e.owner == 0 || spare == 0) {
-        if (spare != 0) { fl_free(spare); }
-        return 0;
+# Fills `e` with the edges of `part`, or of all of them for KATACHI_ALL: 1, or 0 when memory is refused. To be freed
+# with _katachi_edges_drop either way.
+fn _katachi_edges(m: *KatachiMesh, part, e: *_KatachiEdges): i64 {
+    var first, end = _katachi_faces_of(m, part);
+    var base = 0;
+    e.n = 0;
+    if (first < end) {
+        var a: *_KatachiFace = _katachi_face_at(m, first);
+        var b: *_KatachiFace = _katachi_face_at(m, end - 1);
+        base = a.first;
+        e.n = b.first + b.count - base;
     }
-    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+    e.block = _katachi_words(5 * e.n);
+    if (e.block == 0) { return 0; }
+    e.order = e.block;
+    e.keys = e.block + 8 * (e.n - base);             # the first corner of the part is the first one there
+    e.after = e.keys + 8 * e.n;
+    e.owner = e.after + 8 * e.n;
+    for (var k = first; k < end; k = k + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, k);
         for (var i = f.first; i < f.first + f.count; i = i + 1) {
             var next = _katachi_next(f, i);
@@ -145,13 +149,12 @@ fn _katachi_edges(m: *KatachiMesh, e: *_KatachiEdges): i64 {
                 b = t;
             }
             store64(e.keys + i * 8, a * 0x80000000 + b);
-            store64(e.order + i * 8, i);
+            store64(e.order + (i - base) * 8, i);
             store64(e.after + i * 8, next);
             store64(e.owner + i * 8, k);
         }
     }
-    sort_stable_words(e.order, e.n, spare, &_katachi_edge_order, e.keys);
-    fl_free(spare);
+    sort_stable_words(e.order, e.n, e.block + 32 * e.n, &_katachi_edge_order, e.keys);
     return 1;
 }
 
@@ -291,12 +294,13 @@ fn _katachi_angle(m: *KatachiMesh, f: *_KatachiFace, i, normal: *f64): f64 {
     return angle;
 }
 
-# Works out the normals of all faces, 3 f64 each, at `to`: an error code, KATACHI_ERR_FLAT for a face without area,
-# noted in the mesh with its part and number.
-fn _katachi_face_normals(m: *KatachiMesh, to): i64 {
-    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+# Works out the normals of the faces of `part`, or of all of them for KATACHI_ALL, 3 f64 each, at `to`: an error code,
+# KATACHI_ERR_FLAT for a face without area, noted in the mesh with its part and number.
+fn _katachi_face_normals(m: *KatachiMesh, part, to): i64 {
+    var first, end = _katachi_faces_of(m, part);
+    for (var k = first; k < end; k = k + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, k);
-        if (_katachi_face_normal(m, f, _katachi_f64s(to + k * 24)) == 0) {
+        if (_katachi_face_normal(m, f, _katachi_f64s(to + (k - first) * 24)) == 0) {
             var p: *_KatachiPart = _katachi_part_at(m, f.part);
             return _katachi_fail(m, KATACHI_ERR_FLAT, f.part, k - p.first_face);
         }
@@ -319,7 +323,7 @@ fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
     var sums: *f64 = _katachi_f64s(_katachi_words(3 * n));
     var bad = KATACHI_ERR_NONE;
     if (out.faces == 0 || out.corners == 0 || up == 0 || sums == 0) { bad = KATACHI_ERR_MEMORY; }
-    if (bad == KATACHI_ERR_NONE) { bad = _katachi_face_normals(m, out.faces); }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_face_normals(m, KATACHI_ALL, out.faces); }
     if (bad == KATACHI_ERR_NONE) { if (_katachi_sets(m, up, n) == 0) { bad = KATACHI_ERR_MEMORY; } }
     if (bad == KATACHI_ERR_NONE) {
         for (var k = 0; k < nf; k = k + 1) {
@@ -356,23 +360,25 @@ fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64 {
 }
 
 # Marks as sharp each edge of `part`, or of KATACHI_ALL, where two faces meet at more than `degrees`: 30 suits most
-# things made by hand. Edges marked before stay marked.
+# things made by hand. Edges marked before stay marked. An error code.
 fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
     var from: i64[1];
     var to: i64[1];
-    if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
+    if (_katachi_among(m, part, 1, &from, &to) == 0) { return m.error; }
     if (!(degrees >= 0.0 && degrees <= 180.0)) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
-    var normals = _katachi_words(3 * katachi_faces(m));
-    if (normals == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
-    if (_katachi_face_normals(m, normals) != KATACHI_ERR_NONE) {
-        fl_free(normals);
+    var first, end = _katachi_faces_of(m, part);
+    var block = _katachi_words(3 * (end - first));
+    if (block == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    if (_katachi_face_normals(m, part, block) != KATACHI_ERR_NONE) {
+        fl_free(block);
         return m.error;
     }
+    var normals = block - 24 * first;                # by the number of a face in the mesh
     var s: f64[1];
     var c: f64[1];
     _katachi_sincos(degrees, &s, &c);
     var e: _KatachiEdges;
-    var ok = _katachi_edges(m, &e);
+    var ok = _katachi_edges(m, part, &e);
     if (ok == 1) {
         var keys: *i64 = _katachi_i64s(e.keys);
         var order: *i64 = _katachi_i64s(e.order);
@@ -380,8 +386,7 @@ fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
         for (var i = 1; i < e.n; i = i + 1) {
             var a = order[i - 1];
             var b = order[i];
-            var fa: *_KatachiFace = _katachi_face_at(m, owner[a]);
-            if (keys[a] == keys[b] && (part == KATACHI_ALL || fa.part == part)) {
+            if (keys[a] == keys[b]) {
                 if (_katachi_dot_below(normals + owner[a] * 24, normals + owner[b] * 24, c[0]) == 1) {
                     var corner: *_KatachiCorner = _katachi_corner_at(m, a);
                     corner.sharp = 1;
@@ -390,7 +395,7 @@ fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64 {
         }
     }
     _katachi_edges_drop(&e);
-    fl_free(normals);
+    fl_free(block);
     if (ok == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
     return KATACHI_ERR_NONE;
 }

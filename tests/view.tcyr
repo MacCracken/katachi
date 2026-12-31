@@ -1,6 +1,7 @@
 # view.tcyr — katachi-view's half without a GPU: reading files, placing nodes, finding open edges, aiming the camera.
 
 include "src/lib.cyr"
+include "lib/hashmap.cyr"
 include "view/scene.cyr"
 include "view/edges.cyr"
 include "view/camera.cyr"

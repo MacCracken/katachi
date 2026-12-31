@@ -78,7 +78,10 @@ fn katachi_part_pivot(m: *KatachiMesh, part, out: *f64): i64 {
 # The box around the parts that `part` concerns, at `low` and `high`: 1, or 0 when they have no vertex.
 fn _katachi_extent(m: *KatachiMesh, part, alone, low: *f64, high: *f64): i64 {
     var none = 1;
-    for (var i = 1; i <= katachi_parts(m); i = i + 1) {
+    var from = 1;
+    var to = katachi_parts(m);
+    if (part != KATACHI_ALL && alone == 1) { from = part; to = part; }
+    for (var i = from; i <= to; i = i + 1) {
         if (_katachi_concerns(m, part, i, alone) == 0) { continue; }
         var p: *_KatachiPart = _katachi_part_at(m, i);
         for (var v = 0; v < p.vertices; v = v + 1) {

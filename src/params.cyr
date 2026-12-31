@@ -96,12 +96,13 @@ fn _katachi_declare(p: *KatachiParams, name: cstring, initial: f64, low: f64, hi
     return KATACHI_ERR_NONE;
 }
 
-# Declares a number: its name (letters, digits, _ and -), its default, and the smallest and largest it may be.
+# Declares a number: its name (letters, digits, _ and -), its default, and the smallest and largest it may be. An error
+# code.
 fn katachi_number(p: *KatachiParams, name: cstring, initial: f64, low: f64, high: f64, help: cstring): i64 {
     return _katachi_declare(p, name, initial, low, high, help, 0);
 }
 
-# Declares a whole number, such as a count of legs.
+# Declares a whole number, such as a count of legs. An error code.
 fn katachi_whole(p: *KatachiParams, name: cstring, initial, low, high, help: cstring): i64 {
     return _katachi_declare(p, name, f64_from(initial), f64_from(low), f64_from(high), help, 1);
 }

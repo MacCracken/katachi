@@ -51,11 +51,13 @@ struct KatachiArg { kind; makes; given; needed; has_initial; initial; words; bas
 
 fn _katachi_arg_key(a: *KatachiArg): cstring { var p = a; return p + offsetof(KatachiArg, key); }
 
-const _KATACHI_CALLS_MOST = 128;
-var _katachi_call_table: i64[384];                   # for each call: its name, its text and the function's address
+const _KATACHI_CALLS_MOST = 256;
+const _KATACHI_CALLS_WORDS = 768;                    # for each call: its name, its text and the function's address
+var _katachi_call_table: i64[_KATACHI_CALLS_WORDS];
 var _katachi_call_count = 0;
 
 fn _katachi_call(name: cstring, takes: cstring, at): i64 {
+    if (_katachi_call_count >= _KATACHI_CALLS_MOST) { return 0; }            # tests/steps.tcyr sees that there is room
     var i = 3 * _katachi_call_count;
     _katachi_call_table[i] = name;
     _katachi_call_table[i + 1] = takes;

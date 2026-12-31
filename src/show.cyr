@@ -24,8 +24,9 @@ struct KatachiShowRun { material; first; count; }
 
 # A part. stamp: another number after each change. vertices: one for each corner, KATACHI_SHOW_VERTEX bytes; the color
 # is the light at the corner as a grey, for what glTF calls COLOR_0. indices: u32, three for each triangle, material by
-# material. runs: KatachiShowRun. where: a word for each face, where its triangles begin among the indices. low, high:
-# the box around it, 3 f64 each.
+# material. The `len` of these two is how many bytes they are, as the GPU wants it; katachi_show_vertices and
+# katachi_show_indices say how many there are. runs: KatachiShowRun. where: a word for each face, where its triangles
+# begin among the indices. low, high: the box around it, 3 f64 each.
 #
 # The rest is the library's own. was_: the part as it was in the mesh when this was made, with first_vertex and
 # first_corner. up: for each corner the one that stands for all that share its normal. cut: three corners for each
@@ -270,9 +271,12 @@ fn _katachi_show_place(q: *KatachiShowPart, i): *f64 {
 }
 
 # Cuts face `f` with the corners `from` on, whose direction is `n`, into triangles at `to`. kept: 1 when what is there
-# is of a face with the same corners, and will do when it still fits.
+# is of a face with the same corners, and will do when it still fits. 1, or 0 when memory is refused.
 fn _katachi_show_cut(m: *KatachiMesh, q: *KatachiShowPart, f: *_KatachiFace, from, n: *f64, kept, to: *i64): i64 {
-    if (f.count == 3) { return _katachi_triple(to, from, from + 1, from + 2); }
+    if (f.count == 3) {
+        _katachi_triple(to, from, from + 1, from + 2);
+        return 1;
+    }
     if (f.count == 4) {
         var a: *f64 = _katachi_show_place(q, from);
         var b: *f64 = _katachi_show_place(q, from + 1);
@@ -285,30 +289,34 @@ fn _katachi_show_cut(m: *KatachiMesh, q: *KatachiShowPart, f: *_KatachiFace, fro
         }
         if (first == 1 || second == 0) {
             _katachi_triple(to, from, from + 1, from + 2);
-            return _katachi_triple(to + 3, from, from + 2, from + 3);
+            _katachi_triple(to + 3, from, from + 2, from + 3);
+            return 1;
         }
         _katachi_triple(to, from + 1, from + 2, from + 3);
-        return _katachi_triple(to + 3, from + 1, from + 3, from);
+        _katachi_triple(to + 3, from + 1, from + 3, from);
+        return 1;
     }
     var many = 3 * (f.count - 2);
     for (var i = 0; i < many && kept == 1; i = i + 3) {
         kept = _katachi_show_facing(_katachi_show_place(q, to[i]), _katachi_show_place(q, to[i + 1]),
           _katachi_show_place(q, to[i + 2]), n) > 0.0;
     }
-    if (kept == 1) { return 0; }
+    if (kept == 1) { return 1; }
     var unit: f64[3];
     hvec3d_normalize_or_zero(&unit, n);
-    if (_katachi_cut_many(m, f, &unit, to) == KATACHI_ERR_NONE) {
+    var bad = _katachi_cut_many(m, f, &unit, to);
+    if (bad == KATACHI_ERR_MEMORY) { return 0; }
+    if (bad == KATACHI_ERR_NONE) {
         for (var i = 0; i < many; i = i + 1) { to[i] = to[i] - f.first + from; }
-        return 0;
+        return 1;
     }
     # It has no area, or crosses itself. Any triangles will do.
     for (var i = 0; i < f.count - 2; i = i + 1) { _katachi_triple(to + 3 * i, from, from + i + 1, from + i + 2); }
-    return 0;
+    return 1;
 }
 
 # Works out the triangles and the normals of the part, and adds each face's normal to those of its corners at `sums`,
-# 3 f64 for each corner that stands for others.
+# 3 f64 for each corner that stands for others. 1, or 0 when memory is refused.
 fn _katachi_show_faces(m: *KatachiMesh, q: *KatachiShowPart, kept, sums: *f64): i64 {
     var up: *i64 = _katachi_i64s(q.up.ptr);
     var cut: *i64 = _katachi_i64s(q.cut.ptr);
@@ -348,7 +356,7 @@ fn _katachi_show_faces(m: *KatachiMesh, q: *KatachiShowPart, kept, sums: *f64): 
             n[2] = 0.0;
             long = 1.0;
         }
-        _katachi_show_cut(m, q, f, from, &n, kept, cut + at);
+        if (_katachi_show_cut(m, q, f, from, &n, kept, cut + at) == 0) { return 0; }
         at = at + 3 * (f.count - 2);
         var unit: *f64 = _katachi_f64s(q.normals.ptr + 24 * k);
         unit[0] = n[0] / long;
@@ -384,7 +392,7 @@ fn _katachi_show_faces(m: *KatachiMesh, q: *KatachiShowPart, kept, sums: *f64): 
             p = o;
         }
     }
-    return 0;
+    return 1;
 }
 
 # Fills in the vertices, and the box around them.
@@ -509,9 +517,9 @@ fn _katachi_show_make(m: *KatachiMesh, part, q: *KatachiShowPart): i64 {
     ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, indices)), 12 * triangles, 1);
     ok = ok * _katachi_show_room(_katachi_show_buf(q, offsetof(KatachiShowPart, where)), p.faces, 8);
     if (ok == 1) {
-        _katachi_show_faces(m, q, same, sums);
-        _katachi_show_corners(q, sums);
-        ok = _katachi_show_order(q);
+        ok = _katachi_show_faces(m, q, same, sums);
+        if (ok == 1) { _katachi_show_corners(q, sums); }
+        ok = ok * _katachi_show_order(q);
     }
     if (sums != 0) { fl_free(sums); }
     if (ok == 1) { return 1; }

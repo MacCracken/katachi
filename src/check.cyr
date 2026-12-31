@@ -57,9 +57,10 @@ fn katachi_problems_kept(r: *KatachiReport): i64 {
     return b.len;
 }
 
-# Number `i` of the problems in the list, from 0.
+# Number `i` of the problems in the list, from 0, or 0 when there is none.
 #must_use
 fn katachi_problem(r: *KatachiReport, i): *KatachiProblem {
+    if (i < 0 || i >= katachi_problems_kept(r)) { return 0; }
     var b: *KatachiBuf = _katachi_report_list(r);
     return b.ptr + i * sizeof(KatachiProblem);
 }
@@ -179,7 +180,7 @@ fn _katachi_open_ok(m: *KatachiMesh, k): i64 {
 # found. 1, or 0 when memory is refused.
 fn _katachi_check_edges(m: *KatachiMesh, r: *KatachiReport, sound: *i64): i64 {
     var e: _KatachiEdges;
-    var ok = _katachi_edges(m, &e);
+    var ok = _katachi_edges(m, KATACHI_ALL, &e);
     var i = 0;
     while (ok == 1 && i < e.n) {
         var keys: *i64 = _katachi_i64s(e.keys);

@@ -10,10 +10,12 @@
 # A thing with a name. kind: a KatachiArgKind, from KATACHI_ARG_PART on. value: its number, or where its record is.
 struct _KatachiNamed { name; kind; value; }
 
-# What steps have made so far, besides the mesh.
-struct _KatachiStage { names: KatachiBuf; solids: KatachiSolids; }
+# What steps have made so far, besides the mesh. slots: where to find a name, a word for each place: the number of the
+# name and 1, or 0. There are twice as many places as names, or more, and as many as a power of 2.
+struct _KatachiStage { names: KatachiBuf; solids: KatachiSolids; slots: KatachiBuf; }
 
 fn _katachi_stage_names(g: *_KatachiStage): *KatachiBuf { var p = g; return p + offsetof(_KatachiStage, names); }
+fn _katachi_stage_slots(g: *_KatachiStage): *KatachiBuf { var p = g; return p + offsetof(_KatachiStage, slots); }
 fn _katachi_stage_solids(g: *_KatachiStage): *KatachiSolids { var p = g; return p + offsetof(_KatachiStage, solids); }
 fn _katachi_named(g: *_KatachiStage, i): *_KatachiNamed {
     var b: *KatachiBuf = _katachi_stage_names(g);
@@ -38,33 +40,84 @@ fn _katachi_stage_drop(g: *_KatachiStage): i64 {
         _katachi_record_drop(n.kind, n.value);
     }
     katachi_buf_drop(b);
+    katachi_buf_drop(_katachi_stage_slots(g));
     katachi_solid_drop(_katachi_stage_solids(g));
     return memset(g, 0, sizeof(_KatachiStage));
 }
 
-# The thing of this kind and name, or 0. Names are looked for from the last one back: those are used most.
+# The thing of this kind and name, or 0.
 fn _katachi_stage_find(g: *_KatachiStage, kind, name: cstring): *_KatachiNamed {
-    var b: *KatachiBuf = _katachi_stage_names(g);
-    for (var i = b.len - 1; i >= 0; i = i - 1) {
-        var n: *_KatachiNamed = _katachi_named(g, i);
-        if (n.kind == kind) { if (streq(n.name, name) == 1) { return n; } }
+    var slots: *KatachiBuf = _katachi_stage_slots(g);
+    if (slots.len == 0) { return 0; }
+    var at: *i64 = _katachi_i64s(slots.ptr);
+    var i = _katachi_stage_place(g, kind, name);
+    if (at[i] == 0) { return 0; }
+    return _katachi_named(g, at[i] - 1);
+}
+
+# The place in `slots` where this name is, or would be.
+fn _katachi_stage_place(g: *_KatachiStage, kind, name: cstring): i64 {
+    var slots: *KatachiBuf = _katachi_stage_slots(g);
+    var at: *i64 = _katachi_i64s(slots.ptr);
+    var i = (hash_str(name) + kind) & (slots.len - 1);
+    while (at[i] != 0) {
+        var n: *_KatachiNamed = _katachi_named(g, at[i] - 1);
+        if (n.kind == kind) { if (streq(n.name, name) == 1) { return i; } }
+        i = (i + 1) & (slots.len - 1);
     }
-    return 0;
+    return i;
+}
+
+# Makes room in `slots` for one name more: 1, or 0 when memory is refused.
+fn _katachi_stage_room(g: *_KatachiStage): i64 {
+    var names: *KatachiBuf = _katachi_stage_names(g);
+    var slots: *KatachiBuf = _katachi_stage_slots(g);
+    if (2 * (names.len + 1) <= slots.len) { return 1; }
+    var old: KatachiBuf;
+    memcpy(&old, slots, sizeof(KatachiBuf));
+    katachi_buf_init(slots);
+    var size = 2 * old.len;
+    if (size < 32) { size = 32; }
+    if (_katachi_buf_add(slots, size, 8) == 0) {
+        memcpy(slots, &old, sizeof(KatachiBuf));
+        return 0;
+    }
+    katachi_buf_drop(&old);
+    var at: *i64 = _katachi_i64s(slots.ptr);
+    for (var i = 0; i < names.len; i = i + 1) {
+        var n: *_KatachiNamed = _katachi_named(g, i);
+        at[_katachi_stage_place(g, n.kind, n.name)] = i + 1;
+    }
+    return 1;
 }
 
 # Gives `value` a name: 1, or 0 when memory is refused.
 fn _katachi_stage_name(g: *_KatachiStage, kind, name: cstring, value): i64 {
+    if (_katachi_stage_room(g) == 0) { return 0; }
     var own = _katachi_copy_text(name);
     if (own == 0) { return 0; }
+    var place = _katachi_stage_place(g, kind, name);
     var n: *_KatachiNamed = _katachi_named_new(g);
     if (n == 0) {
         fl_free(own);
         return 0;
     }
+    var at: *i64 = _katachi_i64s(g.slots.ptr);
+    at[place] = g.names.len;
     n.name = own;
     n.kind = kind;
     n.value = value;
     return 1;
+}
+
+# Takes the name `n` away again, which has to be the last one, with the record that it stands for.
+fn _katachi_stage_unname(g: *_KatachiStage, n: *_KatachiNamed): i64 {
+    var at: *i64 = _katachi_i64s(g.slots.ptr);
+    at[_katachi_stage_place(g, n.kind, n.name)] = 0;         # no other one can stand behind it yet
+    fl_free(n.name);
+    _katachi_record_drop(n.kind, n.value);
+    g.names.len = g.names.len - 1;
+    return 0;
 }
 fn _katachi_named_new(g: *_KatachiStage): *_KatachiNamed {
     return _katachi_buf_add(_katachi_stage_names(g), 1, sizeof(_KatachiNamed));
@@ -94,7 +147,9 @@ const _KATACHI_TAKES_MOST = 12;                      # the most arguments that a
 
 # What a call is made with. words: its arguments. list: numbers for it, and named: how many there were in the last list.
 # made: a new record, its kind and name: 0, or it isn't the stage's yet.
-struct _KatachiCallWith { n; words: i64[12]; pool: _KatachiPool; many; made; made_kind; made_name; result_kind; }
+struct _KatachiCallWith {
+    n; words: i64[_KATACHI_TAKES_MOST]; pool: _KatachiPool; many; made; made_kind; made_name; result_kind;
+}
 
 fn _katachi_with_word(w: *_KatachiCallWith, x): i64 {
     var p = w;
@@ -140,8 +195,10 @@ fn _katachi_with_list(s: *KatachiSteps, m: *KatachiMesh, g: *_KatachiStage, i, k
     var x: f64[1];
     var ok = to != 0;
     if (ok == 0) { _katachi_steps_fail(s, KATACHI_ERR_MEMORY, i, k, 0); }
+    var p = _katachi_element_first(text);
     for (var j = 0; j < n && ok == 1; j = j + 1) {
-        var one = _katachi_element(text, j);
+        var one = _katachi_element(p);
+        p = _katachi_element_next(p);
         if (one == 0) {
             _katachi_steps_fail(s, KATACHI_ERR_MEMORY, i, k, 0);
             return 0;
@@ -279,21 +336,23 @@ fn _katachi_play_step(s: *KatachiSteps, i, m: *KatachiMesh, g: *_KatachiStage): 
         }
         p = _katachi_arg_next(p, &arg);
     }
+    # The name for what it makes comes first: were it refused afterwards, the step would have been done all the same.
+    var kind = w.result_kind;
+    if (w.made != 0) { kind = w.made_kind; }
+    if (ok == 1 && w.made_name != 0) {
+        ok = _katachi_stage_name(g, kind, w.made_name, w.made);
+        if (ok == 1) { w.made = 0; } else { _katachi_steps_fail(s, KATACHI_ERR_MEMORY, i, -1, 0); }
+    }
     if (ok == 1) {
         var got = _katachi_call_it(_katachi_call_table[3 * a.call + 2], &w);
         var bad = m.error;
         if (bad == KATACHI_ERR_NONE) { bad = solids.error; }
         if (bad == KATACHI_ERR_NONE && line != 0) { bad = katachi_path_error(line); }
         if (bad != KATACHI_ERR_NONE) { _katachi_steps_fail(s, bad, i, -1, katachi_error_about(m)); }
-        elif (w.made_name != 0) {
-            var kind = w.result_kind;
-            var value = got;
-            if (w.made != 0) {
-                kind = w.made_kind;
-                value = w.made;
-            }
-            if (_katachi_stage_name(g, kind, w.made_name, value) == 1) { w.made = 0; }
-            else { _katachi_steps_fail(s, KATACHI_ERR_MEMORY, i, -1, 0); }
+        if (w.made_name != 0) {
+            var n: *_KatachiNamed = _katachi_stage_find(g, kind, w.made_name);
+            if (bad != KATACHI_ERR_NONE) { _katachi_stage_unname(g, n); }
+            elif (n.value == 0) { n.value = got; }
         }
     }
     _katachi_record_drop(w.made_kind, w.made);

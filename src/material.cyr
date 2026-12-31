@@ -99,7 +99,7 @@ fn katachi_material(m: *KatachiMesh, name: cstring, rgb, metal: f64, rough: f64)
 }
 
 # Lets material `id` be seen from both sides: for a leaf, a flag or a ground without an underside. Its faces need no
-# neighbours, so an open edge is not a mistake there.
+# neighbours, so an open edge is not a mistake there. An error code.
 fn katachi_two_sided(m: *KatachiMesh, id): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
@@ -161,14 +161,16 @@ fn katachi_glow(m: *KatachiMesh, id, rgb, strength: f64): i64 {
 }
 
 # Gives every face of `part`, or of KATACHI_ALL, the material `id`. Faces without one are written in plain light grey.
+# An error code.
 fn katachi_paint(m: *KatachiMesh, part, id): i64 {
     var from: i64[1];
     var to: i64[1];
-    if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
+    if (_katachi_among(m, part, 1, &from, &to) == 0) { return m.error; }
     if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
-    for (var i = 0; i < katachi_faces(m); i = i + 1) {
+    var first, end = _katachi_faces_of(m, part);
+    for (var i = first; i < end; i = i + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, i);
-        if (part == KATACHI_ALL || f.part == part) { f.material = id; }
+        f.material = id;
     }
     return KATACHI_ERR_NONE;
 }

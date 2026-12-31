@@ -99,7 +99,7 @@ fn _katachi_image_add(m: *KatachiMesh, bytes, len, sort): i64 {
 
 # Gives material `id` the PNG or JPEG in the `len` bytes at `bytes` as its map `map`, a KatachiMap; they are copied. The
 # material's own color, metal, roughness and glow multiply what the maps say, so 0xFFFFFF, 1.0 and 1.0 show them as they
-# are. A glow map makes the material glow as it says, unless katachi_glow has said something else.
+# are. A glow map makes the material glow as it says, unless katachi_glow has said something else. An error code.
 fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (id < 1 || id > katachi_materials(m) || map < KATACHI_COLOR_MAP || map > KATACHI_GLOW_MAP) {

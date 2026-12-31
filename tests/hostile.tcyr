@@ -1,0 +1,273 @@
+# hostile.tcyr — files and lists that somebody has made to be slow, large or misleading, and models with very many
+# parts. Each of these took minutes, gigabytes or both before 0.8.0, or sent a terminal what it obeys. A suite that is
+# too slow is stopped by the gate, so here it is enough that they end with the right answer.
+
+include "lib/bayan.cyr"
+include "lib/hashmap.cyr"
+include "lib/sakshi.cyr"
+include "lib/overflow.cyr"
+include "lib/thread_local.cyr"
+include "lib/abaco.cyr"
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "src/lib_steps.cyr"
+include "view/scene.cyr"
+include "programs/foreign.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+include "tests/lists.cyr"
+
+# Adds a text or a number to `b`.
+fn say(b: *KatachiBuf, text: cstring) { return _katachi_add_text(b, text); }
+# A number.
+fn say_int(b: *KatachiBuf, n) { return _katachi_add_int(b, n); }
+# Adds the `n` bytes at `p`.
+fn add(b: *KatachiBuf, p, n) { return assert_true(_katachi_buf_bytes(b, p, n)); }
+# Stops the suite when something it needs isn't there.
+fn assert_true(ok) {
+    if (ok == 0) { assert(0, "memory for the test itself"); }
+    return ok;
+}
+
+# ── lists ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Long lists.
+fn lists() {
+    var s: KatachiSteps;
+    var m: KatachiMesh;
+    var b: KatachiBuf;
+    var out: KatachiBuf;
+    katachi_steps_init(&s);
+    katachi_init(&m);
+    katachi_buf_init(&b);
+    katachi_buf_init(&out);
+    test_group("a list with very many numbers");
+    say(&b, "[[steps]]\ndo=\"box\"\nname=\"b\"\nwidth=1\nheight=1\ndepth=1\n");
+    say(&b, "[[steps]]\ndo=\"choose_these\"\npart=\"b\"\nwhat=\"face\"\nof=6\nname=\"c\"\nthese=[");
+    for (var i = 0; i < 200000; i = i + 1) { say(&b, "4,1,"); }
+    say(&b, "3]\n[[steps]]\ndo=\"split_chosen\"\nchoice=\"c\"\nname=\"d\"\n");
+    assert_eq(katachi_steps_read(&s, b.ptr, b.len, KATACHI_TOML), KATACHI_ERR_NONE, "is read");
+    assert_eq(katachi_steps_run(&s, &m, 0) * 100 + katachi_part_faces(&m, 2), 3, "400,001 numbers choose three faces");
+    assert_eq(katachi_steps_write(&s, KATACHI_TOML, &out), KATACHI_ERR_NONE, "it can be written");
+    out.len = 0;
+    assert_eq(katachi_steps_program(&s, &out), KATACHI_ERR_NONE, "...and as a program");
+    katachi_drop(&m);
+
+    test_group("a list with very many names");
+    b.len = 0;
+    for (var i = 0; i < 20000; i = i + 1) {
+        say(&b, "[[steps]]\ndo=\"part\"\nname=\"n");
+        # All of these are n__________ to a program, which takes letters and digits only.
+        for (var k = 0; k < 10; k = k + 1) { if (((i >> k) & 1) == 1) { say(&b, "-"); } else { say(&b, "+"); } }
+        for (var k = i / 1024; k > 0; k = k - 1) { say(&b, "."); }
+        say(&b, "\"\n");
+    }
+    assert_eq(katachi_steps_read(&s, b.ptr, b.len, KATACHI_TOML), KATACHI_ERR_NONE, "is read");
+    assert_eq(katachi_steps_run(&s, &m, 0) * 100000 + katachi_parts(&m), 20000, "20,000 parts");
+    out.len = 0;
+    assert_eq(katachi_steps_program(&s, &out), KATACHI_ERR_NONE, "and variables with as many names");
+    assert_eq(has(&out, "var n___________part1024 = "), 1, "...the last ones of which have a number");
+    katachi_drop(&m);
+
+    test_group("sliders");
+    b.len = 0;
+    for (var i = 0; i < KATACHI_MAX_SLIDERS; i = i + 1) {
+        say(&b, "[[sliders]]\nname=\"a");
+        say_int(&b, i);
+        say(&b, "\"\nvalue=0\nlow=0\nhigh=1\n");
+    }
+    assert_eq(katachi_steps_read(&s, b.ptr, b.len, KATACHI_TOML), KATACHI_ERR_NONE, "4,096 of them");
+    assert_eq(katachi_slider(&s, "more", 0.0, 0.0, 1.0, 0, 0), KATACHI_ERR_COUNT, "and no more");
+    assert_eq(katachi_params_count(katachi_steps_sliders(&s)), KATACHI_MAX_SLIDERS, "...which changes nothing");
+    katachi_buf_drop(&b);
+    katachi_buf_drop(&out);
+    return katachi_steps_drop(&s);
+}
+
+# 1 when the bytes in `b` have this text somewhere.
+fn has(b: *KatachiBuf, text: cstring): i64 {
+    var n = strlen(text);
+    for (var i = 0; i + n <= b.len; i = i + 1) { if (memeq(b.ptr + i, text, n) == 1) { return 1; } }
+    return 0;
+}
+
+# ── models ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Models with many parts, and surfaces that cross each other everywhere.
+fn models() {
+    var m: KatachiMesh;
+    katachi_init(&m);
+    test_group("very many parts in one place");
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_repeat(&m, 1, 3000, 0.0, 0.0, 0.0);
+    assert_eq(katachi_parts(&m) * 10 + found(&m, KATACHI_ALL), 30000, "3,000 boxes, which may be in each other");
+    katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_repeat(&m, 1, 300, 0.0, 0.0, 0.0);
+    katachi_apart(&m, 7);
+    assert_eq(found(&m, KATACHI_SELF_OVERLAP), 1800, "one that has to be by itself is in the way of all others");
+    katachi_drop(&m);
+
+    test_group("a surface that crosses itself everywhere");
+    katachi_part(&m, "shreds");
+    for (var i = 0; i < 6000; i = i + 1) {
+        var ids: i64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            ids[k] = katachi_vertex(&m, between(-1.0, 1.0), between(-1.0, 1.0), between(-1.0, 1.0));
+        }
+        katachi_face(&m, &ids, 3);
+    }
+    assert(found(&m, KATACHI_SELF_OVERLAP) > 5990, "nearly all of 6,000 triangles go through another one");
+    return katachi_drop(&m);
+}
+
+# ── files ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A .glb of one mesh with the `n` positions at `at`, of which `used` make triangles, in `nodes` nodes, and behind these
+# as many again as `small` says with a single triangle. The first node has the name `name`.
+fn file(b: *KatachiBuf, at: *KatachiBuf, n, used, nodes, small, name: cstring) {
+    var wide = 1;                                    # as far as the positions reach
+    if (n > 3) { wide = 150; }
+    var j: KatachiBuf;
+    var bin: KatachiBuf;
+    katachi_buf_init(&j);
+    katachi_buf_init(&bin);
+    add(&bin, at.ptr, 12 * n);
+    var up = _katachi_buf_add(&bin, 12 * n, 1);      # with normals no vertex is left out
+    for (var i = 0; i < n; i = i + 1) { store32(up + 12 * i + 8, 0x3F800000); }
+    for (var i = 0; i < used; i = i + 1) { store32(_katachi_buf_add(&bin, 4, 1), i); }
+    say(&j, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0");
+    for (var i = 1; i < nodes + small; i = i + 1) { say(&j, ","); say_int(&j, i); }
+    say(&j, "]}],\"nodes\":[{\"mesh\":0,\"name\":\"");
+    say(&j, name);
+    say(&j, "\"}");
+    for (var i = 1; i < nodes; i = i + 1) { say(&j, ",{\"mesh\":0}"); }
+    for (var i = 0; i < small; i = i + 1) { say(&j, ",{\"mesh\":1}"); }
+    say(&j, "],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":3},\"indices\":1}]},");
+    say(&j, "{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":2}]}],\"accessors\":[");
+    say(&j, "{\"bufferView\":0,\"componentType\":5126,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[");
+    say_int(&j, wide);
+    say(&j, ",");
+    say_int(&j, wide);
+    say(&j, ",0],\"count\":");
+    say_int(&j, n);
+    say(&j, "},{\"bufferView\":1,\"componentType\":5125,\"type\":\"SCALAR\",\"count\":");
+    say_int(&j, used);
+    say(&j, "},{\"bufferView\":1,\"componentType\":5125,\"type\":\"SCALAR\",\"count\":3},");
+    say(&j, "{\"bufferView\":2,\"componentType\":5126,\"type\":\"VEC3\",\"count\":");
+    say_int(&j, n);
+    say(&j, "}],");
+    say(&j, "\"bufferViews\":[{\"buffer\":0,\"byteLength\":");
+    say_int(&j, 12 * n);
+    say(&j, "},{\"buffer\":0,\"byteOffset\":");
+    say_int(&j, 24 * n);
+    say(&j, ",\"byteLength\":");
+    say_int(&j, 4 * used);
+    say(&j, "},{\"buffer\":0,\"byteOffset\":");
+    say_int(&j, 12 * n);
+    say(&j, ",\"byteLength\":");
+    say_int(&j, 12 * n);
+    say(&j, "}],\"buffers\":[{\"byteLength\":");
+    say_int(&j, bin.len);
+    say(&j, "}]}");
+    while (j.len % 4 != 0) { say(&j, " "); }
+    b.len = 0;
+    var head = _katachi_buf_add(b, 20, 1);
+    memcpy(head, "glTF", 4);
+    store32(head + 4, 2);
+    store32(head + 8, 28 + j.len + bin.len);
+    store32(head + 12, j.len);
+    memcpy(head + 16, "JSON", 4);
+    add(b, j.ptr, j.len);
+    head = _katachi_buf_add(b, 8, 1);
+    store32(head, bin.len);
+    memcpy(head + 4, "BIN\0", 4);
+    add(b, bin.ptr, bin.len);
+    katachi_buf_drop(&j);
+    return katachi_buf_drop(&bin);
+}
+
+# How many problems of `kind` the file has, or -1 when it isn't read; then `why` has the reason.
+fn problems(b: *KatachiBuf, kind, m: *KatachiMesh, why: *i64): i64 {
+    var s: KvScene;
+    var f: KfForeign;
+    var r: KatachiReport;
+    kv_init(&s);
+    katachi_drop(m);
+    why[0] = kf_read(&f, &s, m, b.ptr, b.len);
+    var n = -1;
+    if (why[0] == 0) {
+        if (kf_check(&f, &r) == KATACHI_ERR_NONE) { n = katachi_problems(&r, kind); }
+        katachi_report_drop(&r);
+    }
+    kv_drop(&s);
+    return n;
+}
+
+# Files.
+fn files() {
+    var at: KatachiBuf;
+    var b: KatachiBuf;
+    var m: KatachiMesh;
+    var why: i64[1];
+    katachi_buf_init(&at);
+    katachi_buf_init(&b);
+    katachi_init(&m);
+    test_group("a grid with whole numbers");
+    for (var x = 0; x < 150; x = x + 1) {
+        for (var y = 0; y < 150; y = y + 1) {
+            for (var k = 0; k < 6; k = k + 1) {
+                var p = _katachi_buf_add(&at, 12, 1);
+                store32(p, f32_from(f64_from(x + (k == 1 || k == 3 || k == 4))));
+                store32(p + 4, f32_from(f64_from(y + (k == 2 || k == 4 || k == 5))));
+            }
+        }
+    }
+    file(&b, &at, 135000, 135000, 1, 0, "grid");
+    assert_eq(problems(&b, KATACHI_OPEN_EDGE, &m, &why), 600, "is open all around, and nowhere else");
+    assert_eq(katachi_vertices(&m), 22801, "...as its corners are found however alike their bits are");
+
+    test_group("one large part and many small ones");
+    file(&b, &at, 135000, 135000, 1, 4000, "grid");
+    assert_eq(problems(&b, KATACHI_OPEN_EDGE, &m, &why) * 10000 + katachi_parts(&m), 126004001, "are 4,001 parts");
+
+    test_group("a small file that would be a large model");
+    file(&b, &at, 135000, 3, 200, 0, "a corner");
+    assert_eq(problems(&b, KATACHI_ALL, &m, &why), -1, "is refused: 27 million vertices for 200 triangles");
+    if (why[0] != 0) { assert_streq(why[0], "it has too many triangles or vertices to look at", "...and says why"); }
+
+    test_group("what a terminal obeys");
+    file(&b, &at, 3, 3, 1, 0, "\\u001b[31mred \\u009b1m");
+    assert_eq(problems(&b, KATACHI_OPEN_EDGE, &m, &why), 3, "a name may have it");
+    assert_eq(load8(katachi_part_name(&m, 1)), 27, "...and the part has that name");
+    katachi_drop(&m);
+    katachi_buf_drop(&at);
+    return katachi_buf_drop(&b);
+}
+
+# Which characters are told as a question mark, and how many bytes they are.
+fn controls() {
+    assert_eq(_katachi_control("\x1B[") * 10 + _katachi_control("\x7F"), 11, "escape and delete");
+    assert_eq(_katachi_control("\n") * 10 + _katachi_control("\x01"), 11, "a new line, and all others below a space");
+    assert_eq(_katachi_control("\xC2\x9B") * 10 + _katachi_control("\xC2\xA0"), 20, "U+009B, and not U+00A0");
+    var turn = _katachi_control("\xE2\x80\xAE") * 10 + _katachi_control("\xE2\x81\xA6");
+    assert_eq(turn, 33, "marks that turn a text around");
+    var others = _katachi_control("\xE2\x80\xA6") + _katachi_control("\xE2\x82\xAC");
+    assert_eq(others, 0, "but no ellipsis and no euro sign");
+    others = _katachi_control("a") + _katachi_control("\xC3\xA9") + _katachi_control("");
+    assert_eq(others, 0, "letters, and the end of a text");
+    return assert_eq(_katachi_control("\xE2") + _katachi_control("\xC2"), 0, "nothing behind the end is looked at");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    lists();
+    models();
+    files();
+    controls();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

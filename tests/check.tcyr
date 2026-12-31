@@ -219,6 +219,9 @@ fn refusals(m: *KatachiMesh) {
         }
     }
     assert(streq(katachi_problem_name(KATACHI_SHARED_EDGE), "shared_edge") == 1, "shared_edge is shared_edge");
+    var said = 0;
+    for (var k = 1; k < _KATACHI_KINDS; k = k + 1) { said = said + (strlen(katachi_problem_text(k)) > 10); }
+    assert_eq(said, _KATACHI_KINDS - 1, "each kind has a text");
     return 0;
 }
 
@@ -239,6 +242,8 @@ fn main() {
     katachi_check(&m, &r);
     assert_eq(katachi_problems(&r, KATACHI_OPEN_EDGE), 160, "160 open edges are counted");
     assert_eq(katachi_problems_kept(&r), KATACHI_MAX_KEPT, "...and 100 kept");
+    var none = katachi_problem(&r, KATACHI_MAX_KEPT) + katachi_problem(&r, -1);
+    assert(none == 0 && katachi_problem(&r, 99) != 0, "...the last of which is number 99");
     katachi_report_drop(&r);
     katachi_drop(&m);
     var steps = 0;

@@ -25,7 +25,8 @@ const _KATACHI_PLACES = 153;
 const _KATACHI_ROW = 72;                             # a triangle: 3 corners of 3 f64
 
 # Says where a table's viewer stands: on one side of the model, KATACHI_FRONT, KATACHI_BACK, KATACHI_LEFT or
-# KATACHI_RIGHT, `distance` from the origin, up to `side` further left or right, and from `low` to `high` above it.
+# KATACHI_RIGHT, `distance` from the origin, up to `side` further left or right, and from `low` to `high` above it. An
+# error code.
 fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, side: f64, low: f64, high: f64): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     var ok = from >= KATACHI_FRONT && from <= KATACHI_RIGHT && distance > 0.0 && side >= 0.0 && low <= high;
@@ -44,7 +45,7 @@ fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, side: f64, low: f64, 
 }
 
 # Sets a table's units: `step` metres to one unit, and a texture of `texels` by `texels`. Without it a unit is a
-# millimetre and the texture 256 wide.
+# millimetre and the texture 256 wide. An error code.
 fn katachi_table_units(m: *KatachiMesh, step: f64, texels): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (_katachi_length(m, step) == 0) { return m.error; }
@@ -55,7 +56,7 @@ fn katachi_table_units(m: *KatachiMesh, step: f64, texels): i64 {
 }
 
 # Says that `part` is shown in place of `other` and never with it, like two poses of a figure. A table has both, and
-# they may lie in each other.
+# they may lie in each other. An error code.
 fn katachi_instead(m: *KatachiMesh, part, other): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (_katachi_is_part(m, part) == 0 || _katachi_is_part(m, other) == 0 || other >= part) {
@@ -539,7 +540,7 @@ fn katachi_table(m: *KatachiMesh, title: cstring, out: *KatachiBuf, told: *Katac
     return _katachi_fail(m, bad, 0, -1);
 }
 
-# Writes `m` as a table to the file `path`. The file is replaced whole or not at all.
+# Writes `m` as a table to the file `path`. The file is replaced whole or not at all. An error code.
 fn katachi_save_table(m: *KatachiMesh, title: cstring, path: cstring, told: *KatachiTable): i64 {
     var out: KatachiBuf;
     katachi_buf_init(&out);

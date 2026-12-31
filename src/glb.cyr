@@ -150,6 +150,7 @@ fn _katachi_put_bound(g: *_KatachiGlb, b: *KatachiBuf, p, n, sign): i64 {
 # The number in this primitive of the vertex that corner `i` needs: one made before for the same mesh vertex when all
 # its numbers agree, else a new one. `heads` has the newest one of each mesh vertex, plus 1, and `chain` the one before.
 fn _katachi_point(g: *_KatachiGlb, m: *KatachiMesh, i, side: f64, normals, heads: *i64): i64 {
+    if (g.failed == 1) { return 0; }                 # one of the three lists below may be shorter than the others
     var points: *KatachiBuf = _katachi_glb_buf(g, offsetof(_KatachiGlb, points));
     var chain: *KatachiBuf = _katachi_glb_buf(g, offsetof(_KatachiGlb, chain));
     var c: *_KatachiCorner = _katachi_corner_at(m, i);
@@ -731,7 +732,7 @@ fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, ex
     return _katachi_fail(m, bad, 0, -1);
 }
 
-# Writes `m` to the file `path`. The file is replaced whole or not at all.
+# Writes `m` to the file `path`. The file is replaced whole or not at all. An error code.
 fn katachi_save(m: *KatachiMesh, path: cstring, told: *KatachiSummary): i64 {
     var out: KatachiBuf;
     katachi_buf_init(&out);

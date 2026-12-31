@@ -38,11 +38,23 @@ fn refused(m: *KatachiMesh, code, before, what: cstring) {
     return 0;
 }
 
+# The largest that a model may be. Nothing is allocated for it: what is too large is refused before.
+fn limits() {
+    test_group("limits");
+    var b: KatachiBuf;
+    katachi_buf_init(&b);
+    assert_eq(_katachi_buf_room(&b, 22369622, sizeof(_KatachiCorner)), 0, "22,369,622 corners are more than 1 GB");
+    assert_eq(_katachi_buf_room(&b, 0x7FFFFFFFFFFFFFFF, 8) + _katachi_buf_room(&b, -1, 8), 0, "nor any other number");
+    assert_eq(_katachi_words(1073741825) + _katachi_words(-1), 0, "nor so many words");
+    return assert_eq(b.ptr + b.len + b.cap, 0, "...and nothing is there afterwards");
+}
+
 # Runs the suite.
 fn main() {
     begin();
     var m: KatachiMesh;
 
+    limits();
     test_group("a part made by hand");
     start(&m);
     assert_eq(katachi_error(&m), KATACHI_ERR_NONE, "no error");

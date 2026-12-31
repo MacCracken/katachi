@@ -150,6 +150,11 @@ fn main() {
     katachi_seen_from(&m, KATACHI_FRONT, 5.0, 1.0, 0.0, 0.0);
     assert_eq(katachi_table(&m, "2 boxes", &out, 0), KATACHI_ERR_NAME, "a title that can't begin a name");
     katachi_drop(&m);
+    katachi_box(&m, "box", 1.0, 1.0, 1.0);
+    katachi_seen_from(&m, KATACHI_FRONT, 5.0, 1.0, 0.0, 0.0);
+    var nowhere = "/nowhere/at/all.cyr";
+    assert_eq(katachi_save_table(&m, "box", nowhere, 0), KATACHI_ERR_FILE, "a folder that isn't there");
+    katachi_drop(&m);
     katachi_sphere(&m, "ball", 1.0, 64, 32);
     katachi_seen_from(&m, KATACHI_FRONT, 9.0, 0.0, 0.0, 0.0);
     assert_eq(katachi_table(&m, "ball", &out, 0), KATACHI_ERR_COUNT, "more triangles than a table may have");

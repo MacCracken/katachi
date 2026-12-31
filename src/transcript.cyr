@@ -5,11 +5,14 @@
 # Things are called in it by the name that they have in the list and by what they are: the part `cup` is cup_part. A
 # name with other letters than those of a program gets _ for each.
 
-# What the program is written with. out: where to. s: the list. names: what steps have made so far, with the address of
-# the variable's name as the value. failed: 1 when memory was refused.
-struct _KatachiScribe { out: *KatachiBuf; s: *KatachiSteps; stage: _KatachiStage; failed; }
+# What the program is written with. out: where to. s: the list. stage: what steps have made so far, with the address of
+# the variable's name as the value. taken: the names of variables, each with the last number that was put behind it.
+# failed: 1 when memory was refused.
+struct _KatachiScribe { out: *KatachiBuf; s: *KatachiSteps; stage: _KatachiStage; taken: _KatachiStage; failed; }
 
 fn _katachi_scribe_stage(w: *_KatachiScribe): *_KatachiStage { var p = w; return p + offsetof(_KatachiScribe, stage); }
+
+fn _katachi_scribe_taken(w: *_KatachiScribe): *_KatachiStage { var p = w; return p + offsetof(_KatachiScribe, taken); }
 
 fn _katachi_say_to(w: *_KatachiScribe, text: cstring): i64 {
     if (_katachi_add_text(w.out, text) == 0) { w.failed = 1; }
@@ -137,19 +140,17 @@ fn _katachi_variable(w: *_KatachiScribe, kind, name: cstring): i64 {
     memcpy(t + at, ends, strlen(ends) + 1);
     at = at + strlen(ends);
     # Two names can look the same now. Then the second one gets a number.
-    var g: *_KatachiStage = _katachi_scribe_stage(w);
-    var names: *KatachiBuf = _katachi_stage_names(g);
-    var count = 1;
-    var i = 0;
-    while (i < names.len) {
-        var b: *_KatachiNamed = _katachi_named(g, i);
-        i = i + 1;
-        if (streq(b.value, t) == 0) { continue; }
-        count = count + 1;
-        fmt_int_buf(count, t + at);
-        i = 0;
+    var g: *_KatachiStage = _katachi_scribe_taken(w);
+    var b: *_KatachiNamed = _katachi_stage_find(g, 0, t);
+    if (b != 0) {
+        while (_katachi_stage_find(g, 0, t) != 0) {
+            b.value = b.value + 1;
+            fmt_int_buf(b.value, t + at);
+        }
     }
-    return t;
+    if (_katachi_stage_name(g, 0, t, 1) == 1) { return t; }
+    fl_free(t);
+    return 0;
 }
 
 # Notes that nothing of that name is there, which no program can be written for.
@@ -240,8 +241,10 @@ fn _katachi_say_list(w: *_KatachiScribe, i, k, a: *KatachiArg, text): i64 {
     if (a.kind == KATACHI_ARG_NUMBERS) { _katachi_say_to(w, ": f64["); } else { _katachi_say_to(w, ": i64["); }
     if (_katachi_add_int(w.out, n + (n == 0)) == 0) { w.failed = 1; }
     _katachi_say_to(w, "];\n");
+    var p = _katachi_element_first(text);
     for (var j = 0; j < n; j = j + 1) {
-        var one = _katachi_element(text, j);
+        var one = _katachi_element(p);
+        p = _katachi_element_next(p);
         if (one == 0) {
             w.failed = 1;
             return 1;
@@ -422,7 +425,10 @@ fn katachi_steps_program(s: *KatachiSteps, out: *KatachiBuf): i64 {
     var solids = _katachi_uses_solids(s);
     if (solids == 1) { _katachi_say_to(&w, "    var solids: KatachiSolids;\n    katachi_solid_init(&solids);\n"); }
     var ok = 1;
-    for (var i = 0; i < katachi_steps_count(s) && ok == 1; i = i + 1) { ok = _katachi_say_step(&w, i); }
+    for (var i = 0; i < katachi_steps_count(s) && ok == 1 && w.failed == 0; i = i + 1) {
+        ok = _katachi_say_step(&w, i);
+        if (w.failed == 1) { _katachi_steps_begin(s); }              # what fails for want of memory is no other error
+    }
     var g: *_KatachiStage = _katachi_scribe_stage(&w);
     var names: *KatachiBuf = _katachi_stage_names(g);
     for (var i = 0; i < names.len; i = i + 1) {
@@ -441,6 +447,7 @@ fn katachi_steps_program(s: *KatachiSteps, out: *KatachiBuf): i64 {
     _katachi_say_quote(&w, title);
     _katachi_say_to(&w, ", &declare, &build);\nsys_exit_group(r);\n");
     _katachi_stage_drop(g);
+    _katachi_stage_drop(_katachi_scribe_taken(&w));
     if (w.failed == 1) { _katachi_steps_fail(s, KATACHI_ERR_MEMORY, -1, -1, 0); }
     return s.error;
 }

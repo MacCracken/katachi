@@ -154,7 +154,7 @@ fn katachi_uv_flat(m: *KatachiMesh, part, axis): i64 {
 }
 
 # Lays the texture on each face of `part` straight from the side it looks to most, `size` metres to one width of the
-# texture. It repeats, and the right way around on every side: for wood, stone and the like.
+# texture. It repeats, and the right way around on every side: for wood, stone and the like. An error code.
 fn katachi_uv_box(m: *KatachiMesh, part, size: f64): i64 {
     var from: i64[1];
     var to: i64[1];

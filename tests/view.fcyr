@@ -2,6 +2,7 @@
 # never crashes, never reads past the end and never leaves memory behind.
 
 include "src/lib.cyr"
+include "lib/hashmap.cyr"
 include "view/scene.cyr"
 include "view/edges.cyr"
 include "view/camera.cyr"

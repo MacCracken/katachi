@@ -83,7 +83,7 @@ fn _katachi_add_point(p: *KatachiPath, x: f64, y: f64, z: f64, smooth, curved): 
     return KATACHI_ERR_NONE;
 }
 
-# A straight line to (x, y), or the first point of a loop: a corner.
+# A straight line to (x, y), or the first point of a loop: a corner. An error code.
 fn katachi_path_to(p: *KatachiPath, x: f64, y: f64): i64 { return _katachi_add_point(p, x, y, 0.0, 0, 0); }
 
 # The same in space, for a way.
@@ -95,8 +95,8 @@ fn _katachi_bezier(a: f64, b: f64, c: f64, d: f64, t: f64): f64 {
     return a * s * s * s + 3.0 * b * s * s * t + 3.0 * c * s * t * t + d * t * t * t;
 }
 
-# A curve in `steps` straight lines from the last point to (x, y, z): a cubic Bézier curve. It leaves towards
-# (ax, ay, az) and arrives from (bx, by, bz).
+# A curve in `steps` straight lines from the last point to (x, y, z): a cubic Bézier curve. It leaves towards (ax, ay,
+# az) and arrives from (bx, by, bz). An error code.
 fn katachi_path_curve3(p: *KatachiPath, ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64, x: f64, y: f64, z: f64,
   steps): i64 {
     if (p.error != KATACHI_ERR_NONE) { return p.error; }
@@ -120,7 +120,7 @@ fn katachi_path_curve(p: *KatachiPath, ax: f64, ay: f64, bx: f64, by: f64, x: f6
     return katachi_path_curve3(p, ax, ay, 0.0, bx, by, 0.0, x, y, 0.0, steps);
 }
 
-# Lets the light flow over the last point, for lines that meet without a corner.
+# Lets the light flow over the last point, for lines that meet without a corner. An error code.
 fn katachi_path_smooth(p: *KatachiPath): i64 {
     if (p.error != KATACHI_ERR_NONE) { return p.error; }
     if (katachi_path_points(p) == 0) { return _katachi_path_fail(p, KATACHI_ERR_COUNT); }
@@ -129,7 +129,7 @@ fn katachi_path_smooth(p: *KatachiPath): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Closes the loop: the points that follow draw a hole.
+# Closes the loop: the points that follow draw a hole. An error code.
 fn katachi_path_hole(p: *KatachiPath): i64 {
     if (p.error != KATACHI_ERR_NONE) { return p.error; }
     var l = _katachi_loop_count(p);
@@ -141,7 +141,7 @@ fn katachi_path_hole(p: *KatachiPath): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# A rectangle around (x, y).
+# A rectangle around (x, y). An error code.
 fn katachi_path_rectangle(p: *KatachiPath, x: f64, y: f64, width: f64, height: f64): i64 {
     if (!(width > 0.0) || !(height > 0.0)) { return _katachi_path_fail(p, KATACHI_ERR_SIZE); }
     katachi_path_to(p, x - width / 2.0, y - height / 2.0);
@@ -150,7 +150,7 @@ fn katachi_path_rectangle(p: *KatachiPath, x: f64, y: f64, width: f64, height: f
     return katachi_path_to(p, x - width / 2.0, y + height / 2.0);
 }
 
-# A circle around (x, y), of `segments` straight lines.
+# A circle around (x, y), of `segments` straight lines. An error code.
 fn katachi_path_circle(p: *KatachiPath, x: f64, y: f64, radius: f64, segments): i64 {
     if (!(radius > 0.0)) { return _katachi_path_fail(p, KATACHI_ERR_SIZE); }
     if (segments < 3 || segments > KATACHI_MAX_SEGMENTS) { return _katachi_path_fail(p, KATACHI_ERR_COUNT); }

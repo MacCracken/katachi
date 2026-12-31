@@ -55,10 +55,10 @@ fn kt_usage(title: cstring): i64 {
 fn kt_failed(about: cstring, what: cstring): i64 {
     _katachi_warn("katachi: ");
     if (about != 0) {
-        _katachi_warn(about);
+        _katachi_tell(about, 1);
         _katachi_warn(": ");
     }
-    _katachi_warn(what);
+    _katachi_tell(what, 1);
     _katachi_warn("\n");
     return 1;
 }
@@ -190,8 +190,10 @@ fn kt_check(path: cstring): i64 {
         if (streq(word, "--json") == 1) { json = 1; }
         elif (streq(word, "--triangles") == 1 && i + 1 < argc()) {
             i = i + 1;
-            most = atoi(argv(i));
-            if (_katachi_number_ok(argv(i)) == 0 || most < 1) { return kt_usage(0); }
+            if (_katachi_number_ok(argv(i)) == 0) { return kt_usage(0); }
+            var x: f64 = f64_parse(argv(i));         # 1e6 is a million, too
+            if (_katachi_whole(x) == 0 || x < 1.0) { return kt_usage(0); }
+            most = f64_to(x);
         }
         elif (word != path) { return kt_usage(0); }
         i = i + 1;
@@ -231,8 +233,9 @@ fn kt_run(m: *KatachiMesh, p: *KatachiParams): i64 { return katachi_steps_run(kt
 
 # katachi program and katachi convert: the exit code.
 fn kt_rewrite(from: cstring, to: cstring, program): i64 {
-    if (load8(to) == 45) { return kt_usage(0); }
-    if (program == 0 && katachi_steps_format(to) < 0) { return kt_usage(0); }
+    # A list isn't written over by a program, or by itself without its comments.
+    if (load8(to) == 45 || streq(from, to) == 1) { return kt_usage(0); }
+    if ((katachi_steps_format(to) < 0) != program) { return kt_usage(0); }
     if (kt_load(from) == 0) { return 1; }
     var bad = KATACHI_ERR_NONE;
     if (program == 1) {
@@ -284,6 +287,12 @@ fn main(): i64 {
         elif (streq(command, "check") == 1) { return kt_check(argv(i)); }
     }
     if (file == 0) { return kt_usage(0); }
+    # Two of them: the second one is where a model would go, which is no list.
+    for (var i = file + 1; i < argc(); i = i + 1) {
+        var before = argv(i - 1);
+        if (streq(before, "--set") == 1 || streq(before, "--images") == 1) { continue; }
+        if (katachi_steps_format(argv(i)) >= 0) { return kt_usage(0); }
+    }
     if (kt_load(argv(file)) == 0) { return 1; }
     var title = argv(file);
     var s: *KatachiSteps = kt_list();

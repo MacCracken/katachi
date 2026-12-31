@@ -4,24 +4,6 @@
 # 3 × 4 matrix, a row being (a, b, c, d) in a·x + b·y + c·z + d. Right angles are exact: a quarter turn only swaps and
 # negates numbers.
 
-# Checks `part`, and gives the first vertex of what it names at `from` and the one after the last at `to`: 1 or 0.
-fn _katachi_range(m: *KatachiMesh, part, from: *i64, to: *i64): i64 {
-    if (m.error != KATACHI_ERR_NONE) { return 0; }
-    if (part == KATACHI_ALL) {
-        from[0] = 0;
-        to[0] = katachi_vertices(m);
-        return 1;
-    }
-    if (_katachi_is_part(m, part) == 0) {
-        _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
-        return 0;
-    }
-    var p: *_KatachiPart = _katachi_part_at(m, part);
-    from[0] = p.first_vertex;
-    to[0] = p.first_vertex + p.vertices;
-    return 1;
-}
-
 # The parts among which are those that `part` concerns (_katachi_concerns), from the first to the last: 1, or 0 with an
 # error noted when there is none.
 fn _katachi_among(m: *KatachiMesh, part, alone, from: *i64, to: *i64): i64 {

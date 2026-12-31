@@ -91,6 +91,27 @@ fn kept_as(call: cstring, key: cstring, text: cstring, want: cstring): i64 {
     return is;
 }
 
+# 1 when a picture can be at all of these places, each of which ends with |, or with `can` 0 at none of them.
+fn places(list: cstring, can) {
+    var ok = 1;
+    var one: u8[32];
+    var n = 0;
+    for (var i = 0; load8(list + i) != 0; i = i + 1) {
+        store8(&one + n, load8(list + i));
+        n = n + 1;
+        if (load8(list + i) != 124) { continue; }
+        store8(&one + n - 1, 0);
+        var want = 0;
+        if (can == 1) { want = &one; }
+        if (kept_as("map_file", "file", &one, want) == 0) {
+            ok = 0;
+            println(&one);
+        }
+        n = 0;
+    }
+    return ok;
+}
+
 # What a step takes.
 fn arguments() {
     test_group("what a step takes");
@@ -114,17 +135,14 @@ fn arguments() {
     assert_eq(kept_as("path", "name", "a, b", 0), 1, "an outline is named in lists, so without a comma");
     assert_eq(kept_as("box", "off", "n > 3", "n > 3") + kept_as("box", "note", "two\nlines", "two\nlines"), 2,
       "every step");
-    var paths: i64[12];
-    paths[0] = "/etc/passwd"; paths[1] = "../secret.png"; paths[2] = "a/../../b.png"; paths[3] = "a/..";
-    paths[4] = "C:\\x.png"; paths[5] = "\\\\host\\x.png"; paths[6] = "..";
-    paths[7] = "a.png"; paths[8] = "a/b.png"; paths[9] = "a..b/c..png"; paths[10] = "./a.png"; paths[11] = "...";
-    var right = 0;
-    for (var i = 0; i < 12; i = i + 1) {
-        var want = paths[i];
-        if (i < 7) { want = 0; }
-        right = right + kept_as("map_file", "file", paths[i], want);
-    }
-    assert_eq(right, 12, "a picture lies in the folder or below it");
+    # Those in the first line lead somewhere else, on Windows if not everywhere, and the others are in the folder.
+    var outside = "/etc/passwd|../secret.png|a/../../b.png|a/..|C:\\x.png|\\\\host\\x.png|..|a\\b.png|x.png:y|...|"
+        + ".. /x.png|a./x.png|x.png.|x.png |con|"
+        + "Aux.png|a/NUL|com1.jpg|LPT9|conin$|CONOUT$|con .png|nul/x.png|";
+    var inside = "a.png|a/b.png|a..b/c..png|./a.png|a//b.png|console.png|"
+        + "com10.png|com.png|nulls/x.png|lpt.png|a con.png|.png|";
+    assert_eq(places(outside, 0), 1, "a picture isn't looked for outside of the folder");
+    assert_eq(places(inside, 1), 1, "...but in it and below it");
 
     test_group("the table of calls");
     var arg: KatachiArg;
@@ -269,6 +287,7 @@ fn fails(more: cstring, code, want: cstring): i64 {
     var right = katachi_steps_read(&s, text.ptr, text.len, KATACHI_CYML) == 0;
     right = right && katachi_steps_run(&s, &m, 0) == code && katachi_error(&m) == code && katachi_parts(&m) == 1;
     right = right && explained(&s, want) == 1;
+    if (memeq(want, "step ", 5) == 1) { right = right && katachi_steps_error_step(&s) + 1 == atoi(want + 5); }
     katachi_buf_drop(&text);
     katachi_drop(&m);
     katachi_steps_drop(&s);
@@ -308,7 +327,8 @@ fn mistakes() {
       "a part that was taken away");
     assert_eq(fails("[[entries]]\ndo = \"path\"\nname = \"o\"\n[[entries]]\ndo = \"path_smooth\"\npath = \"o\"\n",
         KATACHI_ERR_COUNT,
-        "step 3, path_smooth: too few or too many segments, rings or sides"), 1, "an outline without a point");
+        "step 3, path_smooth: too few or too many, such as of segments, sides, copies or sliders"), 1,
+      "an outline without a point");
     assert_eq(fails("[[entries]]\ndo = \"solid_sphere\"\nname = \"o\"\nradius = 0\n", KATACHI_ERR_SIZE,
         "step 2, solid_sphere: a size, angle or position is not finite, not above zero, or too large"), 1, "a solid");
     assert_eq(fails("[[entries]]\ndo = \"path\"\nname = \"o\"\n[[entries]]\ndo = \"loft\"\nname = "
@@ -458,6 +478,25 @@ fn files() {
     return katachi_steps_drop(&s);
 }
 
+# The table of calls has room for all of them, and no function takes more than a step can hand to it.
+fn table() {
+    test_group("the table of calls");
+    assert(katachi_calls() > 120 && katachi_calls() < _KATACHI_CALLS_MOST, "there is room for more");
+    var most = 0;
+    for (var i = 0; i < katachi_calls(); i = i + 1) {
+        var a: KatachiArg;
+        var n = 0;
+        var p = _katachi_arg_next(_katachi_call_takes(i), &a);
+        while (p != 0) {
+            n = n + a.given;
+            p = _katachi_arg_next(p, &a);
+        }
+        if (n > most) { most = n; }
+        if (katachi_call_find(katachi_call_name(i)) != i) { most = 1000; }   # two with one name
+    }
+    return assert_eq(most, 11, "a curve in space takes most, and each name is there once");
+}
+
 # 1 when the bytes in `b` have this text somewhere.
 fn holds(b: *KatachiBuf, text: cstring): i64 {
     var n = strlen(text);
@@ -559,6 +598,7 @@ fn main() {
     var before = fl_live_count();
     arguments();
     runs();
+    table();
     left_out();
     mistakes();
     files();

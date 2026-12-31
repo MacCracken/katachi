@@ -152,14 +152,14 @@ fn katachi_solid_sphere(s: *KatachiSolids, radius: f64): i64 {
     return _katachi_solid_add(s, _KATACHI_BALL, radius, 0.0, 0.0, radius);
 }
 
-# A box around the origin.
+# A box around the origin. Its number, or 0.
 fn katachi_solid_box(s: *KatachiSolids, width: f64, height: f64, depth: f64): i64 {
     if (_katachi_solid_length(s, width) == 0 || _katachi_solid_length(s, height) == 0) { return 0; }
     if (_katachi_solid_length(s, depth) == 0) { return 0; }
     return _katachi_solid_add(s, _KATACHI_BLOCK, width / 2.0, height / 2.0, depth / 2.0, width + height + depth);
 }
 
-# A rod along Y with half a ball at each end, `length` long with both of them.
+# A rod along Y with half a ball at each end, `length` long with both of them. Its number, or 0.
 fn katachi_solid_capsule(s: *KatachiSolids, radius: f64, length: f64): i64 {
     if (_katachi_solid_length(s, radius) == 0 || _katachi_solid_length(s, length) == 0) { return 0; }
     if (length < 2.0 * radius) {
@@ -169,7 +169,7 @@ fn katachi_solid_capsule(s: *KatachiSolids, radius: f64, length: f64): i64 {
     return _katachi_solid_add(s, _KATACHI_PILL, radius, length / 2.0 - radius, 0.0, length);
 }
 
-# A ring around Y: `radius` is that of the middle of its tube, and `tube` the tube's own.
+# A ring around Y: `radius` is that of the middle of its tube, and `tube` the tube's own. Its number, or 0.
 fn katachi_solid_torus(s: *KatachiSolids, radius: f64, tube: f64): i64 {
     if (_katachi_solid_length(s, radius) == 0 || _katachi_solid_length(s, tube) == 0) { return 0; }
     if (tube >= radius) {
@@ -246,7 +246,7 @@ fn _katachi_solid_outline(s: *KatachiSolids, p: *KatachiPath, out: *KatachiPath)
     return ok;
 }
 
-# The outline as a plate `depth` thick, half of it before and half behind the X–Y plane.
+# The outline as a plate `depth` thick, half of it before and half behind the X–Y plane. Its number, or 0.
 fn katachi_solid_extrude(s: *KatachiSolids, outline: *KatachiPath, depth: f64): i64 {
     if (s.error != KATACHI_ERR_NONE || _katachi_solid_length(s, depth) == 0) { return 0; }
     var o: KatachiPath;
@@ -258,7 +258,7 @@ fn katachi_solid_extrude(s: *KatachiSolids, outline: *KatachiPath, depth: f64): 
     return made;
 }
 
-# What the outline becomes when it is turned around Y. It lies at X = 0 or to the right of it.
+# What the outline becomes when it is turned around Y. It lies at X = 0 or to the right of it. Its number, or 0.
 fn katachi_solid_lathe(s: *KatachiSolids, outline: *KatachiPath): i64 {
     if (s.error != KATACHI_ERR_NONE) { return 0; }
     var o: KatachiPath;
@@ -277,6 +277,7 @@ fn katachi_solid_lathe(s: *KatachiSolids, outline: *KatachiPath): i64 {
 }
 
 # A cone along Y around the origin, or what is left of one: `bottom` and `top` are its radii, and one of them may be 0.
+# Its number, or 0.
 fn katachi_solid_cone(s: *KatachiSolids, bottom: f64, top: f64, height: f64): i64 {
     if (s.error != KATACHI_ERR_NONE || _katachi_solid_length(s, height) == 0) { return 0; }
     if (!(bottom >= 0.0 && top >= 0.0) || _katachi_solid_length(s, bottom + top) == 0) {
@@ -294,7 +295,7 @@ fn katachi_solid_cone(s: *KatachiSolids, bottom: f64, top: f64, height: f64): i6
     return made;
 }
 
-# A cylinder along Y around the origin.
+# A cylinder along Y around the origin. Its number, or 0.
 fn katachi_solid_cylinder(s: *KatachiSolids, radius: f64, height: f64): i64 {
     if (_katachi_solid_length(s, radius) == 0) { return 0; }
     return katachi_solid_cone(s, radius, radius, height);
@@ -343,23 +344,24 @@ fn _katachi_solid_of(s: *KatachiSolids, kind, a, b, x: f64, soft: f64): i64 {
 }
 
 # `a` and `b` as one. With `soft` above 0 they flow into each other: where they meet the blend begins `soft` metres
-# before the edge, and adds up to a quarter of that.
+# before the edge, and adds up to a quarter of that. Its number, or 0.
 fn katachi_solid_join(s: *KatachiSolids, a, b, soft: f64): i64 {
     return _katachi_solid_of(s, _KATACHI_JOIN, a, b, 0.0, soft);
 }
 
-# `a` without what is in `b`. `soft` takes the edge off that comes of it.
+# `a` without what is in `b`. `soft` takes the edge off that comes of it. Its number, or 0.
 fn katachi_solid_cut(s: *KatachiSolids, a, b, soft: f64): i64 {
     return _katachi_solid_of(s, _KATACHI_CUT, a, b, 0.0, soft);
 }
 
-# What is in `a` and in `b`. `soft` takes the edge off that comes of it.
+# What is in `a` and in `b`. `soft` takes the edge off that comes of it. Its number, or 0.
 fn katachi_solid_common(s: *KatachiSolids, a, b, soft: f64): i64 {
     return _katachi_solid_of(s, _KATACHI_COMMON, a, b, 0.0, soft);
 }
 
 # `a` with everything that is nearer than `by` metres: its edges become round. Less than 0 takes as much away, and edges
-# stay sharp. For shapes and what was joined of them that is exact. After a cut its sharp edges stay sharp.
+# stay sharp. For shapes and what was joined of them that is exact. After a cut its sharp edges stay sharp. Its number,
+# or 0.
 fn katachi_solid_grow(s: *KatachiSolids, a, by: f64): i64 {
     if (by == 0.0) {
         _katachi_solid_fail(s, KATACHI_ERR_SIZE);
@@ -368,7 +370,7 @@ fn katachi_solid_grow(s: *KatachiSolids, a, by: f64): i64 {
     return _katachi_solid_of(s, _KATACHI_GROW, a, 0, by, 0.0);
 }
 
-# Only the outermost `wall` metres of `a`. There is no way in before something cuts it open.
+# Only the outermost `wall` metres of `a`. There is no way in before something cuts it open. Its number, or 0.
 fn katachi_solid_hollow(s: *KatachiSolids, a, wall: f64): i64 {
     if (s.error != KATACHI_ERR_NONE || _katachi_solid_length(s, wall) == 0) { return 0; }
     return _katachi_solid_of(s, _KATACHI_HOLLOW, a, 0, wall, 0.0);
@@ -394,7 +396,7 @@ fn katachi_solid_move(s: *KatachiSolids, i, x: f64, y: f64, z: f64): i64 {
 }
 
 # Turns it by `degrees` about an axis through the origin, KATACHI_X, KATACHI_Y or KATACHI_Z: counter-clockwise for
-# someone the axis points at.
+# someone the axis points at. An error code.
 fn katachi_solid_turn(s: *KatachiSolids, i, axis, degrees: f64): i64 {
     if (_katachi_solid_known(s, i) == 0) { return s.error; }
     if (_katachi_near(degrees) == 0 || axis < KATACHI_X || axis > KATACHI_Z) {
@@ -422,7 +424,7 @@ fn katachi_solid_turn(s: *KatachiSolids, i, axis, degrees: f64): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Makes it `times` as large, from the origin.
+# Makes it `times` as large, from the origin. An error code.
 fn katachi_solid_scale(s: *KatachiSolids, i, times: f64): i64 {
     if (_katachi_solid_known(s, i) == 0) { return s.error; }
     var f: *f64 = _katachi_solid_frame(s, i);
@@ -433,7 +435,7 @@ fn katachi_solid_scale(s: *KatachiSolids, i, times: f64): i64 {
 }
 
 # Gives every shape that it is made of the material `id` of the mesh it will become part of. A face has that of the
-# shape whose surface it lies on; in a blend, of the nearer one. 0 is for none.
+# shape whose surface it lies on; in a blend, of the nearer one. 0 is for none. An error code.
 fn katachi_solid_paint(s: *KatachiSolids, i, id): i64 {
     if (_katachi_solid_known(s, i) == 0) { return s.error; }
     if (id < 0) { return _katachi_solid_fail(s, KATACHI_ERR_MATERIAL); }

@@ -357,7 +357,7 @@ fn katachi_steps_format(path: cstring): i64 {
     return -1;
 }
 
-# Reads a list from the file `path`, whose name ends with .cyml or .toml, as katachi_steps_read does.
+# Reads a list from the file `path`, whose name ends with .cyml or .toml, as katachi_steps_read does. An error code.
 fn katachi_steps_load(s: *KatachiSteps, path: cstring): i64 {
     katachi_steps_drop(s);
     var format = katachi_steps_format(path);
@@ -393,16 +393,16 @@ fn _katachi_write_text(out: *KatachiBuf, text): i64 {
     for (var i = 0; load8(text + i) != 0; i = i + 1) {
         var c = load8(text + i);
         if (c >= 32 && c != 34 && c != 92 && c != 127) {
-            ok = _katachi_buf_bytes(out, text + i, 1);
+            ok = ok * _katachi_buf_bytes(out, text + i, 1);
             continue;
         }
-        if (c == 34) { ok = _katachi_add_text(out, "\\\""); }
-        elif (c == 92) { ok = _katachi_add_text(out, "\\\\"); }
-        elif (c == 10) { ok = _katachi_add_text(out, "\\n"); }
-        elif (c == 9) { ok = _katachi_add_text(out, "\\t"); }
+        if (c == 34) { ok = ok * _katachi_add_text(out, "\\\""); }
+        elif (c == 92) { ok = ok * _katachi_add_text(out, "\\\\"); }
+        elif (c == 10) { ok = ok * _katachi_add_text(out, "\\n"); }
+        elif (c == 9) { ok = ok * _katachi_add_text(out, "\\t"); }
         else {
             var hex = "0123456789ABCDEF";
-            ok = _katachi_add_text(out, "\\u00");
+            ok = ok * _katachi_add_text(out, "\\u00");
             ok = ok * _katachi_buf_bytes(out, hex + (c >> 4), 1) * _katachi_buf_bytes(out, hex + (c & 15), 1);
         }
     }
@@ -445,12 +445,14 @@ fn _katachi_write_value(out: *KatachiBuf, kind, text): i64 {
         return _katachi_write_text(out, text);
     }
     var ok = _katachi_add_text(out, "[");
-    for (var i = 0; i < _katachi_elements(text); i = i + 1) {
-        var one = _katachi_element(text, i);
+    var p = _katachi_element_first(text);
+    while (p != 0) {
+        var one = _katachi_element(p);
         if (one == 0) { return 0; }
-        if (i > 0) { _katachi_add_text(out, ", "); }
+        p = _katachi_element_next(p);
         if (kind == KATACHI_ARG_PATHS) { ok = ok * _katachi_write_text(out, one); }
         else { ok = ok * _katachi_write_number(out, one); }
+        if (p != 0) { ok = ok * _katachi_add_text(out, ", "); }
         fl_free(one);
     }
     return _katachi_add_text(out, "]") * ok;
@@ -458,9 +460,8 @@ fn _katachi_write_value(out: *KatachiBuf, kind, text): i64 {
 
 # Adds `key = ` and the value, on a line of its own.
 fn _katachi_write_pair(out: *KatachiBuf, key: cstring, kind, text): i64 {
-    _katachi_add_text(out, key);
-    _katachi_add_text(out, " = ");
-    var ok = _katachi_write_value(out, kind, text);
+    var ok = _katachi_add_text(out, key) * _katachi_add_text(out, " = ");
+    ok = ok * _katachi_write_value(out, kind, text);
     return _katachi_add_text(out, "\n") * ok;
 }
 

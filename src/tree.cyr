@@ -9,9 +9,9 @@ const _KATACHI_LEAF = 4;                             # so many triangles aren't 
 # place: 9 f64 for each triangle, its three corners. face: which face of the mesh it is a piece of. order: the
 # triangles, box by box. For each box, in the order in which they are entered: bounds, 6 f64, the lowest and the
 # highest corner; from and to, its triangles in `order`; and skip, the number of the next box when this one is of no
-# interest.
+# interest. base: the number of the first triangle among those that _katachi_cut made; the others follow it.
 struct _KatachiTree {
-    pool: _KatachiPool; triangles; boxes;
+    pool: _KatachiPool; triangles; boxes; base;
     place: *f64; face: *i64; order: *i64; bounds: *f64; from: *i64; to: *i64; skip: *i64;
 }
 
@@ -79,10 +79,11 @@ fn _katachi_tree(m: *KatachiMesh, cut: *i64, part, t: *_KatachiTree): i64 {
     var room: *i64 = _katachi_take(pool, many);
     var waits: *i64 = _katachi_take(pool, 4 * 80);   # what is still to divide: from, to, how deep, and whose skip it is
     if (pool.bad == 1) { return 0; }
-    for (var k = 0; k < katachi_faces(m); k = k + 1) {
+    var from_face, to_face = _katachi_faces_of(m, part);
+    for (var k = from_face; k < to_face; k = k + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, k);
-        if (part != KATACHI_ALL && f.part != part) { continue; }
         var first = _katachi_first_triangle(f, k);
+        if (k == from_face) { t.base = first; }
         for (var i = first; i < first + f.count - 2; i = i + 1) {
             for (var j = 0; j < 3; j = j + 1) {
                 var v = _katachi_corner_vertex(m, cut[3 * i + j]);

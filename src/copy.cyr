@@ -112,7 +112,7 @@ fn _katachi_keep(m: *KatachiMesh, have, first): i64 {
     return 0;
 }
 
-# A copy of `part`, or of KATACHI_ALL, in the same place.
+# A copy of `part`, or of KATACHI_ALL, in the same place. Its number, or 0.
 fn katachi_copy(m: *KatachiMesh, part): i64 {
     var from: i64[1];
     var to: i64[1];
@@ -123,7 +123,7 @@ fn katachi_copy(m: *KatachiMesh, part): i64 {
 }
 
 # A mirror image of `part`, or of KATACHI_ALL, on the other side of the origin along `axis`: the left hand for a right
-# hand.
+# hand. Its number, or 0.
 fn katachi_mirror(m: *KatachiMesh, part, axis): i64 {
     if (m.error != KATACHI_ERR_NONE) { return 0; }
     if (axis < KATACHI_X || axis > KATACHI_Z) {

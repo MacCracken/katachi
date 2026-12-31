@@ -9,7 +9,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_NONE = 0;
     KATACHI_ERR_MEMORY = 1;          # an allocation was refused
     KATACHI_ERR_SIZE = 2;            # a length, angle or position that is not finite, zero, negative or too large
-    KATACHI_ERR_COUNT = 3;           # too few or too many segments, rings or sides
+    KATACHI_ERR_COUNT = 3;           # too few or too many of something, such as segments, copies or sliders
     KATACHI_ERR_PART = 4;            # there is no such part
     KATACHI_ERR_VERTEX = 5;          # a face names a vertex its part doesn't have, or one vertex twice
     KATACHI_ERR_FACE = 6;            # a face with fewer than three corners, or no such corner
@@ -48,7 +48,7 @@ fn katachi_error_text(code): cstring {
     if (code == KATACHI_ERR_SIZE) {
         return "a size, angle or position is not finite, not above zero, or too large";
     }
-    if (code == KATACHI_ERR_COUNT) { return "too few or too many segments, rings or sides"; }
+    if (code == KATACHI_ERR_COUNT) { return "too few or too many, such as of segments, sides, copies or sliders"; }
     if (code == KATACHI_ERR_PART) { return "there is no such part"; }
     if (code == KATACHI_ERR_VERTEX) { return "a face names a vertex its part doesn't have, or one twice"; }
     if (code == KATACHI_ERR_FACE) { return "a face has fewer than three corners, or no such corner"; }

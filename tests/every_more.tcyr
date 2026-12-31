@@ -1,0 +1,28 @@
+# every_more.tcyr — the same for shapes, outlines, textures, light and solids: see tests/every.cyr.
+
+include "lib/bayan.cyr"
+include "lib/hashmap.cyr"
+include "lib/sakshi.cyr"
+include "lib/overflow.cyr"
+include "lib/thread_local.cyr"
+include "lib/abaco.cyr"
+include "src/lib.cyr"
+include "src/lib_solid.cyr"
+include "src/lib_steps.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+include "tests/every.cyr"
+
+# Runs the suite.
+fn main() {
+    begin();
+    test_group("each step with other arguments, and with one allocation refused");
+    list("tests/lists/hand.toml");
+    list("tests/lists/looks.cyml");
+    list("tests/lists/solids.cyml");
+    all_tried();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

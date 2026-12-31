@@ -33,7 +33,7 @@ fn ngon(n, r: f64): f64 { return f64_from(n) / 2.0 * r * r * ganita_f64_sin_cr(6
 fn sharp_edges(m: *KatachiMesh): i64 {
     var cb: *KatachiBuf = _katachi_corners(m);
     var e: _KatachiEdges;
-    _katachi_edges(m, &e);
+    _katachi_edges(m, KATACHI_ALL, &e);
     var keys: *i64 = _katachi_i64s(e.keys);
     var order: *i64 = _katachi_i64s(e.order);
     var n = 0;

@@ -90,6 +90,7 @@ part_hygiene() {
         <(sed -n '/^\[lib.solid\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_solid.cyr and [lib.solid] differ"
     diff <(cat src/lib.cyr src/lib_solid.cyr src/lib_steps.cyr | sed -n 's/^include "\(.*\)"$/\1/p') \
         <(sed -n '/^\[lib.steps\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_steps.cyr and [lib.steps] differ"
+    diff <(bash scripts/reference.sh) docs/reference.md > /dev/null || bad "docs/reference.md: bash scripts/reference.sh > docs/reference.md"
     # The lists have every call of the table, so each is made with what a file gives it.
     for name in $(grep -oE '_katachi_call\("[a-z0-9_]+"' src/calls.cyr | cut -d'"' -f2); do
         grep -q "^do = \"$name\"" "${LISTS[@]}" || bad "no list has the step $name"
@@ -161,7 +162,8 @@ run_suites() ( # run_suites <dir> <how to run> : each has to exit with 0 and to 
         | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1; n++ } END { print s " checks in " n " suites" }'
 )
 
-part_elf() { suites "$OUT/elf" "" || exit 1; }
+# With checked bounds of arrays. The other two targets run the same suites without.
+part_elf() { suites "$OUT/elf" "" --bounds || exit 1; }
 part_aarch64() {
     if [ -n "$ARM" ] && ! have "$ARM"; then skip "$ARM"; return; fi
     suites "$OUT/aarch64" "$ARM" "${ARM_FLAGS[@]}" || exit 1
@@ -402,7 +404,7 @@ validated() { # validated <file.glb>
 }
 
 part_fuzz() {
-    cyrius fuzz --poison tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
+    cyrius fuzz --poison --bounds tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
     grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
 }
 

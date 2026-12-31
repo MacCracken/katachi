@@ -6,8 +6,14 @@
 # `ptr` is 0 while nothing is allocated; `len` counts elements, `cap` the bytes of the block.
 struct KatachiBuf { ptr; len; cap; }
 
-# The most bytes one buffer may hold: 2^40, so that no size computed here overflows.
-const _KATACHI_BUF_MAX = 1099511627776;
+# The most bytes that one buffer may hold: 1 GB. The largest one of a mesh has its corners, so it can have 22 million of
+# them, which are 11 million triangles in faces of four corners. A list of steps of a few lines, from anybody, can ask
+# for any number of things, and this is where it ends. It also keeps all numbers of vertices below 2^31, which edges
+# rely on. docs/adr/0041-a-model-has-an-end.md
+const _KATACHI_BUF_MAX = 1073741824;
+
+# The most words of scratch memory: 2^30, so that no size computed here overflows.
+const _KATACHI_WORDS_MAX = 1073741824;
 
 # Makes `b` empty without freeing anything: for a new record.
 fn katachi_buf_init(b: *KatachiBuf): i64 {
@@ -30,6 +36,7 @@ fn _katachi_buf_room(b: *KatachiBuf, need, size): i64 {
     if (need * size <= b.cap) { return 1; }
     var cap = 2 * b.cap;
     if (cap < 64) { cap = 64; }
+    if (cap > _KATACHI_BUF_MAX) { cap = _KATACHI_BUF_MAX; }
     if (cap < need * size) { cap = need * size; }
     var p = fl_alloc(cap);
     if (p == 0) { return 0; }
@@ -63,7 +70,7 @@ fn _katachi_buf_bytes(b: *KatachiBuf, src, n): i64 {
 # `n` zeroed words of scratch memory, freed with fl_free, or 0.
 #must_use
 fn _katachi_words(n): i64 {
-    if (n < 0 || n > _KATACHI_BUF_MAX / 8) { return 0; }
+    if (n < 0 || n > _KATACHI_WORDS_MAX) { return 0; }
     var p = fl_alloc(n * 8 + 8);
     if (p != 0) { memset(p, 0, n * 8 + 8); }
     return p;
