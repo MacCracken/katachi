@@ -60,3 +60,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0037](0037-textures-go-on-chosen-faces.md) | Textures go on chosen faces, together or each by itself | — |
 | [0038](0038-what-is-seen-through-and-what-glows.md) | What is seen through and what glows is said in glTF's own terms | — |
 | [0039](0039-what-hangs-goes-along.md) | What hangs on a part goes along with it | — |
+| [0040](0040-rings-rows-and-faces-that-leave.md) | Rings, rows, and faces that leave their part | — |

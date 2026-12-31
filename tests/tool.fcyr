@@ -44,6 +44,13 @@ const LIST = "name = \"mug\"\n\n[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 
     + "[[entries]]\ndo = \"close_chosen\"\nchoice = \"opening\"\n"
     + "[[entries]]\ndo = \"join\"\npart = \"disc\"\nother = \"two\"\n"
     + "[[entries]]\ndo = \"weld\"\npart = \"disc\"\nnear = 0.01\n"
+    + "[[entries]]\ndo = \"choose_edges\"\npart = \"l\"\nname = \"edges\"\n"
+    + "[[entries]]\ndo = \"keep_farthest\"\nchoice = \"edges\"\nx = 1\n"
+    + "[[entries]]\ndo = \"choose_ring\"\nfrom = \"edges\"\nname = \"ring\"\n"
+    + "[[entries]]\ndo = \"divide_chosen\"\nchoice = \"ring\"\ncuts = 2\nmade = \"lines\"\n"
+    + "[[entries]]\ndo = \"choice_grow\"\nchoice = \"lines\"\n"
+    + "[[entries]]\ndo = \"place\"\npart = \"l\"\nside = \"top\"\nother = \"disc\"\n"
+    + "[[entries]]\ndo = \"hang\"\npart = \"l\"\non = \"disc\"\n"
     + "[[entries]]\ndo = \"delete\"\npart = \"l\"\n";
 
 # Damages the `len` bytes at p in one place or two. What it puts there is often something that a file has.

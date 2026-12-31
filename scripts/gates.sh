@@ -54,7 +54,7 @@ MODELS=("stool:build --images ../../../.." "stool:build --images ../../../.. --s
     "bracket:build" "bracket:build --set soft=0 --set bore=0.03 --set cell=0.003 --set triangles=0"
     "cart:build --set pose=1" "cart:table")
 # Models that are lists of steps. Together they have every call of the library.
-LISTS=(examples/mug.cyml examples/anvil.cyml tests/lists/*.cyml tests/lists/*.toml)
+LISTS=(examples/mug.cyml examples/anvil.cyml examples/handcart.cyml tests/lists/*.cyml tests/lists/*.toml)
 
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
@@ -414,7 +414,8 @@ PICTURES=("stool:stool:--view corner" "stool-normals:stool:--view 200,30 --norma
     "panes:panes:--view front --plain" "tiles:tiles:--view corner"
     "mug:examples/mug.cyml:--view 60,35 --set width=0.12 --mark 150,125"
     "anvil:examples/anvil.cyml:--view 35,25" "looks:tests/lists/looks.cyml:--view 160,20"
-    "hang:tests/lists/hang.cyml:--view 30,25")
+    "hang:tests/lists/hang.cyml:--view 30,25" "rings:tests/lists/rings.cyml:--view 25,25"
+    "handcart:examples/handcart.cyml:--view 30,18")
 view() { "$OUT/katachi-view" "$@" 2>> "$OUT/view.err"; }
 view_models() { # the sample models, and those with a mistake
     local i t jobs=()

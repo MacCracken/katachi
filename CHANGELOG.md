@@ -4,7 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-What games and windows still missed.
+## [0.7.0] - 2026-12-30
+
+What games and windows still missed: glass and glow, parts that hang on others, textures on chosen faces, and cuts along a ring of edges. Models have the same bytes as before, once
+[their programs have moved](docs/guides/moving-to-0.7.md).
 
 ### Breaking
 - **A choice that is too old is refused**, with `KATACHI_ERR_CHOICE`. After an edit that gives faces, edges or vertices other numbers it meant others until now, without a word. Choose again after such an edit
@@ -13,6 +16,11 @@ What games and windows still missed.
   ([ADR 0037](docs/adr/0037-textures-go-on-chosen-faces.md)).
 
 ### Added
+- `examples/handcart.cyml`: a hand cart with a lantern, in 107 steps. Most of its things are put on, under or beside each other.
+- **ring** — `katachi_choose_row` chooses the edges that go on from one end to end, `katachi_choose_ring` those across from it, face after face, and `katachi_divide_chosen` cuts along them
+  ([ADR 0040](docs/adr/0040-rings-rows-and-faces-that-leave.md)).
+- **split** — `katachi_split_chosen` makes a part of chosen faces, `katachi_copy_chosen` one of copies of them, and `katachi_flip_chosen` turns them over.
+- **choose** — `katachi_choice_grow` takes in what touches the chosen ones, and `katachi_choice_shrink` leaves the outermost out.
 - **hang** — `katachi_pivot` says where a part turns, and `katachi_hang` hangs it on another one: a wheel on a cart. The file has it as nodes, and here moving, turning, scaling and copying a part takes along what hangs on it. Models in
   which nothing hangs have the same bytes as before ([ADR 0039](docs/adr/0039-what-hangs-goes-along.md)).
 - **hang** — `katachi_place` puts a part on, under or beside another one, and `katachi_center` in its middle. `katachi_bounds` and `katachi_volume` tell how large a part is.
@@ -21,6 +29,12 @@ What games and windows still missed.
 - **uv** — textures are laid on chosen faces, together or each by itself, with `katachi_uv_box_chosen`, `_flat_chosen` and `_fit_chosen`, and the picture there is moved, turned and scaled with `_move_chosen`, `_turn_chosen` and
   `_scale_chosen`.
 - **pick** — a face that was picked has the place on its texture in `hit.u` and `hit.v`.
+
+### Fixed
+- **edit** — `katachi_extrude_chosen` with `KATACHI_COAT`, and insetting, could leave a bent face so twisted that the model couldn't be written any more. That is `KATACHI_ERR_FOLD` now, and nothing changes.
+
+### Performance
+- On a ball of 10,000 faces, with a load of 1: a ring or a row of edges is found in 16 ms, cutting along one takes 11 ms, and splitting half of it off 15 ms. A part on which 100 others hang moves in 0.6 ms.
 
 ## [0.6.0] - 2026-12-30
 

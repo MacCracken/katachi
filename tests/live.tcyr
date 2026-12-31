@@ -195,18 +195,45 @@ const HAND = "[[entries]]\nslider = \"n\"\nvalue = 8\nlow = 3\nhigh = 24\nwhole 
     + "[[entries]]\ndo = \"box\"\nname = \"crate\"\nwidth = 1\nheight = 1\ndepth = 1\n"
     + "[[entries]]\ndo = \"delete\"\npart = \"crate\"\n";
 
-# The same for such a list: each of its steps is taken away and put back, and then come random changes.
-fn by_hand() {
+# What a game needs: a sleeve that is cut around, a lid of its own, and things that hang on each other.
+const GAME = "[[entries]]\nslider = \"n\"\nvalue = 8\nlow = 3\nhigh = 24\nwhole = true\n"
+    + "[[entries]]\nslider = \"late\"\nvalue = 0.1\nlow = 0.01\nhigh = 0.2\n"
+    + "[[entries]]\ndo = \"material\"\nname = \"glass\"\nrgb = \"0xFFFFFF\"\nrough = 0.1\n"
+    + "[[entries]]\ndo = \"see_through\"\nmaterial = \"glass\"\nopacity = \"late\"\n"
+    + "[[entries]]\ndo = \"glow\"\nmaterial = \"glass\"\nrgb = \"0xFF0000\"\nstrength = 2\n"
+    + "[[entries]]\ndo = \"cylinder\"\nname = \"jar\"\nradius = 0.5\nheight = 1\nsegments = \"n\"\n"
+    + "[[entries]]\ndo = \"paint\"\npart = \"jar\"\nmaterial = \"glass\"\n"
+    + "[[entries]]\ndo = \"choose_edges\"\npart = \"jar\"\nname = \"upright\"\n"
+    + "[[entries]]\ndo = \"keep_running\"\nchoice = \"upright\"\ny = 1\ndegrees = 1\n"
+    + "[[entries]]\ndo = \"keep_farthest\"\nchoice = \"upright\"\nx = 1\n"
+    + "[[entries]]\ndo = \"choose_ring\"\nfrom = \"upright\"\nname = \"ring\"\n"
+    + "[[entries]]\ndo = \"divide_chosen\"\nchoice = \"ring\"\ncuts = 1\nmade = \"line\"\n"
+    + "[[entries]]\ndo = \"scale_chosen\"\nchoice = \"line\"\nabout = \"middle\"\nx = \"1 + late\"\nz = \"1 + late\"\n"
+    + "[[entries]]\ndo = \"choose_faces\"\npart = \"jar\"\nname = \"top\"\n"
+    + "[[entries]]\ndo = \"keep_looking\"\nchoice = \"top\"\ny = 1\ndegrees = 1\n"
+    + "[[entries]]\ndo = \"split_chosen\"\nchoice = \"top\"\nname = \"lid\"\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"lid\"\ny = \"late\"\n"
+    + "[[entries]]\ndo = \"hang\"\npart = \"lid\"\non = \"jar\"\n"
+    + "[[entries]]\ndo = \"pivot\"\npart = \"lid\"\nx = -0.5\ny = 0.5\n"
+    + "[[entries]]\ndo = \"sphere\"\nname = \"knob\"\nradius = 0.1\nsegments = 6\nrings = 4\n"
+    + "[[entries]]\ndo = \"place\"\npart = \"knob\"\nside = \"top\"\nother = \"lid\"\n"
+    + "[[entries]]\ndo = \"hang\"\npart = \"knob\"\non = \"lid\"\n"
+    + "[[entries]]\ndo = \"copy\"\npart = \"jar\"\nname = \"second\"\n"
+    + "[[entries]]\ndo = \"move\"\npart = \"second\"\nx = \"2 + late\"\n"
+    + "[[entries]]\ndo = \"delete\"\npart = \"lid\"\n";
+
+# The same for such a list: each of its steps is taken away and put back, and then come random changes. `have` is how
+# many vertices its first part has, times 100, and how many faces.
+fn by_hand(list: cstring, have, what: cstring) {
     var s: KatachiSteps;
     var l: KatachiLive;
     katachi_steps_init(&s);
-    test_group("what a hand has done");
-    assert_eq(cyml(&s, HAND), 0, "a list");
+    test_group(what);
+    assert_eq(cyml(&s, list), 0, "a list");
     katachi_live_init(&l, &s);
     assert_eq(katachi_live_update(&l), KATACHI_ERR_NONE, "that works");
     var m: *KatachiMesh = katachi_live_mesh(&l);
-    # Two logs of 8 sides stand on each other: 3 rings of 8 vertices, 16 sides and 2 lids.
-    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), 2418, "it is one body of two");
+    assert_eq(katachi_part_vertices(m, 1) * 100 + katachi_part_faces(m, 1), have, "its first part is as it should be");
     assert_eq(right(&l), 1, "like a new run");
     var ok = 0;
     var all = katachi_steps_count(&s);
@@ -247,7 +274,10 @@ fn main() {
     many(&s, &l);
     katachi_live_drop(&l);
     katachi_steps_drop(&s);
-    by_hand();
+    # Two logs of 8 sides stand on each other as one: 3 rings of 8 vertices, 16 sides and 2 lids.
+    by_hand(HAND, 2418, "what a hand has done");
+    # A jar of 8 sides with a line around: as many vertices and sides, and one lid less.
+    by_hand(GAME, 2417, "what a game needs");
     test_group("memory");
     assert_eq(fl_live_count(), before, "all of it is given back");
     return done();

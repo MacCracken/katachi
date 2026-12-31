@@ -458,6 +458,42 @@ fn files() {
     return katachi_steps_drop(&s);
 }
 
+# 1 when the bytes in `b` have this text somewhere.
+fn holds(b: *KatachiBuf, text: cstring): i64 {
+    var n = strlen(text);
+    for (var i = 0; i + n <= b.len; i = i + 1) { if (memeq(b.ptr + i, text, n) == 1) { return 1; } }
+    return 0;
+}
+
+# Numbers that a step may leave out, in a run and in the program that is written from it.
+fn left_out() {
+    test_group("numbers that nobody said");
+    var s: KatachiSteps;
+    var m: KatachiMesh;
+    var out: KatachiBuf;
+    katachi_steps_init(&s);
+    katachi_init(&m);
+    katachi_buf_init(&out);
+    assert_eq(cyml(&s, "[[entries]]\ndo = \"sphere\"\nname = \"ball\"\nradius = 1\nsegments = 12\nrings = 6\n"
+        + "[[entries]]\ndo = \"choose_these\"\npart = \"ball\"\nwhat = \"edge\"\n"
+        + "these = [20, 0]\nof = 72\nname = \"one\"\n"
+        + "[[entries]]\ndo = \"choice_grow\"\nchoice = \"one\"\n"
+        + "[[entries]]\ndo = \"choice_shrink\"\nchoice = \"one\"\n"
+        + "[[entries]]\ndo = \"choose_ring\"\nfrom = \"one\"\nname = \"ring\"\n"
+        + "[[entries]]\ndo = \"divide_chosen\"\nchoice = \"ring\"\n"), 0, "a list without how often and how many");
+    assert_eq(katachi_steps_run(&s, &m, 0), KATACHI_ERR_NONE, "it runs");
+    # The ring goes through 4 of the 6 rows, as those at the poles are triangles: 4 faces more.
+    assert_eq(katachi_part_faces(&m, 1), 76, "...and there is one line");
+    assert_eq(katachi_steps_program(&s, &out), KATACHI_ERR_NONE, "it can be written as a program");
+    var right = holds(&out, "katachi_choice_grow(m, &one_choice, 1);");
+    right = right + holds(&out, "katachi_choice_shrink(m, &one_choice, 1);");
+    right = right + holds(&out, "katachi_divide_chosen(m, &ring_choice, 1, 0);");
+    assert_eq(right, 3, "...where once is once, and one line is one");
+    katachi_buf_drop(&out);
+    katachi_drop(&m);
+    return katachi_steps_drop(&s);
+}
+
 # Reads a list, runs it, follows it with a mesh, writes it as a file and as a program: 1 when all of it went through.
 fn everything(text: cstring): i64 {
     var s: KatachiSteps;
@@ -523,6 +559,7 @@ fn main() {
     var before = fl_live_count();
     arguments();
     runs();
+    left_out();
     mistakes();
     files();
     without_memory();

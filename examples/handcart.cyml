@@ -1,0 +1,667 @@
+# A hand cart with a lantern: glass, a flame that glows, and wheels that hang on the cart and turn about their axles.
+# Most things are put on, under or beside each other, so they stay there when a slider moves.
+name = "handcart"
+
+[[entries]]
+slider = "length"
+value = 1.1
+low = 0.6
+high = 2
+help = "how long the cart is, without its handle, in metres"
+
+[[entries]]
+slider = "width"
+value = 0.6
+low = 0.4
+high = 1.2
+help = "how wide it is, without the wheels"
+
+[[entries]]
+slider = "wheel"
+value = 0.28
+low = 0.15
+high = 0.5
+help = "how large the wheels are, from the axle to the ground"
+
+[[entries]]
+slider = "spokes"
+value = 10
+low = 5
+high = 16
+help = "how many spokes a wheel has"
+
+[[entries]]
+slider = "light"
+value = 4
+low = 0
+high = 20
+help = "how bright the lantern burns: 1 is as bright as white paper"
+
+[[entries]]
+do = "material"
+name = "oak"
+rgb = "0x9A6A3A"
+rough = 0.85
+
+[[entries]]
+do = "material"
+name = "iron"
+rgb = "0x50545A"
+metal = 1
+rough = 0.5
+
+[[entries]]
+do = "material"
+name = "glass"
+rgb = "0xD8F0E8"
+rough = 0.05
+
+[[entries]]
+do = "see_through"
+material = "glass"
+opacity = 0.25
+
+[[entries]]
+do = "two_sided"
+material = "glass"
+
+[[entries]]
+do = "material"
+name = "flame"
+rgb = "0xFFC060"
+rough = 1
+
+[[entries]]
+do = "glow"
+material = "flame"
+rgb = "0xFF9A30"
+strength = "light"
+
+[[entries]]
+do = "box"
+name = "cart"
+width = "length"
+height = 0.04
+depth = "width"
+---
+The floor of the cart. All that follows will hang on it, so whoever moves the cart moves everything.
+
+[[entries]]
+do = "move"
+part = "cart"
+y = "wheel + 0.06"
+
+[[entries]]
+do = "paint"
+part = "cart"
+material = "oak"
+
+[[entries]]
+do = "box"
+name = "board"
+width = "length"
+height = 0.2
+depth = 0.025
+
+[[entries]]
+do = "paint"
+part = "board"
+material = "oak"
+
+[[entries]]
+do = "place"
+part = "board"
+side = "top"
+other = "cart"
+---
+No height is written here: the board stands on the floor, wherever that is.
+
+[[entries]]
+do = "move"
+part = "board"
+z = "width / 2 - 0.0125"
+
+[[entries]]
+do = "hang"
+part = "board"
+on = "cart"
+
+[[entries]]
+do = "mirror"
+part = "board"
+axis = "z"
+
+[[entries]]
+do = "box"
+name = "end"
+width = 0.025
+height = 0.2
+depth = "width - 0.05"
+
+[[entries]]
+do = "paint"
+part = "end"
+material = "oak"
+
+[[entries]]
+do = "place"
+part = "end"
+side = "top"
+other = "cart"
+
+[[entries]]
+do = "move"
+part = "end"
+x = "length / 2 - 0.0125"
+
+[[entries]]
+do = "hang"
+part = "end"
+on = "cart"
+
+[[entries]]
+do = "mirror"
+part = "end"
+axis = "x"
+
+[[entries]]
+do = "box"
+name = "shaft"
+width = 0.7
+height = 0.035
+depth = 0.035
+
+[[entries]]
+do = "paint"
+part = "shaft"
+material = "oak"
+
+[[entries]]
+do = "move"
+part = "shaft"
+y = "wheel + 0.02"
+z = "width / 2 - 0.1"
+
+[[entries]]
+do = "place"
+part = "shaft"
+side = "right"
+other = "cart"
+gap = -0.25
+
+[[entries]]
+do = "hang"
+part = "shaft"
+on = "cart"
+
+[[entries]]
+do = "mirror"
+part = "shaft"
+axis = "z"
+
+[[entries]]
+do = "cylinder"
+name = "grip"
+radius = 0.017
+height = "width - 0.1"
+segments = 16
+
+[[entries]]
+do = "turn"
+part = "grip"
+axis = "x"
+degrees = 90
+
+[[entries]]
+do = "paint"
+part = "grip"
+material = "oak"
+
+[[entries]]
+do = "move"
+part = "grip"
+y = "wheel + 0.02"
+
+[[entries]]
+do = "place"
+part = "grip"
+side = "right"
+other = "shaft"
+gap = -0.05
+
+[[entries]]
+do = "hang"
+part = "grip"
+on = "shaft"
+
+[[entries]]
+do = "torus"
+name = "wheel"
+radius = "wheel - 0.02"
+tube = 0.02
+segments = 40
+sides = 8
+---
+A wheel is made around the origin. That is its axle, and stays so wherever the wheel goes.
+
+[[entries]]
+do = "turn"
+part = "wheel"
+axis = "x"
+degrees = 90
+
+[[entries]]
+do = "paint"
+part = "wheel"
+material = "iron"
+
+[[entries]]
+do = "pivot"
+part = "wheel"
+
+[[entries]]
+do = "cylinder"
+name = "hub"
+radius = 0.045
+height = 0.09
+segments = 20
+
+[[entries]]
+do = "turn"
+part = "hub"
+axis = "x"
+degrees = 90
+
+[[entries]]
+do = "paint"
+part = "hub"
+material = "oak"
+
+[[entries]]
+do = "hang"
+part = "hub"
+on = "wheel"
+
+[[entries]]
+do = "cylinder"
+name = "spoke"
+radius = 0.01
+height = "wheel - 0.055"
+segments = 10
+
+[[entries]]
+do = "move"
+part = "spoke"
+y = "(wheel - 0.055) / 2 + 0.03"
+
+[[entries]]
+do = "paint"
+part = "spoke"
+material = "oak"
+
+[[entries]]
+do = "hang"
+part = "spoke"
+on = "wheel"
+
+[[entries]]
+do = "around"
+part = "spoke"
+count = "spokes"
+axis = "z"
+
+[[entries]]
+do = "place"
+part = "wheel"
+side = "front"
+other = "cart"
+gap = 0.01
+
+[[entries]]
+do = "move"
+part = "wheel"
+y = "wheel"
+
+[[entries]]
+do = "hang"
+part = "wheel"
+on = "cart"
+
+[[entries]]
+do = "mirror"
+part = "wheel"
+axis = "z"
+---
+The other wheel, with a hub and spokes of its own, on the same cart.
+
+[[entries]]
+do = "cylinder"
+name = "axle"
+radius = 0.015
+height = "width + 0.14"
+segments = 16
+
+[[entries]]
+do = "turn"
+part = "axle"
+axis = "x"
+degrees = 90
+
+[[entries]]
+do = "move"
+part = "axle"
+y = "wheel"
+
+[[entries]]
+do = "paint"
+part = "axle"
+material = "iron"
+
+[[entries]]
+do = "hang"
+part = "axle"
+on = "cart"
+
+[[entries]]
+do = "cylinder"
+name = "lantern"
+radius = 0.055
+height = 0.02
+segments = 24
+---
+The lantern, from its foot upward. It swings about its handle, high above the glass.
+
+[[entries]]
+do = "paint"
+part = "lantern"
+material = "iron"
+
+[[entries]]
+do = "cylinder"
+name = "pane"
+radius = 0.045
+height = 0.12
+segments = 24
+
+[[entries]]
+do = "place"
+part = "pane"
+side = "top"
+other = "lantern"
+
+[[entries]]
+do = "paint"
+part = "pane"
+material = "glass"
+
+[[entries]]
+do = "hang"
+part = "pane"
+on = "lantern"
+
+[[entries]]
+do = "choose_edges"
+part = "pane"
+name = "upright"
+
+[[entries]]
+do = "keep_running"
+choice = "upright"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "upright"
+x = 1
+
+[[entries]]
+do = "choose_ring"
+from = "upright"
+name = "uprights"
+
+[[entries]]
+do = "divide_chosen"
+choice = "uprights"
+cuts = 3
+made = "lines"
+---
+Three lines around the glass, made wider: a belly.
+
+[[entries]]
+do = "scale_chosen"
+choice = "lines"
+about = "middle"
+x = 1.25
+z = 1.25
+
+[[entries]]
+do = "choose_faces"
+part = "pane"
+name = "lids"
+
+[[entries]]
+do = "keep_looking"
+choice = "lids"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "choose_faces"
+part = "pane"
+name = "under"
+
+[[entries]]
+do = "keep_looking"
+choice = "under"
+y = -1
+degrees = 1
+
+[[entries]]
+do = "choice_with"
+choice = "lids"
+other = "under"
+
+[[entries]]
+do = "delete_chosen"
+choice = "lids"
+---
+Glass is open above and below: the lantern has a foot and a roof.
+
+[[entries]]
+do = "sphere"
+name = "flame"
+radius = 0.016
+segments = 16
+rings = 10
+
+[[entries]]
+do = "scale"
+part = "flame"
+x = 1
+y = 2.2
+z = 1
+
+[[entries]]
+do = "place"
+part = "flame"
+side = "top"
+other = "lantern"
+gap = 0.015
+
+[[entries]]
+do = "paint"
+part = "flame"
+material = "flame"
+
+[[entries]]
+do = "hang"
+part = "flame"
+on = "lantern"
+
+[[entries]]
+do = "cylinder"
+name = "wick"
+radius = 0.004
+height = 0.02
+segments = 8
+
+[[entries]]
+do = "place"
+part = "wick"
+side = "top"
+other = "lantern"
+
+[[entries]]
+do = "paint"
+part = "wick"
+material = "iron"
+
+[[entries]]
+do = "hang"
+part = "wick"
+on = "lantern"
+
+[[entries]]
+do = "cone"
+name = "roof"
+bottom = 0.06
+top = 0.02
+height = 0.04
+segments = 24
+
+[[entries]]
+do = "place"
+part = "roof"
+side = "top"
+other = "pane"
+
+[[entries]]
+do = "paint"
+part = "roof"
+material = "iron"
+
+[[entries]]
+do = "hang"
+part = "roof"
+on = "lantern"
+
+[[entries]]
+do = "torus"
+name = "ring"
+radius = 0.022
+tube = 0.004
+segments = 24
+sides = 8
+
+[[entries]]
+do = "turn"
+part = "ring"
+axis = "x"
+degrees = 90
+
+[[entries]]
+do = "place"
+part = "ring"
+side = "top"
+other = "roof"
+gap = -0.006
+
+[[entries]]
+do = "paint"
+part = "ring"
+material = "iron"
+
+[[entries]]
+do = "hang"
+part = "ring"
+on = "lantern"
+
+[[entries]]
+do = "pivot"
+part = "lantern"
+y = 0.222
+
+[[entries]]
+do = "box"
+name = "post"
+width = 0.03
+height = 0.62
+depth = 0.03
+---
+It hangs from a post at the front.
+
+[[entries]]
+do = "paint"
+part = "post"
+material = "oak"
+
+[[entries]]
+do = "place"
+part = "post"
+side = "top"
+other = "cart"
+
+[[entries]]
+do = "move"
+part = "post"
+x = "-length / 2 + 0.04"
+z = "width / 2 - 0.04"
+
+[[entries]]
+do = "hang"
+part = "post"
+on = "cart"
+
+[[entries]]
+do = "box"
+name = "arm"
+width = 0.2
+height = 0.022
+depth = 0.022
+
+[[entries]]
+do = "paint"
+part = "arm"
+material = "oak"
+
+[[entries]]
+do = "place"
+part = "arm"
+side = "left"
+other = "post"
+
+[[entries]]
+do = "place"
+part = "arm"
+side = "bottom"
+other = "post"
+gap = -0.64
+
+[[entries]]
+do = "move"
+part = "arm"
+z = "width / 2 - 0.04"
+
+[[entries]]
+do = "hang"
+part = "arm"
+on = "post"
+
+[[entries]]
+do = "move"
+part = "lantern"
+x = "-length / 2 - 0.12"
+z = "width / 2 - 0.04"
+
+[[entries]]
+do = "place"
+part = "lantern"
+side = "bottom"
+other = "arm"
+gap = -0.03
+
+[[entries]]
+do = "hang"
+part = "lantern"
+on = "arm"

@@ -5,7 +5,7 @@
 
 ## Context
 
-A material had a color, metal and roughness. Windows, leaves, fences, lamps and screens need more, and kiran draws all of these from a `.glb` since its phase 8.1. glTF 2.0 has two ways in which one sees through a surface, and one in which
+A material had a color, metal and roughness. Windows, leaves, fences, lamps and screens need more, and kiran draws glass and holes from a `.glb` since its phase 8.1. Glow it doesn't read yet. glTF 2.0 has two ways in which one sees through a surface, and one in which
 it glows. Extensions add more, such as light that is bent by thick glass.
 
 ## Decision

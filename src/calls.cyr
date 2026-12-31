@@ -123,6 +123,8 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("choose_from", "m from:choice what:0face/edge/vertex name:choice+", &katachi_choose_from);
     _katachi_call("choose_bent", "m part:part degrees:n name:choice+", &katachi_choose_bent);
     _katachi_call("choose_border", "m faces:choice name:choice+", &katachi_choose_border);
+    _katachi_call("choose_ring", "m from:choice name:choice+", &katachi_choose_ring);
+    _katachi_call("choose_row", "m from:choice name:choice+", &katachi_choose_row);
     _katachi_call("choose_these", "m part:part what:0face/edge/vertex these:ww # of:w name:choice+",
       &katachi_choose_these);
     _katachi_call("keep_looking", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_looking);
@@ -133,6 +135,8 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("keep_farthest", "m choice:choice x:n0 y:n0 z:n0", &katachi_keep_farthest);
     _katachi_call("choice_with", "m choice:choice other:choice", &katachi_choice_with);
     _katachi_call("choice_without", "m choice:choice other:choice", &katachi_choice_without);
+    _katachi_call("choice_grow", "m choice:choice times:w1", &katachi_choice_grow);
+    _katachi_call("choice_shrink", "m choice:choice times:w1", &katachi_choice_shrink);
     _katachi_call("paint_chosen", "m choice:choice material:material", &katachi_paint_chosen);
     _katachi_call("sharpen_chosen", "m choice:choice", &katachi_sharpen_chosen);
     _katachi_call("soften_chosen", "m choice:choice", &katachi_soften_chosen);
@@ -147,6 +151,10 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("delete_chosen", "m choice:choice made:choice+?", &katachi_delete_chosen);
     _katachi_call("close_chosen", "m choice:choice made:choice+?", &katachi_close_chosen);
     _katachi_call("bridge", "m from:choice to:choice made:choice+?", &katachi_bridge);
+    _katachi_call("split_chosen", "m choice:choice name:part+", &katachi_split_chosen);
+    _katachi_call("copy_chosen", "m choice:choice name:part+", &katachi_copy_chosen);
+    _katachi_call("flip_chosen", "m choice:choice", &katachi_flip_chosen);
+    _katachi_call("divide_chosen", "m choice:choice cuts:w1 made:choice+?", &katachi_divide_chosen);
     _katachi_call("cut", "m part:part how:0divide/open/close x:n0 y:n0 z:n0 distance:n0 made:choice+?", &katachi_cut);
     _katachi_call("delete", "m part:part", &katachi_delete);
     _katachi_call("join", "m part:part other:part", &katachi_join);

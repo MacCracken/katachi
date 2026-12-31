@@ -128,6 +128,8 @@ katachi_choice_drop(&lid);
 | `katachi_choose_border(m, &faces, &c)` | the edges that have one of these faces on one side only |
 | `katachi_choose_none(m, part, what, &c)` | nothing. `what` is `KATACHI_FACE`, `KATACHI_EDGE` or `KATACHI_VERTEX`. `katachi_choice_add(m, &c, face, corner)` and `katachi_choice_take` put in and out what somebody clicked on |
 | `katachi_choose_from(m, &other, what, &c)` | what belongs to another choice: the edges or vertices of its faces, or the faces and edges that are chosen all around |
+| `katachi_choose_row(m, &edge, &c)` | the edges that go on from this one end to end: around a sleeve, along the rim of a lid, or around an opening |
+| `katachi_choose_ring(m, &edge, &c)` | the edges across from it, face after face, like the rungs of a ladder |
 
 | Keeps | |
 |---|---|
@@ -138,7 +140,8 @@ katachi_choice_drop(&lid);
 | `katachi_keep_within(m, &c, &low, &high)` | faces, edges or vertices whose middle lies in this box |
 | `katachi_keep_farthest(m, &c, x, y, z)` | those that lie farthest in this direction: the topmost for (0, 1, 0) |
 
-`katachi_choice_with` adds another choice and `katachi_choice_without` takes one away. What is chosen can be painted or sharpened, and `katachi_chosen(&c)`,
+`katachi_choice_with` adds another choice and `katachi_choice_without` takes one away. `katachi_choice_grow(m, &c, 1)` takes in what touches the chosen ones, and `katachi_choice_shrink` leaves the outermost out. With a large number the first
+takes all that hangs together. What is chosen can be painted or sharpened, and `katachi_chosen(&c)`,
 `katachi_chosen_face(&c, i)`, `katachi_chosen_corner(&c, i)` and `katachi_chosen_vertex(&c, i)` give it to you one by one.
 
 It is no error when nothing is left. A choice of faces is good after a push or an inset, too; those that were added later are not in it. What gives faces, edges or vertices other numbers makes a choice too old, and
@@ -179,6 +182,16 @@ katachi_close_chosen(m, &rim, &lid);                         # closed again, wit
 
 A lid has the material of a face beside it, and the whole texture. An opening inside of another one, as at the end of a pipe, becomes a hole in the lid. Faces behind a deleted one get smaller numbers, so choose again
 afterwards. Deleting everything is `KATACHI_ERR_EMPTY`.
+
+## Faces that leave their part
+
+| Call | Does |
+|---|---|
+| `door = katachi_split_chosen(m, &c, "door")` | takes the chosen faces out of their part and makes one of their own, which it returns. The old part has an opening there |
+| `label = katachi_copy_chosen(m, &c, "label")` | the same, and they stay in the old part as well |
+| `katachi_flip_chosen(m, &c)` | turns them over: all faces of a box make a room that is seen from within |
+
+The new part is painted as before, turns about the same place, and hangs on what the old one [hangs on](#parts-that-hang-on-others). `katachi_join` and `katachi_weld` put it back.
 
 ## Pushing and insetting faces
 
@@ -261,6 +274,19 @@ katachi_choice_drop(&lid);
 | `KATACHI_CUT_CLOSE` | goes away, and a lid closes the rest | the faces of the lid |
 
 To keep the other side, turn both around: `0.0, -1.0, 0.0, -0.4`. A cut with a lid needs a closed part, or at least a section that closes. When nothing would be left, it is refused.
+
+`katachi_divide_chosen` cuts along a ring of edges, and leaves everything else as it is. So a sleeve gets a line all around, which can be moved or scaled:
+
+```cyrius
+var ring: KatachiChoice;
+var line: KatachiChoice;
+katachi_choose_ring(m, &upright, &ring);                     # from one upright edge to all of them
+katachi_divide_chosen(m, &ring, 1, &line);                   # one line half way up
+katachi_scale_chosen(m, &line, KATACHI_MIDDLE, 1.2, 1.0, 1.2);           # a belly
+```
+
+With 3 instead of 1 there are three lines, evenly spaced. In a face that has two of the edges a line goes from the one to the other; one that has a single one gets a vertex there, so nothing opens. More than two in one face are refused:
+cut rings that cross one after the other.
 
 `katachi_bridge` joins two openings with walls. Each is a choice of the edges around it, or of the faces that close it, which go away. So this is a tunnel through a wall, with the two faces inset first
 so that something is left around it:

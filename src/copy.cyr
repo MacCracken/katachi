@@ -49,6 +49,13 @@ fn _katachi_copy_one(m: *KatachiMesh, id): i64 {
     }
     to.vertices = from.vertices;
     to.faces = from.faces;
+    _katachi_part_like(to, from);
+    return part;
+}
+
+# Notes for one part what was said about another one: how its texture is used, what `check` is to look at, and where it
+# turns.
+fn _katachi_part_like(to: *_KatachiPart, from: *_KatachiPart): i64 {
     to.textured = from.textured;
     to.apart = from.apart;
     to.thinnest = from.thinnest;
@@ -56,7 +63,7 @@ fn _katachi_copy_one(m: *KatachiMesh, id): i64 {
     to.pivot_x = from.pivot_x;
     to.pivot_y = from.pivot_y;
     to.pivot_z = from.pivot_z;
-    return part;
+    return 0;
 }
 
 # Copies `part` and what hangs on it, or everything for KATACHI_ALL, but for what was made after part `last`: 1, or 0

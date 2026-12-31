@@ -166,18 +166,18 @@ fn _katachi_say_argument(w: *_KatachiScribe, i, k, a: *KatachiArg, text): i64 {
         _katachi_steps_fail(w.s, KATACHI_ERR_STEP, i, k, "it is needed");
         return 0;
     }
-    if (a.kind == KATACHI_ARG_NUMBER) {
+    if (a.kind == KATACHI_ARG_NUMBER || a.kind == KATACHI_ARG_WHOLE) {
         var t: u8[8];
-        fmt_int_buf(a.initial, &t);
+        fmt_int_buf(a.initial, &t);                  # what it is when nobody says it
         if (text == 0) { text = &t; }
-        _katachi_say_number(w, text, 0);
+        _katachi_say_number(w, text, a.kind == KATACHI_ARG_WHOLE);
         return 1;
     }
     if (a.kind == KATACHI_ARG_COLOR && _katachi_color_ok(text) == 1) {
         _katachi_say_to(w, text);
         return 1;
     }
-    if (a.kind == KATACHI_ARG_WHOLE || a.kind == KATACHI_ARG_COLOR) {
+    if (a.kind == KATACHI_ARG_COLOR) {
         _katachi_say_number(w, text, 1);
         return 1;
     }

@@ -59,7 +59,7 @@ katachi_choice_add(&m, &marked, hit.face, hit.corner);
 katachi_extrude_chosen(&m, &marked, KATACHI_COAT, 0.02, 0);
 ```
 
-`katachi_choice_take` takes one out again. When the window goes from faces to edges or vertices, `katachi_choose_from(&m, &marked, KATACHI_VERTEX, &others)` takes along what is marked.
+`katachi_choice_take` takes one out again. A double click on an edge can take all that belong to it: `katachi_choose_row` or `katachi_choose_ring`. `katachi_choice_grow` and `katachi_choice_shrink` are for a key each. When the window goes from faces to edges or vertices, `katachi_choose_from(&m, &marked, KATACHI_VERTEX, &others)` takes along what is marked.
 
 While the mouse drags what is marked, `katachi_move_chosen` moves it. It never refuses a place because of what the model looks like there, so the picture keeps up, and `katachi_check` tells afterwards whether something
 is wrong.

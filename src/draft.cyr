@@ -230,6 +230,27 @@ fn _katachi_draft_sound(d: *_KatachiDraft, vertices: *KatachiBuf, k): i64 {
     return bad;
 }
 
+# Whether face `k` of the draft, with its vertices in `vertices`, can be cut into triangles that all look along
+# `normal`, as a piece of a face does that looks there: an error code, KATACHI_ERR_FOLD when it can't.
+fn _katachi_draft_piece(d: *_KatachiDraft, vertices: *KatachiBuf, k, normal: *f64): i64 {
+    var m: KatachiMesh;                              # the draft's own arrays, seen as a mesh of one part
+    katachi_init(&m);
+    memcpy(_katachi_vertices(&m), vertices, sizeof(KatachiBuf));
+    memcpy(_katachi_corners(&m), _katachi_draft_corners(d), sizeof(KatachiBuf));
+    memcpy(_katachi_faces(&m), _katachi_draft_faces(d), sizeof(KatachiBuf));
+    var f: *_KatachiFace = _katachi_face_at(&m, k);
+    var own: f64[3];
+    if (_katachi_face_normal(&m, f, &own) == 0) { return KATACHI_ERR_FOLD; }
+    if (_katachi_dot(&own, normal) <= 0.0) { return KATACHI_ERR_FOLD; }
+    if (f.count == 3) { return KATACHI_ERR_NONE; }
+    var cut: *i64 = _katachi_i64s(_katachi_words(3 * (f.count - 2)));
+    if (cut == 0) { return KATACHI_ERR_MEMORY; }
+    var bad = _katachi_cut_one(&m, f, normal, cut);
+    fl_free(cut);
+    if (bad == KATACHI_ERR_OUTLINE) { return KATACHI_ERR_FOLD; }
+    return bad;
+}
+
 # 1 when face `k` of the draft, which looks to `looks`, is a sound one: seen from there it goes around
 # counter-clockwise, has an area, and doesn't cross or touch itself. 0 when not, and -1 when memory is refused.
 fn _katachi_draft_flat(d: *_KatachiDraft, k, looks: *f64): i64 {

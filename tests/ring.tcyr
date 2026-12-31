@@ -1,0 +1,508 @@
+# ring.tcyr — rings and rows of edges, and cutting along them. How many edges belong together is counted by hand, and
+# what is cut has the volume that it had.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# Chooses the edge of `part` whose middle is nearest to that place, instead of what `c` had.
+fn edge_at(m: *KatachiMesh, part, x: f64, y: f64, z: f64, c: *KatachiChoice) {
+    var all: KatachiChoice;
+    var best = 0;
+    var least: f64 = 1000000.0;
+    katachi_choice_drop(c);
+    katachi_choose_edges(m, part, &all);
+    for (var i = 0; i < katachi_chosen(&all); i = i + 1) {
+        var at: f64[3];
+        _katachi_chosen_middle(m, &all, i, &at);
+        var far: f64 = f64_abs(at[0] - x) + f64_abs(at[1] - y) + f64_abs(at[2] - z);
+        if (far < least) { least = far; best = i; }
+    }
+    katachi_choose_none(m, part, KATACHI_EDGE, c);
+    katachi_choice_add(m, c, katachi_chosen_face(&all, best), katachi_chosen_corner(&all, best));
+    return katachi_choice_drop(&all);
+}
+
+# How many edges the ring has, or with `row` 1 the row, of the edge nearest to that place.
+fn many(m: *KatachiMesh, row, x: f64, y: f64, z: f64): i64 {
+    var from: KatachiChoice;
+    var c: KatachiChoice;
+    memset(&from, 0, sizeof(KatachiChoice));
+    edge_at(m, 1, x, y, z, &from);
+    if (row == 1) { katachi_choose_row(m, &from, &c); } else { katachi_choose_ring(m, &from, &c); }
+    var n = katachi_chosen(&c);
+    if (inside(m, &from, &c) == 0) { n = -1; }
+    katachi_choice_drop(&from);
+    katachi_choice_drop(&c);
+    return n;
+}
+
+# 1 when all of `a` is in `b`, which is in order.
+fn inside(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice): i64 {
+    for (var i = 0; i < katachi_chosen(a); i = i + 1) {
+        if (_katachi_has_word(b, _katachi_chosen_word(a, i)) == 0) { return 0; }
+    }
+    for (var i = 1; i < katachi_chosen(b); i = i + 1) {
+        if (_katachi_chosen_word(b, i - 1) >= _katachi_chosen_word(b, i)) { return 0; }
+    }
+    return 1;
+}
+
+# How many edges of the first part have a ring, or a row, that isn't the same for each of its edges.
+fn uneven(m: *KatachiMesh, row): i64 {
+    var all: KatachiChoice;
+    var bad = 0;
+    katachi_choose_edges(m, 1, &all);
+    for (var i = 0; i < katachi_chosen(&all); i = i + 1) {
+        var one: KatachiChoice;
+        var c: KatachiChoice;
+        var again: KatachiChoice;
+        katachi_choose_none(m, 1, KATACHI_EDGE, &one);
+        katachi_choice_add(m, &one, katachi_chosen_face(&all, i), katachi_chosen_corner(&all, i));
+        if (row == 1) { katachi_choose_row(m, &one, &c); } else { katachi_choose_ring(m, &one, &c); }
+        # From one of them that is somewhere else in the list.
+        var k = (i * 7) % katachi_chosen(&c);
+        katachi_choice_drop(&one);
+        katachi_choose_none(m, 1, KATACHI_EDGE, &one);
+        katachi_choice_add(m, &one, katachi_chosen_face(&c, k), katachi_chosen_corner(&c, k));
+        if (row == 1) { katachi_choose_row(m, &one, &again); } else { katachi_choose_ring(m, &one, &again); }
+        if (katachi_chosen(&again) != katachi_chosen(&c) || inside(m, &again, &c) == 0) { bad = bad + 1; }
+        katachi_choice_drop(&one);
+        katachi_choice_drop(&c);
+        katachi_choice_drop(&again);
+    }
+    katachi_choice_drop(&all);
+    return bad;
+}
+
+# A flat sheet of 1 by 1 for each of its `w` by `d` faces, with its corner at the origin.
+fn sheet(m: *KatachiMesh, w, d) {
+    katachi_drop(m);
+    var part = katachi_part(m, "sheet");
+    for (var z = 0; z <= d; z = z + 1) {
+        for (var x = 0; x <= w; x = x + 1) { katachi_vertex(m, f64_from(x), 0.0, f64_from(z)); }
+    }
+    for (var z = 0; z < d; z = z + 1) {
+        for (var x = 0; x < w; x = x + 1) {
+            var ids: i64[4];
+            ids[0] = z * (w + 1) + x;
+            ids[1] = ids[0] + w + 1;
+            ids[2] = ids[1] + 1;
+            ids[3] = ids[0] + 1;
+            katachi_face(m, &ids, 4);
+        }
+    }
+    return part;
+}
+
+# What belongs together.
+fn together(m: *KatachiMesh) {
+    test_group("rings");
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 3.0, 4.0);
+    assert_eq(many(m, 0, 0.0, 1.5, 2.0), 4, "a box has 4 edges along X");
+    assert_eq(many(m, 0, 1.0, 0.0, 2.0), 4, "...and along Y");
+    katachi_drop(m);
+    katachi_cylinder(m, "tube", 1.0, 2.0, 24);
+    assert_eq(many(m, 0, 1.0, 0.0, 0.0), 24, "the upright edges of a cylinder with 24 sides");
+    assert_eq(many(m, 0, 1.0, 1.0, 0.0), 2, "a rim's edge goes across one side and ends at the lids");
+    sheet(m, 5, 3);
+    assert_eq(many(m, 0, 2.0, 0.0, 1.5), 6, "across 5 faces of a sheet");
+    assert_eq(many(m, 0, 2.5, 0.0, 1.0), 4, "...and across 3");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 12, 6);
+    assert_eq(many(m, 0, 1.0, 0.0, 0.0), 5, "from pole to pole, without the triangles there");
+    assert_eq(many(m, 0, 0.0, 1.0, 0.0), 1, "an edge between triangles has no ring");
+    katachi_drop(m);
+    katachi_torus(m, "tyre", 2.0, 0.5, 16, 10);
+    assert_eq(many(m, 0, 2.45, 0.0, 0.48) * 100 + many(m, 0, 2.45, 0.15, 0.0), 1016,
+      "10 around a tyre's tube, and 16 around it");
+
+    test_group("rows");
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 3.0, 4.0);
+    assert_eq(many(m, 1, 0.0, 1.5, 2.0), 1, "at a corner of a box three edges meet: no row");
+    katachi_drop(m);
+    katachi_cylinder(m, "tube", 1.0, 2.0, 24);
+    assert_eq(many(m, 1, 1.0, 1.0, 0.0), 24, "along the rim of a lid");
+    assert_eq(many(m, 1, 1.0, 0.0, 0.0), 1, "an upright edge ends there");
+    sheet(m, 5, 3);
+    assert_eq(many(m, 1, 2.5, 0.0, 1.0), 5, "straight through a sheet");
+    assert_eq(many(m, 1, 2.0, 0.0, 1.5), 3, "...and the other way");
+    assert_eq(many(m, 1, 2.5, 0.0, 0.0), 16, "all around it");
+    katachi_drop(m);
+    katachi_sphere(m, "ball", 1.0, 12, 6);
+    assert_eq(many(m, 1, 1.0, 0.0, 0.0), 12, "the equator");
+    assert_eq(many(m, 1, 0.0, 1.0, 0.0), 6, "from pole to pole");
+    katachi_drop(m);
+    katachi_torus(m, "tyre", 2.0, 0.5, 16, 10);
+    assert_eq(many(m, 1, 2.45, 0.0, 0.48) * 100 + many(m, 1, 2.45, 0.15, 0.0), 1610,
+      "16 around a tyre, and 10 around its tube");
+
+    test_group("whichever edge it begins with");
+    var bad = 0;
+    for (var i = 0; i < 7; i = i + 1) {
+        katachi_drop(m);
+        if (i == 0) { katachi_box(m, "box", 1.0, 1.0, 1.0); }
+        if (i == 1) { katachi_cylinder(m, "tube", 1.0, 2.0, 7); }
+        if (i == 2) { katachi_sphere(m, "ball", 1.0, 8, 6); }
+        if (i == 3) { katachi_torus(m, "tyre", 2.0, 0.5, 7, 5); }
+        if (i == 4) { sheet(m, 4, 3); }
+        if (i == 5) { angle(m); }
+        if (i == 6) { katachi_cone(m, "cone", 1.0, 0.0, 1.0, 9); }
+        bad = bad + uneven(m, 0) + uneven(m, 1);
+    }
+    assert_eq(bad, 0, "seven shapes: the same ring and row from each of its edges");
+    # A face that is turned over runs the other way at its edges.
+    sheet(m, 5, 3);
+    var c: KatachiChoice;
+    katachi_choose_none(m, 1, KATACHI_FACE, &c);
+    katachi_choice_add(m, &c, 7, 0);
+    katachi_flip_chosen(m, &c);
+    katachi_choice_drop(&c);
+    assert_eq(many(m, 1, 2.5, 0.0, 1.0) * 100 + many(m, 0, 2.0, 0.0, 1.5), 506,
+      "...also past a face that is turned over");
+
+    test_group("from several, and from none");
+    sheet(m, 5, 3);
+    var from: KatachiChoice;
+    memset(&from, 0, sizeof(KatachiChoice));
+    edge_at(m, 1, 2.0, 0.0, 1.5, &from);
+    katachi_choice_add(m, &from, 9, 0);
+    katachi_choice_add(m, &from, 0, 1);
+    var ring: KatachiChoice;
+    katachi_choose_ring(m, &from, &ring);
+    assert_eq(katachi_chosen(&from) * 100 + katachi_chosen(&ring), 310, "two edges of one ring, and one of another");
+    katachi_choice_drop(&ring);
+    katachi_choice_drop(&from);
+    katachi_choose_none(m, 1, KATACHI_EDGE, &from);
+    assert_eq(katachi_choose_row(m, &from, &ring) + katachi_chosen(&ring), 0, "of nothing there is nothing");
+    assert_eq(katachi_choose_ring(m, &from, &from), KATACHI_ERR_CHOICE, "into the same record");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&from);
+    katachi_choose_faces(m, 1, &from);
+    assert_eq(katachi_choose_row(m, &from, &ring), KATACHI_ERR_CHOICE, "faces have no rows");
+    m.error = KATACHI_ERR_NONE;
+    return katachi_choice_drop(&from);
+}
+
+# 1 when the first part is one closed body with this volume.
+fn solid(m: *KatachiMesh, volume: f64): i64 {
+    var now: Measure;
+    measure(m, 1, 1, &now);
+    return now.open == 0 && now.twice == 0 && f64_abs(now.volume - volume) < 0.000000000001 * volume;
+}
+
+# Cuts along the ring of the edge nearest to that place, with the lines in `made`: an error code.
+fn ringed(m: *KatachiMesh, x: f64, y: f64, z: f64, cuts, made: *KatachiChoice) {
+    var from: KatachiChoice;
+    var ring: KatachiChoice;
+    memset(&from, 0, sizeof(KatachiChoice));
+    edge_at(m, 1, x, y, z, &from);
+    katachi_choose_ring(m, &from, &ring);
+    katachi_divide_chosen(m, &ring, cuts, made);
+    katachi_choice_drop(&from);
+    katachi_choice_drop(&ring);
+    return m.error;
+}
+
+# How many of the chosen edges lie wholly at this x.
+fn standing(m: *KatachiMesh, c: *KatachiChoice, x: f64): i64 {
+    var n = 0;
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        var a, b = _katachi_chosen_ends(m, c, i);
+        var p: f64[3];
+        var q: f64[3];
+        katachi_vertex_place(m, c.part, a, &p);
+        katachi_vertex_place(m, c.part, b, &q);
+        n = n + (f64_abs(p[0] - x) + f64_abs(q[0] - x) < 0.0000000000001);
+    }
+    return n;
+}
+
+# Cutting along a ring.
+fn along(m: *KatachiMesh) {
+    var made: KatachiChoice;
+    test_group("a box is cut around");
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 3.0, 4.0);
+    assert_eq(ringed(m, 0.0, 1.5, 2.0, 1, &made), KATACHI_ERR_NONE, "one line");
+    assert_eq(katachi_part_faces(m, 1) * 100 + katachi_part_vertices(m, 1), 1012, "4 faces and 4 vertices more");
+    assert(solid(m, 24.0) == 1, "it is as large as before, and closed");
+    assert_eq(katachi_chosen(&made) * 10 + standing(m, &made, 0.0), 44, "four lines in the middle");
+    # Two pieces of a pyramid with the sections 12 and 48, each a metre long.
+    katachi_scale_chosen(m, &made, KATACHI_MIDDLE, 1.0, 2.0, 2.0);
+    assert(solid(m, 56.0) == 1, "twice as thick there: (12 + 24 + 48) / 3, twice");
+    katachi_choice_drop(&made);
+    katachi_drop(m);
+    katachi_box(m, "box", 2.0, 3.0, 4.0);
+    ringed(m, 0.0, 1.5, 2.0, 3, &made);
+    assert_eq(katachi_part_faces(m, 1) * 100 + katachi_part_vertices(m, 1), 1820,
+      "three lines: 12 faces and 12 vertices");
+    assert_eq(standing(m, &made, -0.5) * 100 + standing(m, &made, 0.0) * 10 + standing(m, &made, 0.5), 444,
+      "...at the quarters");
+    assert(solid(m, 24.0) == 1 && katachi_chosen(&made) == 12 && inside(m, &made, &made) == 1, "...each named once");
+    assert_eq(found(m, KATACHI_REFUSED) + found(m, KATACHI_FLAT_FACE) + found(m, KATACHI_FLIPPED_FACE), 0,
+      "nothing to find");
+    katachi_choice_drop(&made);
+    assert_eq(ringed(m, 1.0, 0.0, 2.0, 2, 0), KATACHI_ERR_NONE, "and across them, where the ends are faces of the box");
+    assert(solid(m, 24.0) == 1 && katachi_part_faces(m, 1) == 38, "two rows of 10 more");
+
+    test_group("more shapes");
+    var right = 0;
+    for (var i = 0; i < 4; i = i + 1) {
+        katachi_drop(m);
+        if (i == 0) { katachi_cylinder(m, "tube", 1.0, 2.0, 24); }
+        if (i == 1) { katachi_sphere(m, "ball", 1.0, 12, 6); }
+        if (i == 2) { katachi_torus(m, "tyre", 2.0, 0.5, 16, 10); }
+        if (i == 3) { angle(m); }
+        var before: Measure;
+        measure(m, 1, 1, &before);
+        ringed(m, 1.0, 0.0, 0.0, 4, 0);
+        ringed(m, 1.0, 1.0, 0.0, 2, 0);
+        ringed(m, 0.5, 0.0, 1.0, 1, 0);
+        var now: Measure;
+        measure(m, 1, 1, &now);
+        # A bent face of four corners has another volume in pieces, but a ring on these goes along a straight side.
+        var near = f64_abs(now.volume - before.volume) + f64_abs(now.area - before.area) < 0.00000000001;
+        if (near == 1 && now.open + now.twice == 0 && katachi_error(m) == 0) { right = right + 1; }
+    }
+    assert_eq(right, 4, "a cylinder, a ball, a tyre and an L are as large as before, after three cuts each");
+    return 0;
+}
+
+# What is on the faces goes on over the lines.
+fn looks(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    var made: KatachiChoice;
+    test_group("textures, marks and light");
+    katachi_drop(m);
+    var oak = katachi_material(m, "oak", 0x8A5A2B, 0.0, 0.8);
+    katachi_box(m, "box", 2.0, 3.0, 4.0);
+    katachi_paint(m, 1, oak);
+    memset(&c, 0, sizeof(KatachiChoice));
+    look(m, &c, 0.0, 1.0, 0.0);
+    var top = katachi_chosen_face(&c, 0);
+    katachi_uv_fit_chosen(m, &c, KATACHI_BLOCK, 0.0, 0.0, 1.0, 1.0);
+    katachi_choice_drop(&c);
+    katachi_choose_edges(m, 1, &c);
+    katachi_soften_chosen(m, &c);
+    edge_at(m, 1, 0.0, 1.5, 2.0, &c);
+    katachi_sharpen_chosen(m, &c);
+    for (var i = 0; i < 4; i = i + 1) {
+        var one: *_KatachiCorner = _katachi_corner_of(m, 1, top, i);
+        one.lit = 1.5 + 0.25 * f64_from(corner_x(m, top, i) > 0.0);
+    }
+    ringed(m, 0.0, 1.5, 2.0, 1, &made);
+    var halves = 0;
+    var lit = 0;
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) {
+        for (var j = 0; j < katachi_face_corners(m, 1, k); j = j + 1) {
+            var uv: f64[2];
+            var way: f64[3];
+            var one: *_KatachiCorner = _katachi_corner_of(m, 1, k, j);
+            katachi_face_looks(m, 1, k, &way);
+            katachi_face_uv(m, 1, k, j, &uv);
+            if (way[1] < 0.5 || f64_abs(corner_x(m, k, j)) > 0.01) { continue; }
+            halves = halves + (uv[0] == 0.5 || uv[1] == 0.5);
+            lit = lit + (one.lit == 1.625);
+        }
+    }
+    assert_eq(halves, 4, "the middle of the picture is in the middle of the top");
+    assert_eq(lit, 4, "...and as bright as half way between its ends");
+    katachi_choice_drop(&c);
+    katachi_choose_edges(m, 1, &c);
+    katachi_keep_running(m, &c, 1.0, 0.0, 0.0, 1.0);
+    var sharp = 0;
+    var l: KatachiLinks;
+    katachi_links(m, 1, &l);
+    for (var k = 0; k < katachi_chosen(&c); k = k + 1) {
+        sharp = sharp + katachi_edge_sharp(m, &l, katachi_chosen_face(&c, k), katachi_chosen_corner(&c, k));
+    }
+    assert_eq(katachi_chosen(&c) * 10 + sharp, 82, "both halves of a sharp edge are sharp");
+    sharp = 0;
+    for (var k = 0; k < katachi_chosen(&made); k = k + 1) {
+        sharp = sharp + katachi_edge_sharp(m, &l, katachi_chosen_face(&made, k), katachi_chosen_corner(&made, k));
+    }
+    assert_eq(sharp, 0, "and no line is");
+    katachi_links_drop(&l);
+    var painted = 0;
+    for (var k = 0; k < katachi_part_faces(m, 1); k = k + 1) { painted = painted + (katachi_face_material(m, 1,
+            k) == oak); }
+    assert_eq(painted, 10, "all pieces have the material");
+    katachi_choice_drop(&c);
+    katachi_choice_drop(&made);
+    return m.error;
+}
+
+# The x of a face's corner in the first part.
+fn corner_x(m: *KatachiMesh, face, corner): f64 {
+    var at: f64[3];
+    katachi_vertex_place(m, 1, katachi_face_vertex(m, 1, face, corner), &at);
+    return at[0];
+}
+
+# Faces that are no quads, edges that are no ring, and what is refused.
+fn others(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    var made: KatachiChoice;
+    memset(&c, 0, sizeof(KatachiChoice));
+    test_group("a single edge");
+    katachi_drop(m);
+    katachi_cylinder(m, "tube", 1.0, 2.0, 6);
+    var before: Measure;
+    var now: Measure;
+    measure(m, 1, 1, &before);
+    edge_at(m, 1, 1.0, 1.0, 0.0, &c);
+    assert_eq(katachi_divide_chosen(m, &c, 3, &made) + katachi_chosen(&made), 0,
+      "gets its vertices, and there is no line");
+    measure(m, 1, 1, &now);
+    assert_close(now.volume, before.volume, 4, "as large as before");
+    assert(now.open + now.twice == 0 && found(m, KATACHI_REFUSED) == 0, "closed, and it can be written");
+    assert_eq(katachi_part_vertices(m, 1) * 10 + katachi_part_faces(m, 1), 158, "3 vertices more, and no face");
+    katachi_choice_drop(&made);
+
+    test_group("two edges with a corner between them");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    edge_at(m, 1, 0.0, 0.5, 0.5, &c);
+    var other: KatachiChoice;
+    memset(&other, 0, sizeof(KatachiChoice));
+    edge_at(m, 1, 0.5, 0.5, 0.0, &other);
+    katachi_choice_with(m, &c, &other);
+    assert_eq(katachi_divide_chosen(m, &c, 1, &made), KATACHI_ERR_NONE, "on top of a box");
+    measure(m, 1, 1, &now);
+    assert(now.open + now.twice == 0 && katachi_part_faces(m, 1) == 7 && katachi_chosen(&made) == 1,
+      "one line across the corner");
+    assert_close(now.volume, 1.0, 4, "as large as before");
+    var look_up: KatachiChoice;
+    memset(&look_up, 0, sizeof(KatachiChoice));
+    look(m, &look_up, 0.0, 1.0, 0.0);
+    var small: f64 = 2.0;
+    for (var i = 0; i < 2; i = i + 1) {
+        var one: KatachiChoice;
+        katachi_choose_none(m, 1, KATACHI_FACE, &one);
+        katachi_choice_add(m, &one, katachi_chosen_face(&look_up, i), 0);
+        var size: f64 = area(m, &one);
+        if (size < small) { small = size; }
+        katachi_choice_drop(&one);
+    }
+    assert(small == 0.125, "a corner of an eighth");
+    katachi_choice_drop(&look_up);
+    katachi_choice_drop(&made);
+    katachi_choice_drop(&other);
+
+    test_group("an edge of four faces");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_move(m, katachi_box(m, "other", 1.0, 1.0, 1.0), 1.0, 1.0, 0.0);
+    katachi_join(m, 1, 2);
+    katachi_weld(m, 1, 0.0);
+    edge_at(m, 1, 0.5, 0.5, 0.0, &c);
+    assert_eq(katachi_part_vertices(m, 1), 14, "two boxes that share an edge");
+    assert_eq(katachi_divide_chosen(m, &c, 2, 0), KATACHI_ERR_NONE, "which is divided");
+    var fives = 0;
+    for (var k = 0; k < 12; k = k + 1) { fives = fives + (katachi_face_corners(m, 1, k) == 6); }
+    assert_eq(fives * 100 + katachi_part_vertices(m, 1), 416, "in all four faces, with the same two vertices");
+    katachi_choice_drop(&c);
+
+    test_group("a line that would leave the face");
+    angle(m);                                        # an L in the second part's place
+    var back: KatachiBuf;
+    # The ends of the arms: the line between them goes past the inner corner, outside of the L.
+    katachi_drop(m);
+    angle(m);
+    edge_at(m, 1, 2.0, 0.5, 0.5, &c);
+    edge_at(m, 1, 0.5, 2.0, 0.5, &other);
+    katachi_choice_with(m, &c, &other);
+    keep(m, &back);
+    assert_eq(katachi_divide_chosen(m, &c, 1, &made), KATACHI_ERR_FOLD, "is refused");
+    assert_eq(unchanged(m, &back) + katachi_chosen(&made), 1, "...and nothing has changed");
+    katachi_buf_drop(&back);
+    m.error = KATACHI_ERR_NONE;
+    edge_at(m, 1, 2.0, 0.5, 0.5, &c);
+    edge_at(m, 1, 1.0, 0.0, 0.5, &other);
+    katachi_choice_with(m, &c, &other);
+    assert_eq(katachi_divide_chosen(m, &c, 2, 0), KATACHI_ERR_NONE, "one that stays inside isn't");
+    assert(solid(m, 3.0) == 1, "the L is as large as before");
+    katachi_choice_drop(&other);
+
+    test_group("what can't be");
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    keep(m, &back);
+    katachi_choice_drop(&c);
+    katachi_choose_edges(m, 1, &c);
+    assert_eq(katachi_divide_chosen(m, &c, 1, &made), KATACHI_ERR_FOLD, "four edges of a face");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_divide_chosen(m, &c, 0, &made), KATACHI_ERR_COUNT, "no cuts");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_divide_chosen(m, &c, KATACHI_MAX_SEGMENTS + 1, &made), KATACHI_ERR_COUNT, "too many");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_divide_chosen(m, &c, 1, &c), KATACHI_ERR_CHOICE, "lines in the record of the edges");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, 1, &c);
+    assert_eq(katachi_divide_chosen(m, &c, 1, 0), KATACHI_ERR_CHOICE, "faces");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(unchanged(m, &back), 1, "nothing has changed");
+    katachi_choice_drop(&c);
+    katachi_choose_none(m, 1, KATACHI_EDGE, &c);
+    assert_eq(katachi_divide_chosen(m, &c, 1, 0) + (unchanged(m, &back) == 0), 0, "no edges are no error");
+    edge_at(m, 1, 0.0, 0.5, 0.5, &c);
+    ringed(m, 0.0, 0.5, 0.5, 1, 0);
+    assert_eq(katachi_divide_chosen(m, &c, 1, 0), KATACHI_ERR_CHOICE, "edges from before another cut");
+    m.error = KATACHI_ERR_NONE;
+    katachi_buf_drop(&back);
+    return katachi_choice_drop(&c);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    var made: KatachiChoice;
+    var back: KatachiBuf;
+    katachi_init(&m);
+    together(&m);
+    along(&m);
+    looks(&m);
+    others(&m);
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    var from: KatachiChoice;
+    var ring: KatachiChoice;
+    memset(&from, 0, sizeof(KatachiChoice));
+    while (steps < 300) {
+        katachi_drop(&m);
+        katachi_box(&m, "box", 2.0, 3.0, 4.0);
+        edge_at(&m, 1, 0.0, 1.5, 2.0, &from);
+        keep(&m, &back);
+        fl_fail_after(steps);
+        katachi_choose_ring(&m, &from, &ring);
+        if (m.error == KATACHI_ERR_NONE) { katachi_divide_chosen(&m, &ring, 3, &made); }
+        else { memset(&made, 0, sizeof(KatachiChoice)); }
+        fl_fail_after(-1);
+        var bad = katachi_error(&m);
+        if (bad != KATACHI_ERR_NONE && unchanged(&m, &back) + katachi_chosen(&made) != 1) { clean = 0; }
+        katachi_buf_drop(&back);
+        katachi_choice_drop(&ring);
+        katachi_choice_drop(&made);
+        if (bad == KATACHI_ERR_NONE) { break; }
+        if (bad != KATACHI_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 10 && steps < 300, "refused at some steps, and then it went through");
+    assert_eq(clean, 1, "each time with the error, and nothing has changed");
+    katachi_choice_drop(&from);
+
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

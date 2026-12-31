@@ -22,14 +22,28 @@ fn _katachi_range(m: *KatachiMesh, part, from: *i64, to: *i64): i64 {
     return 1;
 }
 
+# The parts among which are those that `part` concerns (_katachi_concerns), from the first to the last: 1, or 0 with an
+# error noted when there is none.
+fn _katachi_among(m: *KatachiMesh, part, alone, from: *i64, to: *i64): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return 0; }
+    if (part != KATACHI_ALL && _katachi_is_part(m, part) == 0) {
+        _katachi_fail(m, KATACHI_ERR_PART, 0, -1);
+        return 0;
+    }
+    from[0] = 1;                                     # what hangs on it may be anywhere
+    to[0] = katachi_parts(m);
+    if (part != KATACHI_ALL && alone == 1) { from[0] = part; to[0] = part; }
+    return 1;
+}
+
 # Moves the vertices of `part`, and of all that hangs on it unless `alone` is 1, through the matrix of 12 numbers at
 # `t`, and their pivots. Nothing moves when one would land too far away.
 fn _katachi_apply(m: *KatachiMesh, part, t: *f64, alone): i64 {
     var from: i64[1];
     var to: i64[1];
-    if (_katachi_range(m, part, &from, &to) == 0) { return m.error; }
+    if (_katachi_among(m, part, alone, &from, &to) == 0) { return m.error; }
     for (var pass = 0; pass < 2; pass = pass + 1) {
-        for (var id = 1; id <= katachi_parts(m); id = id + 1) {
+        for (var id = from[0]; id <= to[0]; id = id + 1) {
             if (_katachi_concerns(m, part, id, alone) == 0) { continue; }
             var p: *_KatachiPart = _katachi_part_at(m, id);
             var ok = 1;
@@ -63,34 +77,36 @@ fn _katachi_through(t: *f64, v: *f64, write): i64 {
 
 # Turns the faces of `part` inside out: the corners go the other way around.
 fn _katachi_flip(m: *KatachiMesh, part): i64 {
-    _katachi_renumbered(m, part, _KATACHI_NEW_EDGES);
     var p: *_KatachiPart = _katachi_part_at(m, part);
-    for (var i = p.first_face; i < p.first_face + p.faces; i = i + 1) {
-        var f: *_KatachiFace = _katachi_face_at(m, i);
-        var a = 0;
-        var b = f.count - 1;
-        while (a < b) {
-            var p: *_KatachiCorner = _katachi_corner_at(m, f.first + a);
-            var q: *_KatachiCorner = _katachi_corner_at(m, f.first + b);
-            var t: _KatachiCorner;
-            memcpy(&t, p, sizeof(_KatachiCorner));
-            memcpy(p, q, sizeof(_KatachiCorner));
-            memcpy(q, &t, sizeof(_KatachiCorner));
-            a = a + 1;
-            b = b - 1;
-        }
-        # A mark belongs to the edge that starts at its corner. That edge now ends there, so each mark moves one corner
-        # back.
-        var first: *_KatachiCorner = _katachi_corner_at(m, f.first);
-        var kept = first.sharp;
-        for (var k = 0; k < f.count - 1; k = k + 1) {
-            var c: *_KatachiCorner = _katachi_corner_at(m, f.first + k);
-            var n: *_KatachiCorner = _katachi_corner_at(m, f.first + k + 1);
-            c.sharp = n.sharp;
-        }
-        var last: *_KatachiCorner = _katachi_corner_at(m, f.first + f.count - 1);
-        last.sharp = kept;
+    for (var i = p.first_face; i < p.first_face + p.faces; i = i + 1) { _katachi_flip_face(m, _katachi_face_at(m, i)); }
+    return _katachi_renumbered(m, part, _KATACHI_NEW_EDGES);
+}
+
+# Turns the face at `f` over.
+fn _katachi_flip_face(m: *KatachiMesh, f: *_KatachiFace): i64 {
+    var a = 0;
+    var b = f.count - 1;
+    while (a < b) {
+        var p: *_KatachiCorner = _katachi_corner_at(m, f.first + a);
+        var q: *_KatachiCorner = _katachi_corner_at(m, f.first + b);
+        var t: _KatachiCorner;
+        memcpy(&t, p, sizeof(_KatachiCorner));
+        memcpy(p, q, sizeof(_KatachiCorner));
+        memcpy(q, &t, sizeof(_KatachiCorner));
+        a = a + 1;
+        b = b - 1;
     }
+    # A mark belongs to the edge that starts at its corner. That edge now ends there, so each mark moves one corner
+    # back.
+    var first: *_KatachiCorner = _katachi_corner_at(m, f.first);
+    var kept = first.sharp;
+    for (var k = 0; k < f.count - 1; k = k + 1) {
+        var c: *_KatachiCorner = _katachi_corner_at(m, f.first + k);
+        var n: *_KatachiCorner = _katachi_corner_at(m, f.first + k + 1);
+        c.sharp = n.sharp;
+    }
+    var last: *_KatachiCorner = _katachi_corner_at(m, f.first + f.count - 1);
+    last.sharp = kept;
     return 0;
 }
 
@@ -135,6 +151,9 @@ fn katachi_scale(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64 {
 fn _katachi_scale_by(m: *KatachiMesh, part, x: f64, y: f64, z: f64, alone): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     if (x == 0.0 || y == 0.0 || z == 0.0) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    var from: i64[1];
+    var to: i64[1];
+    if (_katachi_among(m, part, alone, &from, &to) == 0) { return m.error; }
     var t: f64[12];
     memset(&t, 0, 96);
     t[0] = x;
@@ -142,7 +161,7 @@ fn _katachi_scale_by(m: *KatachiMesh, part, x: f64, y: f64, z: f64, alone): i64 
     t[10] = z;
     if (_katachi_apply(m, part, &t, alone) != KATACHI_ERR_NONE) { return m.error; }
     var mirrored = (x < 0.0) ^ (y < 0.0) ^ (z < 0.0);
-    for (var i = 1; i <= katachi_parts(m) && mirrored == 1; i = i + 1) {
+    for (var i = from[0]; i <= to[0] && mirrored == 1; i = i + 1) {
         if (_katachi_concerns(m, part, i, alone) == 1) { _katachi_flip(m, i); }
     }
     return KATACHI_ERR_NONE;

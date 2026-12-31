@@ -15,7 +15,8 @@ struct _KatachiGlb {
     owners: KatachiBuf;                              # the mesh vertex of each point
     failed; views_made; vertices; triangles; parts;                         # parts: how many are written so far
     bright;                                          # 1 when a material glows brighter than its color
-    nodes_of: *i64;                                  # for each part of the mesh its number in the file
+    nodes_of: *i64;                                  # for each part of the mesh its number in the file,
+    hung: *i64; beside: *i64;                        # the first that hangs on it, and the next one beside that, or 0
     pivot_x: f64; pivot_y: f64; pivot_z: f64;        # that of the part that is being written
     extras: *KatachiExtra; extra_count;
 }
@@ -560,9 +561,7 @@ fn _katachi_put_where(g: *_KatachiGlb, m: *KatachiMesh, part, b: *KatachiBuf): i
         _katachi_put(g, b, "]");
     }
     var many = 0;
-    for (var i = 1; i <= katachi_parts(m) && g.nodes_of != 0; i = i + 1) {
-        var q: *_KatachiPart = _katachi_part_at(m, i);
-        if (q.gone == 1 || q.hangs != part) { continue; }
+    for (var i = g.hung[part]; i != 0; i = g.beside[i]) {
         if (many == 0) { _katachi_put(g, b, ",\"children\":["); } else { _katachi_put(g, b, ","); }
         _katachi_put_int(g, b, g.nodes_of[i]);
         many = many + 1;
@@ -675,12 +674,23 @@ fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, ex
     var cut: *i64 = _katachi_i64s(_katachi_words(3 * (corners.len - 2 * katachi_faces(m))));
     var heads: *i64 = _katachi_i64s(_katachi_words(katachi_vertices(m)));
     var bad = KATACHI_ERR_NONE;
-    g.nodes_of = _katachi_i64s(_katachi_words(katachi_parts(m) + 1));
+    var all = katachi_parts(m) + 1;
+    g.nodes_of = _katachi_i64s(_katachi_words(3 * all));
     if (cut == 0 || heads == 0 || g.nodes_of == 0) { bad = KATACHI_ERR_MEMORY; }
     var number = 0;
     for (var i = 1; i <= katachi_parts(m) && bad == KATACHI_ERR_NONE; i = i + 1) {
         g.nodes_of[i] = number;
         number = number + _katachi_is_part(m, i);
+    }
+    if (bad == KATACHI_ERR_NONE) {
+        g.hung = g.nodes_of + all;
+        g.beside = g.hung + all;
+        for (var i = all - 1; i > 0; i = i - 1) {
+            var p: *_KatachiPart = _katachi_part_at(m, i);
+            if (p.gone == 1 || p.hangs == 0) { continue; }
+            g.beside[i] = g.hung[p.hangs];
+            g.hung[p.hangs] = i;
+        }
     }
     if (bad == KATACHI_ERR_NONE) { bad = _katachi_cut(m, normals.faces, cut); }
     if (bad == KATACHI_ERR_NONE) {

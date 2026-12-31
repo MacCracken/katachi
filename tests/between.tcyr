@@ -1,0 +1,202 @@
+# between.tcyr — a part that stands between others: every edit does the same to it as if it were alone, and nothing to
+# the others. Vertices and faces are counted in the whole mesh inside of the library, and in the part outside of it, and
+# with only one part a mix-up of the two can't be seen.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+const ACTIONS = 41;
+
+# Chooses edges of the part that run along Y, and of those the one farthest along X, for rings and rows.
+fn upright(m: *KatachiMesh, part, c: *KatachiChoice) {
+    katachi_choose_edges(m, part, c);
+    katachi_keep_running(m, c, 0.0, 1.0, 0.0, 1.0);
+    return katachi_keep_farthest(m, c, 1.0, 0.0, 0.3);
+}
+
+# Does edit number `what` to `part`. What it gives back goes into `made`. An error code.
+fn act(m: *KatachiMesh, part, what, made: *KatachiChoice): i64 {
+    var top: KatachiChoice;
+    var bent: KatachiChoice;
+    var other: KatachiChoice;
+    memset(&other, 0, sizeof(KatachiChoice));
+    memset(made, 0, sizeof(KatachiChoice));
+    katachi_choose_faces(m, part, &top);
+    katachi_keep_looking(m, &top, 0.0, 1.0, 0.0, 1.0);
+    katachi_choose_bent(m, part, 80.0, &bent);
+    if (what == 0) { katachi_extrude_chosen(m, &top, KATACHI_COAT, 0.1, made); }
+    if (what == 1) { katachi_extrude_chosen(m, &top, KATACHI_EACH, 0.2, made); }
+    if (what == 2) { katachi_inset_chosen(m, &top, KATACHI_COAT, 0.1, made); }
+    if (what == 3) { katachi_bevel_chosen(m, &bent, 0.05, 2, made); }
+    if (what == 4) { katachi_cut(m, part, KATACHI_CUT_DIVIDE, 1.0, 0.0, 0.0, 0.1, made); }
+    if (what == 5) { katachi_cut(m, part, KATACHI_CUT_OPEN, 1.0, 1.0, 0.0, 0.1, made); }
+    if (what == 6) { katachi_cut(m, part, KATACHI_CUT_CLOSE, 0.0, 0.0, 1.0, 0.1, made); }
+    if (what == 7) { katachi_delete_chosen(m, &top, made); }
+    if (what == 8) {
+        katachi_delete_chosen(m, &top, &other);
+        katachi_close_chosen(m, &other, made);
+    }
+    if (what == 9) {                                 # a tunnel from above to below
+        katachi_choose_faces(m, part, &other);
+        katachi_keep_looking(m, &other, 0.0, -1.0, 0.0, 1.0);
+        katachi_inset_chosen(m, &top, KATACHI_COAT, 0.1, 0);
+        katachi_inset_chosen(m, &other, KATACHI_COAT, 0.1, 0);
+        katachi_bridge(m, &top, &other, made);
+    }
+    if (what == 10) { katachi_subdivide(m, part, 2); }
+    if (what == 11) { katachi_reduce(m, part, 12, 0.5); }
+    if (what == 12) {
+        katachi_scale_chosen(m, &top, KATACHI_MIDDLE, 0.0, 1.0, 0.0);              # to a point
+        katachi_weld(m, part, 0.0);
+    }
+    if (what == 13) { katachi_move_chosen(m, &bent, 0.1, 0.2, 0.3); }
+    if (what == 14) { katachi_turn_chosen(m, &top, KATACHI_MIDDLE, KATACHI_Y, 20.0); }
+    if (what == 15) { katachi_vertex_to(m, part, 3, 0.0, 0.1, 0.2); }
+    if (what == 16) { katachi_sharpen(m, part, 30.0); }
+    if (what == 17) { katachi_soften_chosen(m, &bent); }
+    if (what == 18) { katachi_move(m, part, 0.1, 0.2, 0.3); }
+    if (what == 19) { katachi_scale(m, part, -1.0, 2.0, 1.0); }
+    if (what == 20) { katachi_unwrap(m, &bent, 1.0, 1.0, made); }
+    if (what == 21) { katachi_uv_box(m, part, 0.5); }
+    if (what == 22) { katachi_uv_fit_chosen(m, &top, KATACHI_BLOCK, 0.1, 0.2, 0.3, 0.4); }
+    if (what == 23) { katachi_uv_turn_chosen(m, &top, KATACHI_EACH, 30.0); }
+    if (what == 24) { katachi_choose_border(m, &top, made); }
+    if (what == 25) { katachi_choose_from(m, &bent, KATACHI_VERTEX, made); }
+    if (what == 26) { katachi_choose_from(m, &top, KATACHI_EDGE, made); }
+    if (what > 26 && what < 32) { upright(m, part, &other); }
+    if (what == 27) { katachi_choose_ring(m, &other, made); }
+    if (what == 28) { katachi_choose_row(m, &other, made); }
+    if (what == 29 || what == 30) { katachi_choice_drop(&bent); }
+    if (what == 29) {
+        katachi_choose_border(m, &top, &bent);       # from the rim around the lid: a row
+        katachi_choose_row(m, &bent, made);
+    }
+    if (what == 30) {
+        katachi_choose_ring(m, &other, &bent);
+        katachi_divide_chosen(m, &bent, 3, made);
+    }
+    if (what == 31) { katachi_divide_chosen(m, &other, 2, made); }
+    if (what == 32) { katachi_flip_chosen(m, &top); }
+    if (what == 33) { katachi_split_chosen(m, &top, "new"); }
+    if (what == 34) { katachi_copy_chosen(m, &top, "new"); }
+    if (what == 35) { katachi_choice_grow(m, &top, 1); katachi_choice_with(m, &top, &top); }
+    if (what == 36) { katachi_choice_shrink(m, &bent, 1); }
+    if (what == 37) { katachi_copy(m, part); }
+    if (what == 38) { katachi_mirror(m, part, KATACHI_X); }
+    if (what == 39) { katachi_keep_bent(m, &bent, 80.0, 100.0); }
+    if (what == 40) { katachi_paint_chosen(m, &top, 1); }
+    if (what == 35) { taken(made, &top); }
+    if (what == 36 || what == 39) { taken(made, &bent); }
+    katachi_choice_drop(&top);
+    katachi_choice_drop(&bent);
+    katachi_choice_drop(&other);
+    return m.error;
+}
+
+# Hands a choice over.
+fn taken(to: *KatachiChoice, from: *KatachiChoice) {
+    memcpy(to, from, sizeof(KatachiChoice));
+    return memset(from, 0, sizeof(KatachiChoice));
+}
+
+# 1 when part `a` of `m` is part `b` of `n`, vertex by vertex and corner by corner.
+fn alike(m: *KatachiMesh, a, n: *KatachiMesh, b): i64 {
+    var p: *_KatachiPart = _katachi_part_at(m, a);
+    var q: *_KatachiPart = _katachi_part_at(n, b);
+    if (p.vertices != q.vertices || p.faces != q.faces || p.gone != q.gone) { return 0; }
+    if (memeq(_katachi_vertex_at(m, p.first_vertex), _katachi_vertex_at(n, q.first_vertex),
+        p.vertices * sizeof(_KatachiVertex)) == 0) { return 0; }
+    for (var k = 0; k < p.faces; k = k + 1) {
+        var f: *_KatachiFace = _katachi_face_at(m, p.first_face + k);
+        var g: *_KatachiFace = _katachi_face_at(n, q.first_face + k);
+        if (f.count != g.count || f.material != g.material || f.part != a || g.part != b) { return 0; }
+        for (var i = 0; i < f.count; i = i + 1) {
+            var c: _KatachiCorner;
+            var d: _KatachiCorner;
+            memcpy(&c, _katachi_corner_at(m, f.first + i), sizeof(_KatachiCorner));
+            memcpy(&d, _katachi_corner_at(n, g.first + i), sizeof(_KatachiCorner));
+            c.vertex = c.vertex - p.first_vertex;
+            d.vertex = d.vertex - q.first_vertex;
+            if (memeq(&c, &d, sizeof(_KatachiCorner)) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# 1 when both choices name the same.
+fn chosen_alike(a: *KatachiChoice, b: *KatachiChoice): i64 {
+    if (a.what != b.what || katachi_chosen(a) != katachi_chosen(b)) { return 0; }
+    for (var i = 0; i < katachi_chosen(a); i = i + 1) {
+        if (_katachi_chosen_word(a, i) != _katachi_chosen_word(b, i)) { return 0; }
+    }
+    return 1;
+}
+
+# Adds the part that is edited: a box, or something round.
+fn body(m: *KatachiMesh, round) {
+    if (round == 1) { return katachi_cylinder(m, "body", 1.0, 2.0, 12); }
+    return katachi_box(m, "body", 2.0, 1.0, 3.0);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var alone: KatachiMesh;
+    var among: KatachiMesh;
+    var plain: KatachiMesh;
+    test_group("a part between two others");
+    var same = 0;
+    var done_well = 0;
+    var others = 0;
+    var given = 0;
+    for (var round = 0; round < 2; round = round + 1) {
+        for (var what = 0; what < ACTIONS; what = what + 1) {
+            var a: KatachiChoice;
+            var b: KatachiChoice;
+            katachi_init(&alone);
+            katachi_init(&among);
+            katachi_init(&plain);
+            katachi_material(&alone, "red", 0xFF0000, 0.0, 0.5);
+            katachi_material(&among, "red", 0xFF0000, 0.0, 0.5);
+            body(&alone, round);
+            katachi_sphere(&among, "before", 1.0, 7, 5);
+            body(&among, round);
+            katachi_torus(&among, "behind", 2.0, 0.5, 6, 5);
+            katachi_sphere(&plain, "before", 1.0, 7, 5);
+            katachi_torus(&plain, "behind", 2.0, 0.5, 6, 5);
+            var bad = act(&alone, 1, what, &a);
+            var well = bad == KATACHI_ERR_NONE;
+            var too = act(&among, 2, what, &b) == bad;
+            done_well = done_well + well;
+            # A copy, and what was split off, is the last part of each.
+            var last = alike(&alone, 1, &among, 2);
+            if (katachi_parts(&alone) == 2) { last = last * alike(&alone, 2, &among, 4); }
+            var beside = alike(&plain, 1, &among, 1) * alike(&plain, 2, &among, 3);
+            var gives = chosen_alike(&a, &b);
+            if (well * too * last * beside * gives == 0) {
+                fmt_int(what);
+                print(" ", 1);
+                println(katachi_error_text(bad));
+            }
+            same = same + (too == 1 && last == 1);
+            others = others + beside;
+            given = given + gives;
+            katachi_choice_drop(&a);
+            katachi_choice_drop(&b);
+            katachi_drop(&alone);
+            katachi_drop(&among);
+            katachi_drop(&plain);
+        }
+    }
+    assert_eq(done_well, 2 * ACTIONS, "every edit can be done to a box and to a cylinder");
+    assert_eq(same, 2 * ACTIONS, "it does the same among others as to a part alone");
+    assert_eq(others, 2 * ACTIONS, "the others stay what they were");
+    assert_eq(given, 2 * ACTIONS, "and it gives back the same");
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

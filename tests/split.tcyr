@@ -1,0 +1,287 @@
+# split.tcyr — chosen faces as a part of their own, copied or turned over, and choices that grow and shrink. How many
+# faces are where is counted by hand.
+
+include "src/lib.cyr"
+include "tests/measure.cyr"
+include "tests/helpers.cyr"
+
+# A flat sheet of `w` by `d` faces, a metre each, as the first part.
+fn sheet(m: *KatachiMesh, w, d) {
+    katachi_drop(m);
+    var part = katachi_part(m, "sheet");
+    for (var z = 0; z <= d; z = z + 1) {
+        for (var x = 0; x <= w; x = x + 1) { katachi_vertex(m, f64_from(x), 0.0, f64_from(z)); }
+    }
+    for (var z = 0; z < d; z = z + 1) {
+        for (var x = 0; x < w; x = x + 1) {
+            var ids: i64[4];
+            ids[0] = z * (w + 1) + x;
+            ids[1] = ids[0] + w + 1;
+            ids[2] = ids[1] + 1;
+            ids[3] = ids[0] + 1;
+            katachi_face(m, &ids, 4);
+        }
+    }
+    return part;
+}
+
+# Chooses one thing of the first part, by a face and a corner.
+fn one(m: *KatachiMesh, what, face, corner, c: *KatachiChoice) {
+    katachi_choose_none(m, 1, what, c);
+    return katachi_choice_add(m, c, face, corner);
+}
+
+# How many are chosen after growing by `times`, or shrinking when that is less than 0.
+fn after(m: *KatachiMesh, c: *KatachiChoice, times) {
+    if (times > 0) { katachi_choice_grow(m, c, times); } else { katachi_choice_shrink(m, c, -times); }
+    for (var i = 1; i < katachi_chosen(c); i = i + 1) {
+        if (_katachi_chosen_word(c, i - 1) >= _katachi_chosen_word(c, i)) { return -1; }
+    }
+    return katachi_chosen(c);
+}
+
+# Choices that grow and shrink.
+fn growing(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    test_group("larger and smaller");
+    sheet(m, 7, 7);
+    one(m, KATACHI_FACE, 24, 0, &c);                 # the one in the middle
+    assert_eq(after(m, &c, 1), 9, "a face and the eight around it");
+    assert_eq(after(m, &c, 1), 25, "...and those around them");
+    assert_eq(after(m, &c, -1), 9, "smaller again");
+    assert(after(m, &c, -1) == 1 && katachi_chosen_face(&c, 0) == 24, "...the same one");
+    assert_eq(after(m, &c, -1), 0, "and then nothing");
+    assert_eq(after(m, &c, 1), 0, "of nothing nothing grows");
+    katachi_choice_drop(&c);
+    one(m, KATACHI_FACE, 0, 0, &c);
+    assert_eq(after(m, &c, 2), 9, "twice from a corner of the sheet");
+    assert_eq(after(m, &c, -1), 4, "the sheet's own border isn't one of the choice");
+    assert_eq(after(m, &c, 1000000), 49, "as far as it goes");
+    assert_eq(after(m, &c, -1), 49, "all of it has nothing beside it");
+    katachi_choice_drop(&c);
+
+    one(m, KATACHI_VERTEX, 24, 0, &c);
+    assert_eq(after(m, &c, 1), 5, "a vertex and the four that an edge leads to");
+    assert_eq(after(m, &c, 1), 13, "...and those that lead on from there");
+    assert_eq(after(m, &c, -2), 1, "back again");
+    katachi_choice_drop(&c);
+    one(m, KATACHI_EDGE, 24, 0, &c);
+    assert_eq(after(m, &c, 1), 7, "an edge, and three more at each of its ends");
+    assert_eq(after(m, &c, -1), 1, "back again");
+    assert_eq(katachi_choice_grow(m, &c, 0), KATACHI_ERR_COUNT, "not at all");
+    m.error = KATACHI_ERR_NONE;
+    assert_eq(katachi_chosen(&c), 1, "...leaves it alone");
+    katachi_choice_drop(&c);
+
+    katachi_drop(m);
+    katachi_box(m, "box", 1.0, 1.0, 1.0);
+    katachi_move(m, katachi_cylinder(m, "tube", 0.5, 1.0, 12), 3.0, 0.0, 0.0);
+    katachi_join(m, 1, 2);
+    one(m, KATACHI_FACE, 9, 0, &c);
+    assert_eq(after(m, &c, 100), 14, "all that hangs together: a cylinder, and not the box");
+    katachi_choice_drop(&c);
+    return m.error;
+}
+
+# 1 when the part is closed and has this volume.
+fn solid(m: *KatachiMesh, part, volume: f64): i64 {
+    var now: Measure;
+    measure(m, part, part, &now);
+    return now.open == 0 && now.twice == 0 && f64_abs(now.volume - volume) < 0.000000000001;
+}
+
+# A box of 2 by 3 by 4 in oak that hangs on a stone, and its top in `c`.
+fn chest(m: *KatachiMesh, c: *KatachiChoice) {
+    katachi_drop(m);
+    katachi_material(m, "oak", 0x8A5A2B, 0.0, 0.8);
+    katachi_box(m, "chest", 2.0, 3.0, 4.0);
+    katachi_box(m, "stone", 1.0, 1.0, 1.0);
+    katachi_paint(m, 1, 1);
+    katachi_textured(m, 1, 1);
+    katachi_pivot(m, 1, 0.0, 1.5, -2.0);
+    katachi_hang(m, 1, 2);
+    memset(c, 0, sizeof(KatachiChoice));
+    return look(m, c, 0.0, 1.0, 0.0);
+}
+
+# Faces that leave their part.
+fn splitting(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    var now: Measure;
+    test_group("split off");
+    chest(m, &c);
+    var lid = katachi_split_chosen(m, &c, "lid");
+    assert_eq(lid * 100 + katachi_parts(m), 303, "a new part");
+    assert(streq(katachi_part_name(m, lid), "lid"), "with its name");
+    assert_eq(katachi_part_faces(m, lid) * 10 + katachi_part_vertices(m, lid), 14, "a face with four vertices");
+    assert_eq(katachi_part_faces(m, 1) * 10 + katachi_part_vertices(m, 1), 58, "five with all eight are left");
+    measure(m, 1, 1, &now);
+    assert(now.open == 4 && now.area == 44.0, "...and an opening");
+    measure(m, 3, 3, &now);
+    assert(now.area == 8.0, "the lid has the rest");
+    var at: f64[3];
+    assert(katachi_part_hangs(m, lid) == 2 && katachi_part_pivot(m, lid, &at) == 1 && at[1] == 1.5 && at[2] == -2.0,
+      "it hangs where the chest hangs, and turns about the same place");
+    var p: *_KatachiPart = _katachi_part_at(m, lid);
+    assert(katachi_face_material(m, lid, 0) == 1 && p.textured == texture_flag(m, 1), "in the same oak");
+    assert_eq(marked_here(m, lid, 0, 0) + marked_here(m, lid, 0, 2), 2, "its edges are as sharp as before");
+    assert_eq(katachi_paint_chosen(m, &c, 1), KATACHI_ERR_CHOICE, "the choice is too old now");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&c);
+    katachi_join(m, 1, lid);
+    katachi_weld(m, 1, 0.0);
+    assert(solid(m, 1, 24.0) == 1 && katachi_part_vertices(m, 1) == 8 && katachi_part_faces(m, 1) == 6,
+      "joined and welded it is the chest again");
+
+    test_group("several, and from the middle");
+    sheet(m, 5, 5);
+    one(m, KATACHI_FACE, 12, 0, &c);
+    katachi_choice_grow(m, &c, 1);
+    katachi_split_chosen(m, &c, "patch");
+    assert_eq(katachi_part_faces(m, 1) * 100 + katachi_part_vertices(m, 1), 1632,
+      "a sheet with a hole: only its 4 inner "
+      + "vertices are gone");
+    assert_eq(katachi_part_faces(m, 2) * 100 + katachi_part_vertices(m, 2), 916, "and what was there");
+    katachi_choice_drop(&c);
+
+    test_group("copied");
+    chest(m, &c);
+    var back: KatachiBuf;
+    keep(m, &back);
+    var label = katachi_copy_chosen(m, &c, "label");
+    assert_eq(label * 1000 + katachi_part_faces(m, label) * 100 + katachi_part_faces(m,
+        1) * 10 + katachi_part_hangs(m, label),
+      3162, "a part of its own, and the chest is whole");
+    assert_eq(katachi_move_chosen(m, &c, 0.0, 1.0, 0.0), KATACHI_ERR_NONE, "the choice is still good");
+    katachi_move_chosen(m, &c, 0.0, -1.0, 0.0);
+    _katachi_unpart(m);                              # takes the last part away with its number
+    assert_eq(unchanged(m, &back), 1, "but for that nothing has changed");
+    katachi_buf_drop(&back);
+    katachi_choice_drop(&c);
+    chest(m, &c);
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, 1, &c);
+    var all = katachi_copy_chosen(m, &c, "all");
+    assert(solid(m, all, 24.0) == 1, "all faces are a copy of the part");
+
+    test_group("what can't be split off");
+    keep(m, &back);
+    assert_eq(katachi_split_chosen(m, &c, "all") * 100 + katachi_error(m), KATACHI_ERR_EMPTY, "all of it");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&c);
+    katachi_choose_none(m, 1, KATACHI_FACE, &c);
+    assert_eq(katachi_copy_chosen(m, &c, "none") * 100 + katachi_error(m), KATACHI_ERR_EMPTY, "nothing");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_add(m, &c, 0, 0);
+    assert_eq(katachi_split_chosen(m, &c, "\xFF") * 100 + katachi_error(m), KATACHI_ERR_NAME, "a name that is no text");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&c);
+    katachi_choose_edges(m, 1, &c);
+    assert_eq(katachi_split_chosen(m, &c, "edges") * 100 + katachi_error(m), KATACHI_ERR_CHOICE, "edges");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&c);
+    assert_eq(unchanged(m, &back), 1, "...and nothing has changed");
+    return katachi_buf_drop(&back);
+}
+
+# How the texture of a part is used.
+fn texture_flag(m: *KatachiMesh, part) {
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    return p.textured;
+}
+
+# Faces that are turned over.
+fn turning(m: *KatachiMesh) {
+    var c: KatachiChoice;
+    var back: KatachiBuf;
+    test_group("turned over");
+    chest(m, &c);
+    katachi_choice_drop(&c);
+    katachi_choose_faces(m, 1, &c);
+    keep(m, &back);
+    assert_eq(katachi_flip_chosen(m, &c), KATACHI_ERR_NONE, "all of a box");
+    assert(solid(m, 1, -24.0) == 1, "it is a room now");
+    var way: f64[3];
+    var inward = 0;
+    for (var k = 0; k < 6; k = k + 1) {
+        var at: f64[3];
+        katachi_face_looks(m, 1, k, &way);
+        katachi_face_middle(m, 1, k, &at);
+        inward = inward + (way[0] * at[0] + way[1] * at[1] + way[2] * at[2] < 0.0);
+    }
+    assert_eq(inward, 6, "each side looks inward");
+    katachi_flip_chosen(m, &c);
+    var p: *_KatachiPart = _katachi_part_at(m, 1);
+    p.rounds[KATACHI_EDGE] = 0;
+    assert_eq(unchanged(m, &back), 1, "twice is as before, marks and all");
+    katachi_buf_drop(&back);
+    katachi_choice_drop(&c);
+    one(m, KATACHI_FACE, 2, 0, &c);
+    katachi_flip_chosen(m, &c);
+    assert_eq(found(m, KATACHI_FLIPPED_FACE) > 0, 1, "a single one is told by the check");
+    katachi_flip_chosen(m, &c);
+    assert_eq(found(m, KATACHI_FLIPPED_FACE), 0, "...until it is turned back");
+    katachi_choice_drop(&c);
+    katachi_choose_edges(m, 1, &c);
+    assert_eq(katachi_flip_chosen(m, &c), KATACHI_ERR_CHOICE, "an edge has no other side");
+    m.error = KATACHI_ERR_NONE;
+    var edges: KatachiChoice;
+    var faces: KatachiChoice;
+    memcpy(&edges, &c, sizeof(KatachiChoice));
+    katachi_choose_none(m, 1, KATACHI_FACE, &faces);
+    assert_eq(katachi_flip_chosen(m, &faces) + katachi_sharpen_chosen(m, &edges), 0,
+      "nothing turned over changes no number");
+    katachi_choice_add(m, &faces, 0, 0);
+    katachi_flip_chosen(m, &faces);
+    assert_eq(katachi_sharpen_chosen(m, &edges), KATACHI_ERR_CHOICE, "...and one face does: an edge starts elsewhere");
+    m.error = KATACHI_ERR_NONE;
+    katachi_choice_drop(&faces);
+    return katachi_choice_drop(&c);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var before = fl_live_count();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    growing(&m);
+    splitting(&m);
+    turning(&m);
+
+    test_group("memory refused at every step");
+    var clean = 1;
+    var most = 0;
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var steps = 0;
+        while (steps < 200) {
+            var c: KatachiChoice;
+            var back: KatachiBuf;
+            chest(&m, &c);
+            keep(&m, &back);
+            fl_fail_after(steps);
+            if (kind == 0) { katachi_split_chosen(&m, &c, "lid"); }
+            if (kind == 1) { katachi_copy_chosen(&m, &c, "lid"); }
+            if (kind == 2) { katachi_choice_grow(&m, &c, 1); }
+            fl_fail_after(-1);
+            var bad = katachi_error(&m);
+            if (bad != KATACHI_ERR_NONE && (unchanged(&m, &back) == 0 || katachi_chosen(&c) != 1)) { clean = 0; }
+            katachi_buf_drop(&back);
+            katachi_choice_drop(&c);
+            if (bad == KATACHI_ERR_NONE) { break; }
+            if (bad != KATACHI_ERR_MEMORY) { clean = 0; }
+            steps = steps + 1;
+        }
+        if (steps < 2) { clean = 0; }
+        if (steps > most) { most = steps; }
+    }
+    assert(most > 5 && most < 200, "refused at some steps, and then it went through");
+    assert_eq(clean, 1, "each time with the error, and nothing has changed");
+
+    katachi_drop(&m);
+    assert(fl_live_count() <= before, "nothing is still allocated");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

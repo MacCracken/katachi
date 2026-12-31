@@ -173,14 +173,15 @@ Checked in the sources on 2026-12-27.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
-| L1 | soorat | **Material values of a glTF.** `SrModel` gives each mesh its material's index, not its color, metalness and roughness. Until then `katachi-view` reads them from the file itself | M2, worked around |
-| L2 | soorat | **Node transforms.** The mesh loader ignores them; only skeletons use them. Until then the exporter applies every transform to the vertices | M1, worked around |
+| L1 | soorat | **Material values of a glTF.** `SrModel` gives each mesh its material's index, not its color, metalness and roughness. Until then `katachi-view` reads them from the file itself. **Answered by soorat 2.1.2**: `sr_load_gltf_model` | M2, worked around until its pin moves |
+| L2 | soorat | **Node transforms.** The mesh loader ignores them; only skeletons use them. Until then the exporter applies every transform to the vertices. **Answered by soorat 2.1.2** with the same call. Since 0.7.0 a file has nodes with places ([ADR 0039](../adr/0039-what-hangs-goes-along.md)), and `katachi-view` follows them itself | M1, worked around until its pin moves |
 | L3 | soorat, mabda | **The GPU route on AMD.** mabda reports that its wgpu route on AMD cards is deprecated, and soorat 2.1.0 uses it. Software Vulkan needs wgpu too. **Answered in M2** from their roadmaps: nothing yet. soorat moves when mabda compiles shaders for its own backends, planned for mabda 5; the old route works until then ([ADR 0010](../adr/0010-a-picture-shows-mistakes-first.md)) | M2, when soorat moves |
 | L4 | soorat | **The mirror table together with glTF.** `sr_create_brdf_lut_texture` is only in the `gpu-optics` bundle, which can't be combined with `gpu-gltf`. Until then `katachi-view` makes its own by an approximation | M2, worked around |
-| L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing | bumps and changing roughness in `katachi-view`. Worked around since phase 5.3: it draws the average roughness, and no bumps |
-| K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. After kiran 2.0.0 | kiran as a consumer |
+| L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing | bumps and changing roughness in `katachi-view`. Worked around since phase 5.3: it draws the average roughness, and no bumps. **Answered by soorat 2.1.2**: `SrModelPipeline` |
+| K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. **Answered by kiran's phase 8.1**: a level names a `.glb`, and its glass, holes and nodes are drawn | kiran as a consumer |
+| K2 | kiran | **Glow.** It reads neither the emissive factor nor `KHR_materials_emissive_strength` of a glTF, so a lamp is dark. soorat 2.1.2's `SrModelPipeline` can draw it | lamps and screens made here (0.7.0) |
 
-Nothing has been filed. Each row is checked against the target's issues and CHANGELOG first.
+No row has been filed from here. Each is checked against the target's issues and CHANGELOG first.
 
 ---
 
@@ -192,6 +193,7 @@ Nothing has been filed. Each row is checked against the target's issues and CHAN
 |---|---|---|
 | `dist/katachi.cyr` | meshes, shapes, editing, UVs, checks, parameters, glTF writer, the commands of a model | hisab, standard library |
 | `dist/katachi-solid.cyr` | the same, and solids with their mesher (M6) | the same |
+| `dist/katachi-steps.cyr` | the same, and models as lists of steps (M7) | the same, and abaco |
 | `katachi` | the tool: `new` (a starter model), `check` for any `.glb`. With 0.5.0; a model checks itself since M3 | the above, soorat's glTF bundle |
 | `katachi-view` | `.glb` to PNG | soorat's GPU bundles, mabda |
 

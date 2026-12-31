@@ -539,8 +539,28 @@ fn _katachi_edit_walls(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit, far
     return 1;
 }
 
+# Whether face `k`, as it will be, can still be cut into triangles: one that isn't flat may be twisted too far for it.
+# `d` has room for one face, and is used again and again. An error code.
+fn _katachi_edit_twist(e: *_KatachiEdit, k, d: *_KatachiDraft): i64 {
+    var vertices: *KatachiBuf = _katachi_draft_vertices(d);
+    var corners: *KatachiBuf = _katachi_draft_corners(d);
+    var faces: *KatachiBuf = _katachi_draft_faces(d);
+    vertices.len = 0;
+    corners.len = 0;
+    faces.len = 0;
+    _katachi_draft_face(d, 0);
+    for (var at = _katachi_edit_first(e, k); at < _katachi_edit_first(e, k + 1); at = at + 1) {
+        var to: *f64 = _katachi_fan_place(e, at);
+        _katachi_draft_corner(d, _katachi_draft_vertex(d, to[0], to[1], to[2], 0), 0, 0.0, 0.0);
+    }
+    if (d.bad != KATACHI_ERR_NONE) { return d.bad; }
+    var bad = _katachi_draft_sound(d, vertices, 0);
+    if (bad == KATACHI_ERR_FLAT) { return KATACHI_ERR_FOLD; }
+    return bad;
+}
+
 # Looks at the chosen faces as they will be, when their corners don't all go the same way: none may turn over, cross
-# itself or lose its area. 1, or 0 with an error noted.
+# itself, lose its area, or be twisted so far that no triangles make it up. 1, or 0 with an error noted.
 #
 # An inset is right when this holds. The new faces and the smaller ones then lie the right way around, all of them in
 # one plane, and have the old outline as theirs: so they cover it once, without a gap.
@@ -548,6 +568,8 @@ fn _katachi_edit_shapes(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit): i
     var flat: KatachiPath;
     var was: f64[3];
     var is: f64[3];
+    var one: _KatachiDraft;
+    memset(&one, 0, sizeof(_KatachiDraft));
     katachi_path_init(&flat);
     if (_katachi_buf_add(_katachi_loops(&flat), 1, 8) == 0) { return _katachi_edit_no(m, e, KATACHI_ERR_MEMORY, -1); }
     for (var i = 0; i < katachi_chosen(c) && m.error == KATACHI_ERR_NONE; i = i + 1) {
@@ -587,9 +609,12 @@ fn _katachi_edit_shapes(m: *KatachiMesh, c: *KatachiChoice, e: *_KatachiEdit): i
         }
         if (!(twice > reach * 0.000000000002)) { ok = 0; }
         if (ok == 1) { ok = _katachi_outline_ok(&flat) == 1 && _katachi_leftward(&flat, 0) == 1; }
-        if (ok == 0) { _katachi_edit_no(m, e, KATACHI_ERR_FOLD, k); }
+        var bad = KATACHI_ERR_FOLD;
+        if (ok == 1) { bad = _katachi_edit_twist(e, k, &one); }
+        if (bad != KATACHI_ERR_NONE) { _katachi_edit_no(m, e, bad, k); }
     }
     katachi_path_drop(&flat);
+    _katachi_draft_drop(&one);
     return m.error == KATACHI_ERR_NONE;
 }
 

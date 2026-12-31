@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.6.0**, of 2026-12-30, and 0.5.0, 0.4.0 and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.7.0**, of 2026-12-30, and 0.6.0, 0.5.0, 0.4.0 and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -29,7 +29,10 @@
   [0029](../adr/0029-a-change-holds-what-comes-in-its-place.md)), triangles that keep up with a slider ([0030](../adr/0030-a-window-gets-numbers-of-its-own.md)), and the tool `katachi`
   ([0031](../adr/0031-the-tool-believes-nothing-in-a-file.md)). [view/list.cyr](../../view/list.cyr) shows it without a window. **M8, what a hand does, is done**, and that is 0.6.0:
   calls have the names that they keep ([ADR 0032](../adr/0032-a-call-says-what-it-is-about.md)), and what is chosen is moved ([0033](../adr/0033-a-hand-is-believed.md)), deleted, and openings closed
-  ([0034](../adr/0034-the-way-around-an-opening-is-found.md)), and parts are joined ([0035](../adr/0035-a-part-that-went-away-leaves-its-number.md)). [The anvil](../../examples/anvil.cyml) is made that way. **Next: 0.9.0**,
+  ([0034](../adr/0034-the-way-around-an-opening-is-found.md)), and parts are joined ([0035](../adr/0035-a-part-that-went-away-leaves-its-number.md)). [The anvil](../../examples/anvil.cyml) is made that way. **M9, for games and windows, is done**, and that is 0.7.0:
+  choices know when they are too old ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)), textures go on chosen faces ([0037](../adr/0037-textures-go-on-chosen-faces.md)), and there are glass, holes and glow
+  ([0038](../adr/0038-what-is-seen-through-and-what-glows.md)), parts that hang on others ([0039](../adr/0039-what-hangs-goes-along.md)), and rings and rows of edges ([0040](../adr/0040-rings-rows-and-faces-that-leave.md)).
+  [The hand cart](../../examples/handcart.cyml) shows it, and kiran turns its wheels. **Next: 0.9.0**,
   hardening; the frontend has no name yet
   ([roadmap](roadmap.md)).
 - Not possible yet: moving a face so that the sides beside it stay in their planes. `katachi_move_chosen` moves it, and they lean along.
@@ -41,16 +44,16 @@
 
 ## Source
 
-54 modules: 42 in `dist/katachi.cyr`, 16,200 lines; 4 more, for solids, in `dist/katachi-solid.cyr`, 19,200 lines; and 8 more, for lists of steps, in `dist/katachi-steps.cyr`, 22,100 lines. Eleven examples, two of them lists. The tool `katachi` has 2 modules, and `katachi-view` 7.
+57 modules: 45 in `dist/katachi.cyr`, 17,500 lines; 4 more, for solids, in `dist/katachi-solid.cyr`, 20,500 lines; and 8 more, for lists of steps, in `dist/katachi-steps.cyr`, 23,500 lines. Twelve examples, three of them lists. The tool `katachi` has 2 modules, and `katachi-view` 7.
 
 ## Tests
 
-- 38 suites with 2,951 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
-- 20 sample models, a table and 7 lists of steps, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
+- 43 suites with 3,254 checks, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
+- 20 sample models, a table and 10 lists of steps, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
-- 4 fuzzers under poisoned memory: 6,000 damaged lists and 4,000 damaged files for the tool, 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 300 pushes and insets, 180 cuts, 25 bridges, 80 bevels, 65 subdivisions, 240 movements, 950 faces deleted, 150 openings closed, 150 parts joined, 60 welds, 150 parts laid flat, 110 textures packed, 240 reductions and 110 lightings, and 1,440 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
+- 4 fuzzers under poisoned memory: 6,000 damaged lists and 4,000 damaged files for the tool, 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 350 pushes and insets, 170 cuts, 20 bridges, 100 bevels, 220 lines along rings, 40 parts put on others, 65 subdivisions, 240 movements, 950 faces deleted, 150 openings closed, 150 parts joined, 60 welds, 150 parts laid flat, 110 textures packed, 240 reductions and 110 lightings, and 1,440 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
   files for `katachi-view`'s reader
-- 3 broken models that `check` must name and pictures must show, and 16 approved pictures, on a GPU or on Mesa's software driver
+- 3 broken models that `check` must name and pictures must show, and 20 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in a few minutes. On GitHub each part has a machine of its own, a real one for aarch64 and for
   Windows, and fails when something it needs is missing
 
@@ -80,6 +83,8 @@ Edits, with a load of 30, on the same balls: all faces pushed out each by itself
 and 0.1 s. What an edit of one face takes goes into finding out which faces of the part meet.
 
 What a hand does, with a load of 11, on a ball of 10,000 faces: half of it moved 0.6 ms, the faces around a pole deleted 17 ms and that opening closed 10 ms, two such balls joined 18 ms and welded 39 ms.
+
+What a click on an edge and a cut along its ring do, with a load of 1, on that ball: the ring or the row 16 ms, the cut 11 ms, a face grown 25 times 134 ms, half of the ball split off 15 ms, and 0.6 ms to move a part on which 100 others hang.
 
 A cut through the middle, with a lid and a load of 17: 7.082ms and 480.191ms on the two balls, 13.531ms across a plate with nine round holes. Edges taken off in four steps, with a load of 8: 2.126ms for a whole box, 343 ms for both rims of a disc with 1,024 sides. A box made finer, with a load of 10: 1,536 faces in 8.874ms, 98,304 in 737.165ms.
 

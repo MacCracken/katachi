@@ -397,6 +397,54 @@ fn hand(name: cstring, what, segments, rings, rounds) {
     return 0;
 }
 
+# Times what a click and a cut around do to a ball: 0 finds the ring of an edge, 1 its row, 2 cuts along that ring, 3
+# lets a face grow over half of it, 4 splits its upper half off, and 5 moves it with 100 parts that hang on it.
+fn around(name: cstring, what, segments, rings, rounds) {
+    var m: KatachiMesh;
+    var c: KatachiChoice;
+    var d: KatachiChoice;
+    var low: f64[3];
+    var high: f64[3];
+    katachi_init(&m);
+    hvec3d_set(&low, -9.0, 0.0, -9.0);
+    hvec3d_set(&high, 9.0, 9.0, 9.0);
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        ball(&m, segments, rings);
+        memset(&d, 0, sizeof(KatachiChoice));
+        var middle = katachi_part_faces(&m, 1) / 2;
+        katachi_choose_none(&m, 1, KATACHI_EDGE * (what < 3), &c);
+        katachi_choice_add(&m, &c, middle, 1);
+        if (what == 2) {
+            katachi_choose_ring(&m, &c, &d);
+            katachi_choice_drop(&c);
+            memcpy(&c, &d, sizeof(KatachiChoice));
+            memset(&d, 0, sizeof(KatachiChoice));
+        }
+        if (what == 4) {
+            katachi_choice_drop(&c);
+            katachi_choose_faces(&m, 1, &c);
+            katachi_keep_within(&m, &c, &low, &high);
+        }
+        for (var k = 0; k < 100 && what == 5; k = k + 1) { katachi_hang(&m, katachi_box(&m, "box", 1.0, 1.0, 1.0),
+              1 + k); }
+        bench_start(b);
+        if (what == 0) { katachi_choose_ring(&m, &c, &d); }
+        if (what == 1) { katachi_choose_row(&m, &c, &d); }
+        if (what == 2) { katachi_divide_chosen(&m, &c, 1, 0); }
+        if (what == 3) { katachi_choice_grow(&m, &c, 25); }
+        if (what == 4) { katachi_split_chosen(&m, &c, "half"); }
+        if (what == 5) { katachi_move(&m, 1, 0.1, 0.0, 0.0); }
+        bench_stop(b);
+        if (katachi_error(&m) != KATACHI_ERR_NONE) { println("the ball was not changed"); }
+        katachi_choice_drop(&c);
+        katachi_choice_drop(&d);
+    }
+    bench_report(b);
+    katachi_drop(&m);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -433,6 +481,12 @@ fn main(): i64 {
     hand("ball_10k_close", 2, 100, 100, 50);
     hand("ball_10k_join", 3, 100, 100, 50);
     hand("ball_10k_weld", 4, 100, 100, 50);
+    around("ball_10k_ring", 0, 100, 100, 50);
+    around("ball_10k_row", 1, 100, 100, 50);
+    around("ball_10k_divide", 2, 100, 100, 50);
+    around("ball_10k_grow_25", 3, 100, 100, 20);
+    around("ball_10k_split", 4, 100, 100, 50);
+    around("ball_10k_move_100_hang", 5, 100, 100, 50);
     bevel("box_round_4", 0, 4, 100);
     bevel("disc_1k_round_4", 1, 4, 5);
     subdivide("box_4_levels", 4, 20);

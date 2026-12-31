@@ -116,20 +116,22 @@ together with everything else, and because they decide what a choice looks like.
 - [x] **8.4 Making two parts one, and joining vertices** that lie on each other (2026-12-30). A part that went away leaves its number ([ADR 0035](../adr/0035-a-part-that-went-away-leaves-its-number.md)).
 - [x] **Release 0.6.0** (2026-12-30)
 
-## 0.7.0 — For games and windows (M9)
+## 0.7.0 — For games and windows (M9) ✅
 
 Before the hardening the plan was compared with what games and a window like Blender's need (2026-12-30). Two things change what calls do and so have to come before 1.0.0. kiran's levels show models since its phase 8.1, with glass,
 holes and pieces that hang on each other, and katachi couldn't write any of these. The maintainer decided: the number of a face goes away from the calls for textures; what hangs on a part goes along with it; rings of
 edges can be cut as well as chosen; and a list says with a step that one thing stands on another.
 
-*Done when* a model with glass, glow and a wheel that hangs on it is made as a list, `check` finds nothing, and kiran shows the wheel turning about its own axle.
+*Done when* a model with glass, glow and a wheel that hangs on it is made as a list, `check` finds nothing, and kiran shows the wheel turning about its own axle. It is [the hand cart](../../examples/handcart.cyml). kiran
+draws its glass and its wheels, turned by their nodes, and not yet its glow.
 
 - [x] **9.1 A choice that is too old is refused** (2026-12-30). It named other faces or edges then, without a word ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)).
 - [x] **9.2 Textures on chosen faces** (2026-12-30), moved, turned and scaled there; and a pick says where on the picture it is, for a program that paints ([ADR 0037](../adr/0037-textures-go-on-chosen-faces.md)).
 - [x] **9.3 Glass, glow, and surfaces with holes** (2026-12-30), as glTF has them ([ADR 0038](../adr/0038-what-is-seen-through-and-what-glows.md)).
 - [x] **9.4 Pivots, parts that hang on others, sizes, and a step that places** (2026-12-30). What hangs on a part goes along with it, in the file and here ([ADR 0039](../adr/0039-what-hangs-goes-along.md)).
-- [ ] **9.5 Rings and rows of edges, and a cut along a ring; growing a choice; splitting faces off, doubling them, and turning them over.**
-- [ ] **Release 0.7.0**
+- [x] **9.5 Rings and rows of edges, and a cut along a ring; growing a choice; splitting faces off, doubling them, and turning them over** (2026-12-30), all from what somebody clicked on
+      ([ADR 0040](../adr/0040-rings-rows-and-faces-that-leave.md)).
+- [x] **Release 0.7.0** (2026-12-30)
 
 Left for later, as they can be added without breaking anything: cutting one part with another, moving a side while its neighbours stay in their planes, and sliders for colors and for yes and no.
 

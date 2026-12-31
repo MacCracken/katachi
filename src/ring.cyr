@@ -1,0 +1,433 @@
+# ring.cyr — edges that belong together, found from one of them, and cutting along them.
+#
+#     katachi_choose_ring(m, &edge, &ring);            # like the rungs of a ladder: across every face with four corners
+#     katachi_divide_chosen(m, &ring, 2, &made);       # two new lines all around
+#     katachi_choose_row(m, &edge, &row);              # end to end: around a sleeve, or along a rim
+#
+# Both go on from an edge in either direction until they come back to it or can't go on. An edge belongs to one ring and
+# to one row, whichever of them one begins with.
+
+# The edges that a walk has met: a word for each corner of the part, 1 when the edge is met that starts there. edges:
+# for each vertex how many edges end at it, and open: how many of those have only one face. An edge with more than two
+# faces counts as a thousand, and nothing goes on there.
+struct _KatachiWalk { links: KatachiLinks; met: *i64; edges: *i64; open: *i64; }
+
+fn _katachi_walk_links(w: *_KatachiWalk): *KatachiLinks { var p = w; return p + offsetof(_KatachiWalk, links); }
+
+# Frees what the walk holds.
+fn _katachi_walk_drop(w: *_KatachiWalk): i64 {
+    if (w.met != 0) { fl_free(w.met); }
+    katachi_links_drop(_katachi_walk_links(w));
+    return memset(w, 0, sizeof(_KatachiWalk));
+}
+
+# Marks the edge that starts at that corner by both of its names: 1, or 0 when it was marked before.
+fn _katachi_walk_meet(w: *_KatachiWalk, face, corner): i64 {
+    var l: *KatachiLinks = _katachi_walk_links(w);
+    var i = _katachi_link(l, face, corner);
+    if (w.met[i] == 1) { return 0; }
+    w.met[i] = 1;
+    var other, at = katachi_across(l, face, corner);
+    if (other >= 0) { w.met[_katachi_link(l, other, at)] = 1; }
+    return 1;
+}
+
+# Begins a walk from the chosen edges `from`, for the new choice `c`: 1, or 0 with an error noted.
+fn _katachi_walk_begin(m: *KatachiMesh, w: *_KatachiWalk, from: *KatachiChoice, c: *KatachiChoice): i64 {
+    memset(w, 0, sizeof(_KatachiWalk));
+    if (c == from) {
+        _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
+        return 0;
+    }
+    var part = from.part;
+    var l: *KatachiLinks = _katachi_walk_links(w);
+    if (_katachi_choice_new(m, part, KATACHI_EDGE, c) == 0) { return 0; }
+    if (_katachi_choice_ok(m, from, KATACHI_EDGE) == 0) { return 0; }
+    if (katachi_links(m, part, l) != KATACHI_ERR_NONE) { return 0; }
+    var points = katachi_part_vertices(m, part);
+    w.met = _katachi_i64s(_katachi_words(l.corners + 2 * points + 1));
+    if (w.met == 0) {
+        _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1);
+        return 0;
+    }
+    w.edges = w.met + l.corners;
+    w.open = w.edges + points;
+    for (var k = 0; k < l.faces; k = k + 1) {
+        var n = katachi_face_corners(m, part, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var many = katachi_edge_faces(l, k, i);
+            var counts = 1000;
+            if (many == 1) { counts = 1; }
+            if (many == 2) { counts = _katachi_first_name(m, l, part, k, i); }
+            for (var e = 0; e < 2; e = e + 1) {
+                var v = katachi_face_vertex(m, part, k, (i + e) % n);
+                w.edges[v] = w.edges[v] + counts;
+                w.open[v] = w.open[v] + (many == 1);
+            }
+        }
+    }
+    _katachi_mark_edges(m, from, l, 0, w.met);
+    return 1;
+}
+
+# Ends a walk: what it met is in `c` then. An error code.
+fn _katachi_walk_end(m: *KatachiMesh, w: *_KatachiWalk, c: *KatachiChoice): i64 {
+    var l: *KatachiLinks = _katachi_walk_links(w);
+    for (var k = 0; k < l.faces && m.error == KATACHI_ERR_NONE; k = k + 1) {
+        for (var i = 0; i < katachi_face_corners(m, c.part, k) && m.error == KATACHI_ERR_NONE; i = i + 1) {
+            if (w.met[_katachi_link(l, k, i)] == 0) { continue; }
+            if (_katachi_first_name(m, l, c.part, k, i) == 1) { _katachi_choose(m, c, k, i); }
+        }
+    }
+    if (m.error != KATACHI_ERR_NONE) { katachi_choice_drop(c); }
+    _katachi_walk_drop(w);
+    return m.error;
+}
+
+# The two ends of the chosen edge number `i`, by their numbers in the part.
+fn _katachi_edge_ends(m: *KatachiMesh, c: *KatachiChoice, i): (i64, i64) {
+    var a, b = _katachi_chosen_ends(m, c, i);
+    var p: *_KatachiPart = _katachi_part_at(m, c.part);
+    return (a - p.first_vertex, b - p.first_vertex);
+}
+
+# ── rings ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Goes across faces with four corners, from the edge at that corner of the first one, and marks each edge on the way.
+fn _katachi_ring_walk(m: *KatachiMesh, w: *_KatachiWalk, face, corner): i64 {
+    var l: *KatachiLinks = _katachi_walk_links(w);
+    while (face >= 0) {
+        if (katachi_face_corners(m, l.part, face) != 4) { return 0; }
+        corner = (corner + 2) % 4;
+        if (_katachi_walk_meet(w, face, corner) == 0) { return 0; }
+        face, corner = katachi_across(l, face, corner);
+    }
+    return 0;
+}
+
+# Chooses the ring of each chosen edge: the edge across from it in a face with four corners, the one across from that
+# in the next face, and so on, like the rungs of a ladder. It ends at faces with fewer or more corners and where the
+# surface is open. `c` is another record than `from`. An error code.
+fn katachi_choose_ring(m: *KatachiMesh, from: *KatachiChoice, c: *KatachiChoice): i64 {
+    var w: _KatachiWalk;
+    if (_katachi_walk_begin(m, &w, from, c) == 1) {
+        for (var i = 0; i < katachi_chosen(from); i = i + 1) {
+            var face = katachi_chosen_face(from, i);
+            var corner = katachi_chosen_corner(from, i);
+            var other, at = katachi_across(_katachi_walk_links(&w), face, corner);
+            _katachi_ring_walk(m, &w, face, corner);
+            _katachi_ring_walk(m, &w, other, at);
+        }
+        return _katachi_walk_end(m, &w, c);
+    }
+    _katachi_walk_drop(&w);
+    return m.error;
+}
+
+# ── rows ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The other edge that the face has at vertex `v`, where the edge at `corner` ends: its corner.
+fn _katachi_row_beside(m: *KatachiMesh, part, face, corner, v): i64 {
+    var n = katachi_face_corners(m, part, face);
+    if (katachi_face_vertex(m, part, face, corner) == v) { return (corner + n - 1) % n; }
+    return (corner + 1) % n;
+}
+
+# The end of the edge at that corner that isn't `v`.
+fn _katachi_row_end(m: *KatachiMesh, part, face, corner, v): i64 {
+    var a = katachi_face_vertex(m, part, face, corner);
+    if (a != v) { return a; }
+    return katachi_face_vertex(m, part, face, (corner + 1) % katachi_face_corners(m, part, face));
+}
+
+# 1 when of the two faces of that edge the first has more than four corners, and the other one hasn't.
+fn _katachi_row_rim(m: *KatachiMesh, l: *KatachiLinks, face, corner): i64 {
+    var other, at = katachi_across(l, face, corner);
+    if (other < 0 || katachi_face_corners(m, l.part, face) <= 4) { return 0; }
+    return katachi_face_corners(m, l.part, other) <= 4;
+}
+
+# The edge with which a row goes on at vertex `v`, an end of the edge at that corner: a face and a corner, or -1 twice.
+#
+# Along an opening that is the next open edge. Where four edges meet, it is the one across. Where three meet and the
+# edge lies between a face with more than four corners and one that hasn't, like the rim of a lid, it goes on around
+# that face.
+fn _katachi_row_next(m: *KatachiMesh, w: *_KatachiWalk, face, corner, v): (i64, i64) {
+    var l: *KatachiLinks = _katachi_walk_links(w);
+    var many = katachi_edge_faces(l, face, corner);
+    if (many == 1 && w.open[v] == 2 && w.edges[v] < 1000) {
+        corner = _katachi_row_beside(m, l.part, face, corner, v);
+        while (katachi_edge_faces(l, face, corner) == 2) {
+            face, corner = katachi_across(l, face, corner);
+            corner = _katachi_row_beside(m, l.part, face, corner, v);
+        }
+        return (face, corner);
+    }
+    if (many != 2 || w.open[v] != 0) { return (-1, -1); }
+    if (w.edges[v] == 4) {
+        var from = _katachi_link(l, face, corner);
+        var to = -1;
+        var at = -1;
+        for (var turn = 1; turn <= 4; turn = turn + 1) {
+            corner = _katachi_row_beside(m, l.part, face, corner, v);
+            if (turn == 2) { to = face; at = corner; }
+            if (turn < 4) { face, corner = katachi_across(l, face, corner); }
+        }
+        var other, back = katachi_across(l, face, corner);
+        if (_katachi_link(l, other, back) != from) { return (-1, -1); }      # two surfaces that touch in a vertex
+        return (to, at);
+    }
+    if (w.edges[v] != 3) { return (-1, -1); }
+    if (_katachi_row_rim(m, l, face, corner) == 0) {
+        face, corner = katachi_across(l, face, corner);
+        if (_katachi_row_rim(m, l, face, corner) == 0) { return (-1, -1); }
+    }
+    corner = _katachi_row_beside(m, l.part, face, corner, v);
+    if (_katachi_row_rim(m, l, face, corner) == 0) { return (-1, -1); }
+    return (face, corner);
+}
+
+# Goes from edge to edge, from that one over its end `v`, and marks each on the way.
+fn _katachi_row_walk(m: *KatachiMesh, w: *_KatachiWalk, face, corner, v): i64 {
+    var part = w.links.part;
+    while (1 == 1) {
+        face, corner = _katachi_row_next(m, w, face, corner, v);
+        if (face < 0) { return 0; }
+        if (_katachi_walk_meet(w, face, corner) == 0) { return 0; }
+        v = _katachi_row_end(m, part, face, corner, v);
+    }
+    return 0;
+}
+
+# Chooses the row of each chosen edge: the edges that go on from it end to end. Where four edges meet it goes on
+# straight across, along an opening from one open edge to the next, and around a lid with more than four corners along
+# its rim. Everywhere else it ends. `c` is another record than `from`. An error code.
+fn katachi_choose_row(m: *KatachiMesh, from: *KatachiChoice, c: *KatachiChoice): i64 {
+    var w: _KatachiWalk;
+    if (_katachi_walk_begin(m, &w, from, c) == 1) {
+        for (var i = 0; i < katachi_chosen(from); i = i + 1) {
+            var a, b = _katachi_edge_ends(m, from, i);
+            var face = katachi_chosen_face(from, i);
+            _katachi_row_walk(m, &w, face, katachi_chosen_corner(from, i), a);
+            _katachi_row_walk(m, &w, face, katachi_chosen_corner(from, i), b);
+        }
+        return _katachi_walk_end(m, &w, c);
+    }
+    _katachi_walk_drop(&w);
+    return m.error;
+}
+
+# ── cutting along a ring ────────────────────────────────────────────────────────────────────────────────────────────
+
+# Edges that are divided. cuts: how many new vertices each gets. base: the number of the first new one. rest: the pieces
+# that come after all old faces, and lines: the edges between them. of: for each corner 1 more than the number of its
+# edge among the chosen ones, or 0.
+struct _KatachiDivide {
+    links: KatachiLinks; draft: _KatachiDraft; rest: _KatachiDraft; lines: KatachiBuf; of: *i64; cuts; base;
+}
+
+fn _katachi_divide_links(e: *_KatachiDivide): *KatachiLinks { var p = e; return p + offsetof(_KatachiDivide, links); }
+fn _katachi_divide_draft(e: *_KatachiDivide): *_KatachiDraft { var p = e; return p + offsetof(_KatachiDivide, draft); }
+fn _katachi_divide_rest(e: *_KatachiDivide): *_KatachiDraft { var p = e; return p + offsetof(_KatachiDivide, rest); }
+fn _katachi_divide_lines(e: *_KatachiDivide): *KatachiBuf { var p = e; return p + offsetof(_KatachiDivide, lines); }
+
+# Makes the new vertices, evenly along each chosen edge from where its first name starts, and notes for each corner
+# which edge starts there. An error code.
+fn _katachi_divide_begin(m: *KatachiMesh, e: *_KatachiDivide, c: *KatachiChoice): i64 {
+    var l: *KatachiLinks = _katachi_divide_links(e);
+    var d: *_KatachiDraft = _katachi_divide_draft(e);
+    var p: *_KatachiPart = _katachi_part_at(m, c.part);
+    if (_katachi_draft_old_vertices(m, c.part, d) == 0) { return d.bad; }
+    e.base = p.vertices;
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        var a, b = _katachi_edge_ends(m, c, i);
+        var by: f64[3];
+        var from: *f64 = _katachi_vertex_at(m, p.first_vertex + a);
+        _katachi_between(m, p.first_vertex + a, p.first_vertex + b, &by);
+        for (var k = 1; k <= e.cuts && d.bad == KATACHI_ERR_NONE; k = k + 1) {
+            var t: f64 = f64_from(k) / f64_from(e.cuts + 1);
+            _katachi_draft_vertex(d, from[0] + t * by[0], from[1] + t * by[1], from[2] + t * by[2], 0);
+        }
+        if (d.bad != KATACHI_ERR_NONE) { return d.bad; }
+        var face = katachi_chosen_face(c, i);
+        var corner = katachi_chosen_corner(c, i);
+        var many = katachi_edge_faces(l, face, corner);
+        e.of[_katachi_link(l, face, corner)] = i + 1;
+        var other, at = katachi_across(l, face, corner);
+        if (other >= 0) { e.of[_katachi_link(l, other, at)] = i + 1; }
+        for (var k = face; k < l.faces && many > 2; k = k + 1) {
+            var n = katachi_face_corners(m, c.part, k);
+            for (var j = 0; j < n; j = j + 1) {
+                var x = katachi_face_vertex(m, c.part, k, j);
+                var y = katachi_face_vertex(m, c.part, k, (j + 1) % n);
+                if ((x == a && y == b) || (x == b && y == a)) { e.of[_katachi_link(l, k, j)] = i + 1; }
+            }
+        }
+    }
+    return d.bad;
+}
+
+# Adds to the draft `d` the new corner number `j`, from 1, on the edge that starts at corner `i` of face `f`. `sharp` is
+# the mark of what goes on from there: 1 to take the one of the edge.
+fn _katachi_divide_corner(m: *KatachiMesh, e: *_KatachiDivide, c: *KatachiChoice, d: *_KatachiDraft, face, i, j,
+  along): i64 {
+    var f: *_KatachiFace = _katachi_face_of(m, c.part, face);
+    var a: *_KatachiCorner = _katachi_corner_at(m, f.first + i);
+    var b: *_KatachiCorner = _katachi_corner_at(m, _katachi_next(f, f.first + i));
+    var which = e.of[_katachi_link(_katachi_divide_links(e), face, i)] - 1;
+    var start, end = _katachi_edge_ends(m, c, which);
+    var p: *_KatachiPart = _katachi_part_at(m, c.part);
+    var number = j;                                  # from where the first name of the edge starts
+    if (a.vertex - p.first_vertex != start) { number = e.cuts + 1 - j; }
+    var t: f64 = f64_from(j) / f64_from(e.cuts + 1);
+    _katachi_draft_corner(d, e.base + which * e.cuts + number - 1, a.sharp * along, a.u + t * (b.u - a.u),
+      a.v + t * (b.v - a.v));
+    if (d.bad != KATACHI_ERR_NONE) { return d.bad; }
+    var made: _KatachiCorner;
+    memset(&made, 0, sizeof(_KatachiCorner));
+    made.quiet = a.quiet & b.quiet;
+    if (a.lit != 0.0 && b.lit != 0.0) { made.lit = a.lit + t * (b.lit - a.lit); }
+    return _katachi_draft_light(d, &made);
+}
+
+# Adds the old corners of the face from `i` up to `to`, without that one.
+fn _katachi_divide_old(m: *KatachiMesh, part, d: *_KatachiDraft, face, i, to): i64 {
+    var f: *_KatachiFace = _katachi_face_of(m, part, face);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
+    while (i < to) {
+        var a: *_KatachiCorner = _katachi_corner_at(m, f.first + i);
+        _katachi_draft_corner(d, a.vertex - p.first_vertex, a.sharp, a.u, a.v);
+        _katachi_draft_light(d, a);
+        i = i + 1;
+    }
+    return d.bad;
+}
+
+# Writes face `face`, whose chosen edges start at `first` and `last`: lines go from the one to the other. The piece with
+# corner 0 keeps its number. An error code.
+fn _katachi_divide_face(m: *KatachiMesh, e: *_KatachiDivide, c: *KatachiChoice, face, first, last,
+  made: *KatachiChoice): i64 {
+    var d: *_KatachiDraft = _katachi_divide_draft(e);
+    var r: *_KatachiDraft = _katachi_divide_rest(e);
+    var f: *_KatachiFace = _katachi_face_of(m, c.part, face);
+    var n = e.cuts;
+    _katachi_draft_face(d, f.material);
+    _katachi_divide_old(m, c.part, d, face, 0, first + 1);
+    if (first == last) {                             # the line would end nowhere: only its corners are there
+        for (var j = 1; j <= n; j = j + 1) { _katachi_divide_corner(m, e, c, d, face, first, j, 1); }
+        _katachi_divide_old(m, c.part, d, face, first + 1, f.count);
+        return d.bad;
+    }
+    _katachi_divide_corner(m, e, c, d, face, first, 1, 0);
+    _katachi_divide_corner(m, e, c, d, face, last, n, 1);
+    _katachi_divide_old(m, c.part, d, face, last + 1, f.count);
+    if (d.bad == KATACHI_ERR_NONE && made != 0) {
+        if (_katachi_choose(m, made, face, first + 1) == 0) { return KATACHI_ERR_MEMORY; }
+    }
+    for (var j = 1; j < n; j = j + 1) {
+        var piece = _katachi_draft_face(r, f.material);
+        _katachi_divide_corner(m, e, c, r, face, first, j, 1);
+        _katachi_divide_corner(m, e, c, r, face, first, j + 1, 0);
+        _katachi_divide_corner(m, e, c, r, face, last, n - j, 1);
+        _katachi_divide_corner(m, e, c, r, face, last, n + 1 - j, 0);
+        if (r.bad != KATACHI_ERR_NONE) { return r.bad; }
+        var to = _katachi_buf_add(_katachi_divide_lines(e), 1, 8);
+        if (to == 0) { return KATACHI_ERR_MEMORY; }
+        store64(to, ((katachi_part_faces(m, c.part) + piece) << 32) + 1);
+    }
+    _katachi_draft_face(r, f.material);
+    _katachi_divide_corner(m, e, c, r, face, first, n, 1);
+    _katachi_divide_old(m, c.part, r, face, first + 1, last + 1);
+    _katachi_divide_corner(m, e, c, r, face, last, 1, 0);
+    if (d.bad != KATACHI_ERR_NONE) { return d.bad; }
+    return r.bad;
+}
+
+# Whether the pieces that face `face` has just become are all of it and don't lie on each other: an error code. They
+# look where it looks, so they can't cover anything twice without covering something outside as well, and then one of
+# them would be turned over.
+fn _katachi_divide_look(m: *KatachiMesh, e: *_KatachiDivide, part, face, whole): i64 {
+    var d: *_KatachiDraft = _katachi_divide_draft(e);
+    var r: *_KatachiDraft = _katachi_divide_rest(e);
+    var normal: f64[3];
+    if (_katachi_face_normal(m, _katachi_face_of(m, part, face), &normal) == 0) { return KATACHI_ERR_FLAT; }
+    var bad = _katachi_draft_piece(d, _katachi_draft_vertices(d), face, &normal);
+    for (var i = 1; i <= e.cuts && whole == 0 && bad == KATACHI_ERR_NONE; i = i + 1) {
+        bad = _katachi_draft_piece(r, _katachi_draft_vertices(d), _katachi_draft_count(r) - i, &normal);
+    }
+    return bad;
+}
+
+# Cuts the faces along the chosen edges, which are mostly a ring: `cuts` new vertices stand evenly on each of these
+# edges, and where a face has two of them, lines go across it from the one to the other. Textures, light and marks go on
+# over the lines. A face with one of the edges gets their corners and no line, so nothing opens.
+#
+# `made` is a new record that will name the lines, to move or scale them, say, or 0; free it with katachi_choice_drop.
+# Faces keep their numbers, each for the piece with its first corner. KATACHI_ERR_FOLD when a face has more than two of
+# the edges, or a line would leave it. An error code.
+fn katachi_divide_chosen(m: *KatachiMesh, c: *KatachiChoice, cuts, made: *KatachiChoice): i64 {
+    if (made == c) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (made != 0) {
+        memset(made, 0, sizeof(KatachiChoice));
+        made.part = c.part;
+        made.what = KATACHI_EDGE;
+    }
+    if (_katachi_choice_ok(m, c, KATACHI_EDGE) == 0 || _katachi_count(m, cuts, 1) == 0) { return m.error; }
+    _katachi_choice_fresh(m, made);
+    if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
+    var e: _KatachiDivide;
+    memset(&e, 0, sizeof(_KatachiDivide));
+    e.cuts = cuts;
+    var l: *KatachiLinks = _katachi_divide_links(&e);
+    if (katachi_links(m, c.part, l) != KATACHI_ERR_NONE) { return m.error; }
+    e.of = _katachi_i64s(_katachi_words(l.corners));
+    var bad = KATACHI_ERR_MEMORY;
+    var where = -1;
+    if (e.of != 0) { bad = _katachi_divide_begin(m, &e, c); }
+    var d: *_KatachiDraft = _katachi_divide_draft(&e);
+    for (var k = 0; k < l.faces && bad == KATACHI_ERR_NONE; k = k + 1) {
+        var first = -1;
+        var last = -1;
+        var many = 0;
+        for (var i = 0; i < katachi_face_corners(m, c.part, k); i = i + 1) {
+            if (e.of[_katachi_link(l, k, i)] == 0) { continue; }
+            if (many == 0) { first = i; }
+            last = i;
+            many = many + 1;
+        }
+        where = k;
+        if (many == 0) {
+            _katachi_draft_old_face(m, c.part, k, d);
+            bad = d.bad;
+            continue;
+        }
+        bad = KATACHI_ERR_FOLD;
+        if (many <= 2) { bad = _katachi_divide_face(m, &e, c, k, first, last, made); }
+        if (bad == KATACHI_ERR_NONE) { bad = _katachi_divide_look(m, &e, c.part, k, first == last); }
+    }
+    if (bad == KATACHI_ERR_NONE) { where = -1; }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_divide_end(m, &e, made); }
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, where); }
+    elif (_katachi_draft_put(m, c.part, d) == 1) {
+        _katachi_renumbered(m, c.part, _KATACHI_NEW_EDGES);
+        _katachi_choice_fresh(m, made);
+    }
+    if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }
+    _katachi_draft_drop(d);
+    _katachi_draft_drop(_katachi_divide_rest(&e));
+    katachi_buf_drop(_katachi_divide_lines(&e));
+    if (e.of != 0) { fl_free(e.of); }
+    katachi_links_drop(l);
+    return m.error;
+}
+
+# Puts the pieces and lines behind the faces: an error code.
+fn _katachi_divide_end(m: *KatachiMesh, e: *_KatachiDivide, made: *KatachiChoice): i64 {
+    var d: *_KatachiDraft = _katachi_divide_draft(e);
+    if (_katachi_draft_join(d, _katachi_divide_rest(e)) != KATACHI_ERR_NONE) { return d.bad; }
+    var lines: *KatachiBuf = _katachi_divide_lines(e);
+    for (var i = 0; i < lines.len && made != 0; i = i + 1) {
+        if (_katachi_choose_word(m, made, load64(lines.ptr + 8 * i)) == 0) { return KATACHI_ERR_MEMORY; }
+    }
+    return KATACHI_ERR_NONE;
+}

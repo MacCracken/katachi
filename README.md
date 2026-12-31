@@ -3,8 +3,9 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.6.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
-> New in 0.6.0: chosen faces, edges and vertices can be moved, turned, scaled and deleted, openings closed, and parts made one. Many calls have new names: [moving to 0.6.0](docs/guides/moving-to-0.6.md).
+> **Status: 0.7.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
+> New in 0.7.0: glass, glow and holes; parts that hang on others and turn about a place of their own; textures on chosen faces; rings and rows of edges, and cutting along them. Two calls take less than before:
+> [moving to 0.7.0](docs/guides/moving-to-0.7.md).
 > [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
 
 ## A model
@@ -44,7 +45,7 @@ build/lamp build lamp.glb --set height=2       # write the model
 ```
 
 [Writing a model](docs/guides/writing-a-model.md) explains the rest. `examples/` has a stool with parameters, every basic shape, what outlines become, what
-pushing and insetting faces makes, a radio, six shapes laid flat, an urn in three levels of detail, a bracket for a shaft, and the mine cart.
+pushing and insetting faces makes, a radio, six shapes laid flat, an urn in three levels of detail, a bracket for a shaft, a hand cart with a lantern, and the mine cart.
 
 ![A plate with holes, a vase, a pipe, a hull, steps and a disc with bolts](docs/images/solids.png)
 
@@ -64,6 +65,11 @@ katachi new lamp
 This anvil was one box. Its 47 steps are what a hand would do in a window: cut, scaled, pushed, moved, cut open, mirrored and joined, with five sliders at the end of it ([examples/anvil.cyml](examples/anvil.cyml)).
 
 ![An anvil with a horn, a narrow waist and a square hole](docs/images/anvil.png)
+
+This hand cart is a list of 107 steps, and most of its things are put on, under or beside each other, so that they stay there when a slider moves. The wheels hang on the cart and turn about their axles in a game, the lantern has glass, and its flame glows
+([examples/handcart.cyml](examples/handcart.cyml)).
+
+![A hand cart with two spoked wheels, and a burning lantern on a post](docs/images/handcart.png)
 
 [The tool](docs/guides/using-the-tool.md) has all of its commands. This is what a window will save: [writing a program around katachi](docs/guides/writing-a-frontend.md) is about sliders, clicks and taking things back.
 

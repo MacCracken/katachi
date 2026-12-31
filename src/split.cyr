@@ -1,0 +1,84 @@
+# split.cyr — chosen faces as a part of their own, and chosen faces turned over.
+#
+#     door = katachi_split_chosen(m, &front, "door");              # out of the wall, and the wall has an opening
+#     katachi_pivot(m, door, 0.4, 1.0, 2.0);                       # its hinge
+#
+# katachi_join is the way back: with katachi_weld the part is whole again.
+
+# Splits the chosen faces off as a part `name`, whose number it returns, or 0 when that can't be done. Their old part
+# has an opening there. The new one is painted and textured as before, turns about the same place, and hangs on what the
+# old one hangs on. Edges that were marked as sharp are so on both sides. `c` is used up: its numbers mean something
+# else now. KATACHI_ERR_EMPTY when nothing is chosen, or everything.
+fn katachi_split_chosen(m: *KatachiMesh, c: *KatachiChoice, name: cstring): i64 {
+    return _katachi_take_chosen(m, c, name, 0);
+}
+
+# Makes a part `name` of copies of the chosen faces: its number, or 0. Everything else is as with katachi_split_chosen,
+# but the old part stays whole, and `c` is still good.
+fn katachi_copy_chosen(m: *KatachiMesh, c: *KatachiChoice, name: cstring): i64 {
+    return _katachi_take_chosen(m, c, name, 1);
+}
+
+# Makes a part of the chosen faces, which stay in their own part as well with `keep` 1.
+fn _katachi_take_chosen(m: *KatachiMesh, c: *KatachiChoice, name: cstring, keep): i64 {
+    if (_katachi_choice_ok(m, c, KATACHI_FACE) == 0) { return 0; }
+    var l: KatachiLinks;
+    var many = katachi_chosen(c);
+    if (many == 0 || (keep == 0 && many == katachi_part_faces(m, c.part))) {
+        _katachi_fail(m, KATACHI_ERR_EMPTY, c.part, -1);
+        return 0;
+    }
+    if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return 0; }
+    var taken: _KatachiDraft;
+    var left: _KatachiDraft;
+    memset(&taken, 0, sizeof(_KatachiDraft));
+    memset(&left, 0, sizeof(_KatachiDraft));
+    var points = katachi_part_vertices(m, c.part);
+    var gone: *i64 = _katachi_i64s(_katachi_words(l.faces + 2 * points));    # for each face, and twice for each vertex
+    var bad = KATACHI_ERR_MEMORY;
+    if (gone != 0) {
+        var away: *i64 = gone + l.faces;
+        for (var k = 0; k < l.faces; k = k + 1) { gone[k] = _katachi_is_chosen(c, k, 0) == 0; }
+        for (var v = 0; v < points; v = v + 1) { away[v] = 1; }              # a vertex without a face isn't taken
+        bad = _katachi_delete_write(m, &l, gone, away, away + points, &taken, 0);
+        for (var k = 0; k < l.faces; k = k + 1) { gone[k] = 1 - gone[k]; }
+        memset(away, 0, 8 * points);
+        if (keep == 0 && bad == KATACHI_ERR_NONE) {
+            bad = _katachi_delete_write(m, &l, gone, away, away + points, &left, 0);
+        }
+        fl_free(gone);
+    }
+    var part = 0;
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, c.part, -1); } else { part = katachi_part(m, name); }
+    if (part != 0) {
+        var ok = _katachi_draft_put(m, part, &taken);
+        if (ok == 1 && keep == 0) { ok = _katachi_draft_put(m, c.part, &left); }
+        if (ok == 0) {
+            _katachi_unpart(m);
+            part = 0;
+        }
+    }
+    if (part != 0) {
+        var from: *_KatachiPart = _katachi_part_at(m, c.part);
+        var to: *_KatachiPart = _katachi_part_at(m, part);
+        _katachi_part_like(to, from);
+        to.hangs = from.hangs;
+        if (keep == 0) { _katachi_renumbered(m, c.part, _KATACHI_NEW_ALL); }
+    }
+    _katachi_draft_drop(&taken);
+    _katachi_draft_drop(&left);
+    katachi_links_drop(&l);
+    return part;
+}
+
+# Turns the chosen faces over, so that they look the other way: all of a box for a room that is seen from within, or a
+# few that came in the wrong way round. Pictures on them are seen in a mirror then. Next to faces that aren't turned
+# over the surface has no outside any more, and katachi_check says so. The faces keep their numbers. An error code.
+fn katachi_flip_chosen(m: *KatachiMesh, c: *KatachiChoice): i64 {
+    if (_katachi_choice_ok(m, c, KATACHI_FACE) == 0) { return m.error; }
+    if (katachi_chosen(c) == 0) { return KATACHI_ERR_NONE; }
+    for (var i = 0; i < katachi_chosen(c); i = i + 1) {
+        _katachi_flip_face(m, _katachi_face_of(m, c.part, katachi_chosen_face(c, i)));
+    }
+    return _katachi_renumbered(m, c.part, _KATACHI_NEW_EDGES);
+}

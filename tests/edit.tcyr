@@ -759,6 +759,28 @@ fn refuse(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
     return katachi_choice_drop(w);
 }
 
+# A face of four corners that isn't flat. One of its corners stands far out, and pushed as a coat it would be twisted so
+# far that neither diagonal makes two triangles of it which look the same way: such a face can't be written. The fuzzer
+# found it. Along the direction in which the face looked it still seems to be in order.
+fn twist(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
+    test_group("a bent face that would be twisted too far");
+    katachi_drop(m);
+    katachi_choice_drop(c);
+    katachi_cone(m, "stump", 0.5, 0.25, 0.5, 4);
+    katachi_vertex_to(m, 1, 0, 0.595, 3.501, 0.963);
+    assert_eq(found(m, KATACHI_REFUSED), 0, "bent as it is, it can be written");
+    katachi_choose_none(m, 1, KATACHI_FACE, c);
+    for (var k = 0; k < 4; k = k + 1) { katachi_choice_add(m, c, k, 0); }
+    refused(m, c, 0, KATACHI_COAT, 0.02556976744186046, KATACHI_ERR_FOLD, "pushed out by 2 cm it couldn't");
+    katachi_choice_drop(c);
+    katachi_choose_none(m, 1, KATACHI_FACE, c);
+    katachi_choice_add(m, c, 2, 0);
+    katachi_extrude_chosen(m, c, KATACHI_COAT, 0.02556976744186046, w);
+    assert_eq(katachi_error(m) + found(m, KATACHI_REFUSED), 0, "the flat one on top is no trouble");
+    katachi_choice_drop(w);
+    return katachi_choice_drop(c);
+}
+
 # Random shapes, whose limits and sizes a formula knows.
 fn random(m: *KatachiMesh, c: *KatachiChoice, w: *KatachiChoice) {
     test_group("frames in random outlines");
@@ -918,6 +940,7 @@ fn main() {
     inset(&m, &c, &w);
     dress(&m, &c, &w);
     refuse(&m, &c, &w);
+    twist(&m, &c, &w);
     random(&m, &c, &w);
     test_group("memory refused at every step");
     starve(&m, &c, 0, KATACHI_BLOCK);

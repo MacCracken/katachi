@@ -1,0 +1,159 @@
+# A jar with a belly, whose lid lies beside it: rings and rows of edges, and faces that leave their part.
+name = "rings"
+
+[[entries]]
+do = "cylinder"
+name = "jar"
+radius = 0.1
+height = 0.3
+segments = 24
+
+[[entries]]
+do = "choose_edges"
+part = "jar"
+name = "uprights"
+
+[[entries]]
+do = "keep_running"
+choice = "uprights"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "uprights"
+x = 1
+
+[[entries]]
+do = "choose_ring"
+from = "uprights"
+name = "ring"
+
+[[entries]]
+do = "divide_chosen"
+choice = "ring"
+cuts = 3
+made = "lines"
+
+[[entries]]
+do = "scale_chosen"
+choice = "lines"
+about = "middle"
+x = 1.3
+z = 1.3
+
+[[entries]]
+do = "choose_edges"
+part = "jar"
+name = "top"
+
+[[entries]]
+do = "keep_farthest"
+choice = "top"
+y = 1
+
+[[entries]]
+do = "keep_farthest"
+choice = "top"
+x = 1
+
+[[entries]]
+do = "choose_row"
+from = "top"
+name = "rim"
+
+[[entries]]
+do = "scale_chosen"
+choice = "rim"
+about = "middle"
+x = 0.8
+z = 0.8
+
+[[entries]]
+do = "soften_chosen"
+choice = "rim"
+
+[[entries]]
+do = "choose_faces"
+part = "jar"
+name = "patch"
+
+[[entries]]
+do = "keep_looking"
+choice = "patch"
+z = 1
+degrees = 30
+
+[[entries]]
+do = "keep_farthest"
+choice = "patch"
+y = 1
+
+[[entries]]
+do = "choice_grow"
+choice = "patch"
+times = 2
+
+[[entries]]
+do = "choice_shrink"
+choice = "patch"
+
+[[entries]]
+do = "copy_chosen"
+choice = "patch"
+name = "label"
+
+[[entries]]
+do = "move"
+part = "label"
+z = 0.03
+
+[[entries]]
+do = "choose_faces"
+part = "jar"
+name = "lid"
+
+[[entries]]
+do = "keep_looking"
+choice = "lid"
+y = 1
+degrees = 1
+
+[[entries]]
+do = "split_chosen"
+choice = "lid"
+name = "cover"
+
+[[entries]]
+do = "move"
+part = "cover"
+x = 0.35
+y = -0.1
+
+[[entries]]
+do = "choose_faces"
+part = "cover"
+name = "cover faces"
+
+[[entries]]
+do = "flip_chosen"
+choice = "cover faces"
+
+[[entries]]
+do = "flip_chosen"
+choice = "cover faces"
+
+[[entries]]
+do = "material"
+name = "clay"
+rgb = "0xB06040"
+rough = 0.9
+
+[[entries]]
+do = "two_sided"
+material = "clay"
+
+[[entries]]
+do = "paint"
+part = "all"
+material = "clay"

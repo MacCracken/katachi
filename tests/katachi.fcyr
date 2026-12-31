@@ -268,6 +268,26 @@ fn new_and_crowded(m: *KatachiMesh, c: *KatachiChoice, had): i64 {
     return found;
 }
 
+# 1 when two faces of the part have two edges in common, as the front and the back of a sheet do. A line across both has
+# four faces then, whoever draws it.
+fn doubled(m: *KatachiMesh, part): i64 {
+    var l: KatachiLinks;
+    var found = 0;
+    if (katachi_links(m, part, &l) != KATACHI_ERR_NONE) { return 0; }
+    for (var k = 0; k < l.faces; k = k + 1) {
+        var n = katachi_face_corners(m, part, k);
+        for (var i = 0; i < n; i = i + 1) {
+            var other, at = katachi_across(&l, k, i);
+            for (var j = i + 1; j < n && other >= 0; j = j + 1) {
+                var also, there = katachi_across(&l, k, j);
+                if (also == other) { found = 1; }
+            }
+        }
+    }
+    katachi_links_drop(&l);
+    return found;
+}
+
 # Cuts a part somewhere, often exactly through its middle, or bridges two of its faces. What is refused changes
 # nothing. A closed part stays closed under a cut with a lid and under a bridge, and what could be written still can
 # be.
@@ -283,6 +303,7 @@ fn cut(m: *KatachiMesh, part) {
     var had = katachi_part_vertices(m, part);
     var open, crowded = loose(m, part);
     m.error = KATACHI_ERR_NONE;
+    var sheet = doubled(m, part);
     var good = 0;
     if (below(3) == 0) { good = writable(m); }
     var bad = 0;
@@ -318,7 +339,7 @@ fn cut(m: *KatachiMesh, part) {
     if (bridge == 1) { bridges = bridges + 1; } else { cuts = cuts + 1; }
     var open_now, crowded_now = loose(m, part);
     if (open == 0 && crowded == 0 && how != KATACHI_CUT_OPEN && open_now != 0) { broken = broken + 1; }
-    if (how == KATACHI_CUT_DIVIDE && crowded == 0 && crowded_now != 0) {
+    if (how == KATACHI_CUT_DIVIDE && crowded == 0 && crowded_now != 0 && sheet == 0) {
         broken = broken + new_and_crowded(m, &made, had);
     }
     if (good == 1 && writable(m) == 0) { broken = broken + 1; }
@@ -664,7 +685,11 @@ fn hang_right(m: *KatachiMesh): i64 {
 
 # Hangs a part on another, says where it turns, or puts it beside another. What is refused changes nothing.
 fn hang(m: *KatachiMesh, part) {
+    m.error = KATACHI_ERR_NONE;
+    if (katachi_parts(m) < 2) { katachi_cone(m, "second", 0.5, 0.25, 0.5, 5); }
+    if (below(8) > 0) { part = 1 + below(katachi_parts(m)); }
     var other = below(katachi_parts(m) + 2);
+    if (other == part || below(4) > 0) { other = 1 + part % katachi_parts(m); }
     var before = mesh_sum(m);
     var good = writable(m);
     var k = below(6);
@@ -700,6 +725,67 @@ fn hang(m: *KatachiMesh, part) {
 }
 
 var placed = 0;
+
+# Edges and faces that belong together, and what is done with them: a ring or a row of an edge is cut along, what is
+# chosen grows, and faces leave their part or are turned over. What is refused changes nothing, and no cut opens
+# anything.
+fn together(m: *KatachiMesh, part) {
+    var many = katachi_part_faces(m, part);
+    if (many < 1 || many > 150) { return 0; }
+    var from: KatachiChoice;
+    var c: KatachiChoice;
+    var made: KatachiChoice;
+    memset(&made, 0, sizeof(KatachiChoice));
+    var k = below(6);
+    var what = KATACHI_EDGE * (k < 3) + below(3) * (k == 3);
+    m.error = KATACHI_ERR_NONE;
+    katachi_choose_none(m, part, what, &from);
+    for (var i = below(3); i >= 0; i = i - 1) { katachi_choice_add(m, &from, below(many), below(3)); }
+    m.error = KATACHI_ERR_NONE;
+    var good = writable(m);
+    var before = mesh_sum(m);
+    var open, crowded = loose(m, part);
+    var parts = katachi_parts(m);
+    var sheet = doubled(m, part);
+    if (k < 3) {
+        if (k == 0) { katachi_choose_row(m, &from, &c); } else { katachi_choose_ring(m, &from, &c); }
+        if (inside(m, &from, &c) == 0) { broken = broken + 1; }
+        var bad = katachi_divide_chosen(m, &c, below(4), &made);
+        if (bad == KATACHI_ERR_NONE) {
+            var cuts, now = loose(m, part);
+            # An open edge becomes several, and no other one opens.
+            if (open == 0 && cuts != 0) { broken = broken + 1; }
+            if (crowded == 0 && now != 0 && sheet == 0) { broken = broken + 1; }
+            if (katachi_part_faces(m, part) != many + katachi_chosen(&made)) { broken = broken + 1; }
+            divided = divided + katachi_chosen(&made);
+        }
+        katachi_choice_drop(&c);
+    } elif (k == 3) {
+        var had = katachi_chosen(&from);
+        katachi_choice_grow(m, &from, 1 + below(3));
+        if (katachi_chosen(&from) < had) { broken = broken + 1; }
+        had = katachi_chosen(&from);
+        katachi_choice_shrink(m, &from, 1 + below(3));
+        if (katachi_chosen(&from) > had || mesh_sum(m) != before) { broken = broken + 1; }
+    } elif (k == 4) {
+        var made_part = katachi_split_chosen(m, &from, "split off");
+        if (made_part > 0) {
+            if (katachi_part_faces(m, part) + katachi_part_faces(m, made_part) != many) { broken = broken + 1; }
+        }
+    } else {
+        katachi_flip_chosen(m, &from);
+        if (m.error == KATACHI_ERR_NONE) { katachi_flip_chosen(m, &from); }  # twice is as before
+        if (mesh_sum(m) != before) { broken = broken + 1; }
+    }
+    if (m.error == KATACHI_ERR_NONE) {
+        if (good == 1 && writable(m) == 0) { broken = broken + 1; }
+    } elif (mesh_sum(m) != before || katachi_parts(m) != parts || katachi_chosen(&made) != 0) { broken = broken + 1; }
+    if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
+    katachi_choice_drop(&from);
+    return katachi_choice_drop(&made);
+}
+
+var divided = 0;
 
 # Gives a material another surface. What is refused changes nothing that is written.
 fn surface(m: *KatachiMesh) {
@@ -992,7 +1078,7 @@ var picture = "\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR";
 
 # One random step on the mesh.
 fn step(m: *KatachiMesh) {
-    var k = below(74);
+    var k = below(78);
     var part = below(katachi_parts(m) + 2) - 1;
     if (k == 0) { katachi_box(m, "box", size(), size(), size()); }
     if (k == 1) { katachi_cone(m, "cone", size(), size(), size(), count()); }
@@ -1009,7 +1095,8 @@ fn step(m: *KatachiMesh) {
     if (k == 29) { katachi_vertex_to(m, part, below(30) - 1, size(), size(), size()); }
     if (k >= 30 && k < 33) { choose(m, part); }
     if (k >= 33 && k < 38) { for (var i = below(3); i >= 0; i = i - 1) { edit(m, part); } }
-    if (k >= 71) { hang(m, part); }
+    if (k >= 74) { together(m, part); }
+    if (k >= 71 && k < 74) { hang(m, part); }
     if (k == 69 || k == 70) { surface(m); }
     if (k >= 65 && k < 69) { joined(m, part); }
     if (k >= 61 && k < 65) { opened(m, part); }
@@ -1184,8 +1271,14 @@ fn picked(m: *KatachiMesh): i64 {
                     best.far = here;
                 }
             }
+            # A triangle counts as met up to a billionth of its size beside its edges, and a box doesn't. On models of a
+            # thousand kilometres, which come up here, that is a millimetre and more.
+            if (what == KATACHI_FACE && _katachi_show_size(&w) > 1000.0) { continue; }
             if (got != (best.face >= 0)) { right = 0; }
-            if (got == 1 && right == 1) {
+            # Two faces as far away as each other but for the last digits of the model's size: either is right.
+            var apart: f64 = f64_abs(hit.far - best.far);
+            var tie = what == KATACHI_FACE && apart > 0.0 && apart <= 0.000000000000001 * _katachi_show_size(&w);
+            if (got == 1 && right == 1 && tie == 0) {
                 right = f64_eq(hit.far, best.far) && hit.part == best.part && hit.face == best.face
                 && katachi_face_corners(m, hit.part, hit.face) > hit.corner;
                 if (what != KATACHI_FACE) {
@@ -1246,6 +1339,7 @@ fn main() {
         var out: KatachiBuf;
         katachi_init(&m);
         katachi_buf_init(&out);
+        if (below(2) == 0) { katachi_cone(&m, "first", 0.5, 0.25, 0.5, 3 + below(3)); }              # not all is part 1
         # A step that is refused changes nothing, so the model goes on without its error, except now and then.
         for (var i = below(8); i >= 0; i = i - 1) {
             step(&m);
@@ -1349,6 +1443,10 @@ fn main() {
     print(" welded, ", 9);
     fmt_int(levels);
     print(" made finer, ", 13);
+    fmt_int(divided);
+    print(" lines along rings, ", 20);
+    fmt_int(placed);
+    print(" put on others, ", 16);
     fmt_int(laid);
     print(" laid flat, ", 12);
     fmt_int(packed);

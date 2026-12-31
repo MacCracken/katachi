@@ -751,6 +751,86 @@ fn katachi_choice_with(m: *KatachiMesh, c: *KatachiChoice, other: *KatachiChoice
     return KATACHI_ERR_NONE;
 }
 
+# ── larger and smaller ──────────────────────────────────────────────────────────────────────────────────────────────
+
+# Takes what lies around the chosen ones into the choice, `times` times: faces that share a corner with one of them,
+# edges that end where one of them does, or vertices at the other end of an edge. It ends early when nothing more is
+# there, so a large number takes all that hangs together. An error code.
+fn katachi_choice_grow(m: *KatachiMesh, c: *KatachiChoice, times): i64 { return _katachi_spread(m, c, times, 1); }
+
+# Takes the outermost ones out of the choice, `times` times: those that touch one which isn't chosen, as above. An error
+# code.
+fn katachi_choice_shrink(m: *KatachiMesh, c: *KatachiChoice, times): i64 { return _katachi_spread(m, c, times, 0); }
+
+# Lets what is chosen spread, or with `more` 0 what isn't.
+fn _katachi_spread(m: *KatachiMesh, c: *KatachiChoice, times, more): i64 {
+    if (_katachi_choice_ok(m, c, -1) == 0) { return m.error; }
+    if (times < 1) { return _katachi_fail(m, KATACHI_ERR_COUNT, 0, -1); }
+    var l: KatachiLinks;
+    if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
+    var points = katachi_part_vertices(m, c.part);
+    var n = points;                                  # so many of them there are; an edge counts for each corner
+    if (c.what == KATACHI_FACE) { n = l.faces; }
+    if (c.what == KATACHI_EDGE) { n = l.corners; }
+    var on: *i64 = _katachi_i64s(_katachi_words(n + points + 1));            # 1 for each that spreads
+    var b: *KatachiBuf = _katachi_chosen(c);
+    var ok = on != 0;
+    if (ok == 1) { ok = _katachi_buf_room(b, n, 8); }
+    if (ok == 1) {
+        if (c.what == KATACHI_EDGE) { _katachi_mark_edges(m, c, &l, 0, on); }
+        if (c.what == KATACHI_VERTEX) { _katachi_mark_vertices(m, c, on); }
+        for (var i = 0; i < b.len && c.what == KATACHI_FACE; i = i + 1) { on[katachi_chosen_face(c, i)] = 1; }
+        for (var i = 0; i < n && more == 0; i = i + 1) { on[i] = 1 - on[i]; }
+        while (times > 0 && _katachi_spread_once(m, &l, c.what, on, on + n) > 0) { times = times - 1; }
+        b.len = 0;
+        for (var i = 0; i < n && c.what != KATACHI_EDGE; i = i + 1) {
+            if (on[i] != more) { continue; }
+            if (c.what == KATACHI_VERTEX) { _katachi_choose_word(m, c, i); } else { _katachi_choose(m, c, i, 0); }
+        }
+        for (var k = 0; k < l.faces && c.what == KATACHI_EDGE; k = k + 1) {
+            for (var i = 0; i < katachi_face_corners(m, c.part, k); i = i + 1) {
+                if (on[_katachi_link(&l, k, i)] != more) { continue; }
+                if (_katachi_first_name(m, &l, c.part, k, i) == 1) { _katachi_choose(m, c, k, i); }
+            }
+        }
+    } else { _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
+    if (on != 0) { fl_free(on); }
+    katachi_links_drop(&l);
+    return m.error;
+}
+
+# Lets what is marked at `on` spread by one step: how many marks came with it. `at` has a word for each vertex, for the
+# places from which it spreads.
+fn _katachi_spread_once(m: *KatachiMesh, l: *KatachiLinks, what, on: *i64, at: *i64): i64 {
+    var came = 0;
+    if (what == KATACHI_VERTEX) { memcpy(at, on, 8 * katachi_part_vertices(m, l.part)); }
+    for (var pass = 0; pass < 2; pass = pass + 1) {
+        for (var k = 0; k < l.faces; k = k + 1) {
+            var n = katachi_face_corners(m, l.part, k);
+            for (var i = 0; i < n; i = i + 1) {
+                var a = katachi_face_vertex(m, l.part, k, i);
+                var b = katachi_face_vertex(m, l.part, k, (i + 1) % n);
+                var item = k;
+                if (what == KATACHI_EDGE) { item = _katachi_link(l, k, i); }
+                if (what == KATACHI_VERTEX) {
+                    if (pass == 0 || at[a] == at[b]) { continue; }
+                    came = came + 2 - on[a] - on[b];
+                    on[a] = 1;
+                    on[b] = 1;
+                } elif (pass == 0) {
+                    if (on[item] == 0) { continue; }
+                    at[a] = 1;
+                    at[b] = 1;
+                } elif (on[item] == 0 && at[a] + at[b] > 0) {
+                    on[item] = 1;
+                    came = came + 1;
+                }
+            }
+        }
+    }
+    return came;
+}
+
 # ── what to do with them ────────────────────────────────────────────────────────────────────────────────────────────
 
 # Gives the chosen faces the material `id`. An error code.
