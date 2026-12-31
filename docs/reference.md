@@ -1977,4 +1977,3 @@ Writes a list of steps as a Cyrius program, for whoever wants to go on in code: 
 Writes the list as a program at the end of `out`: an error code, which the list explains. The program includes
 nothing: in a project the manifest names dist/katachi-steps.cyr, or a smaller one when it has no formulas or no
 solids.
-
