@@ -563,15 +563,15 @@ fn _katachi_solid_ready(s: *KatachiSolids): i64 {
     return 0;
 }
 
-# How far (x, y, z) is from solid `i`, less than 0 inside of it. For shapes, and what is joined of them outside, that is
+# How far (x, y, z) is from `solid`, less than 0 inside of it. For shapes, and what is joined of them outside, that is
 # the exact distance; for the rest it is no more than that. When there is no such solid, it is as far away as can be.
-fn katachi_solid_distance(s: *KatachiSolids, i, x: f64, y: f64, z: f64): f64 {
-    if (s.error != KATACHI_ERR_NONE || i < 1 || i > _katachi_solid_count(s)) { return _KATACHI_ENDLESS; }
+fn katachi_solid_distance(s: *KatachiSolids, solid, x: f64, y: f64, z: f64): f64 {
+    if (s.error != KATACHI_ERR_NONE || solid < 1 || solid > _katachi_solid_count(s)) { return _KATACHI_ENDLESS; }
     var w: _KatachiSpace;
     var l: _KatachiProbe;
     memset(&w, 0, sizeof(_KatachiSpace));
     w.solid = s;
     _katachi_solid_ready(s);
-    _katachi_probe(&w, i, x, y, z, _KATACHI_NO_SHEET, &l);
+    _katachi_probe(&w, solid, x, y, z, _KATACHI_NO_SHEET, &l);
     return l.d;
 }

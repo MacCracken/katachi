@@ -116,7 +116,7 @@ fn everywhere(s: *KatachiSolids) {
         var long: f64 = 0.0;
         var steep: f64 = 0.0;
         for (var i = 0; i < 400; i = i + 1) {
-            if (i % 40 == 0) { katachi_solid_drop(s); any(s, k); }
+            if (i % 40 == 0) { katachi_solids_drop(s); any(s, k); }
             place(&p, 1.6);
             ask(s, 1, &p, &a);
             long = f64_max(long, f64_abs(f64_sqrt(a.x * a.x + a.y * a.y + a.z * a.z) - 1.0));
@@ -151,7 +151,7 @@ fn made_of(s: *KatachiSolids) {
     var blended = 0;
     var outside = 0;
     for (var round = 0; round < 120; round = round + 1) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         var parts: i64[8];
         var kinds: i64[8];
         var softs: f64[8];
@@ -204,7 +204,7 @@ fn made_of(s: *KatachiSolids) {
     assert_eq(outside, 0, "...and all of it is in the narrow one");
 
     test_group("a blend swells");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     var a = katachi_solid_box(s, 1.0, 2.0, 1.0);
     var b = katachi_solid_box(s, 1.0, 2.0, 1.0);
     katachi_solid_move(s, b, 1.0, 0.0, 0.0);
@@ -214,7 +214,7 @@ fn made_of(s: *KatachiSolids) {
     assert_eq(beside(s, a, &p), 0, "...and that is in their box");
 
     test_group("what two have in common");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     a = katachi_solid_sphere(s, 1.0);
     b = katachi_solid_sphere(s, 1.0);
     katachi_solid_move(s, a, -0.9, 0.0, 0.0);
@@ -244,7 +244,7 @@ fn sheets(s: *KatachiSolids) {
     var under: f64 = 0.0;
     var outside = 0;
     for (var round = 0; round < 60; round = round + 1) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         var all = any(s, round % 9);
         for (var i = 1; i < 5; i = i + 1) {
             var next = any(s, below(9));
@@ -282,7 +282,7 @@ fn sheets(s: *KatachiSolids) {
     assert(under < NEAR && outside == 0, "what is grown and hollow is in its boxes as well");
 
     test_group("a sheet goes on beyond its edges");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     var box = katachi_solid_box(s, 2.0, 2.0, 2.0);
     _katachi_solid_ready(s);
     _katachi_space(&w, s);
@@ -299,7 +299,7 @@ fn sheets(s: *KatachiSolids) {
     _katachi_space_drop(&w);
 
     test_group("on a corner of an outline");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     var o: KatachiPath;
     katachi_path_init(&o);
     katachi_path_rectangle(&o, 0.0, 0.0, 2.0, 2.0);
@@ -318,7 +318,7 @@ fn sheets(s: *KatachiSolids) {
     _katachi_space_drop(&w);
 
     test_group("blends have sheets of their own");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     box = katachi_solid_box(s, 2.0, 2.0, 2.0);
     var ball = katachi_solid_sphere(s, 0.5);
     katachi_solid_move(s, ball, 1.0, 1.0, 0.0);
@@ -336,7 +336,7 @@ fn sheets(s: *KatachiSolids) {
 # Moving, growing, hollow walls, and what a solid is painted with.
 fn changes(s: *KatachiSolids) {
     test_group("moved, turned and made larger");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     var a = katachi_solid_box(s, 2.0, 1.0, 1.0);
     katachi_solid_turn(s, a, KATACHI_Z, 90.0);
     assert_far(katachi_solid_distance(s, a, 0.0, 3.0, 0.0), 2.0, 0.0, "on end it is as high as it was wide");
@@ -363,7 +363,7 @@ fn changes(s: *KatachiSolids) {
     assert(katachi_solid_join(s, katachi_solid_copy(s, b), ball, 0.0) != 0, "a copy of a part is no part of anything");
 
     test_group("larger, smaller, and hollow");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     a = katachi_solid_grow(s, katachi_solid_box(s, 2.0, 2.0, 2.0), 0.5);
     assert_far(katachi_solid_distance(s, a, 4.0, 5.0, 0.0), 4.5, NEAR, "a box grown by a half has round edges");
     b = katachi_solid_grow(s, katachi_solid_box(s, 2.0, 2.0, 2.0), -0.5);
@@ -375,7 +375,7 @@ fn changes(s: *KatachiSolids) {
     assert_far(katachi_solid_distance(s, c, 0.0, 0.898, 0.0), -0.098, NEAR, "...up to its middle");
 
     test_group("whose surface it is");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     var p: f64[3];
     var l: _KatachiProbe;
     var iron = katachi_solid_box(s, 2.0, 2.0, 2.0);
@@ -403,8 +403,8 @@ fn changes(s: *KatachiSolids) {
 
 # What can't be done.
 fn wrong(s: *KatachiSolids, code, what: cstring) {
-    assert_eq(katachi_solid_error(s), code, what);
-    katachi_solid_drop(s);
+    assert_eq(katachi_solids_error(s), code, what);
+    katachi_solids_drop(s);
     return 0;
 }
 
@@ -412,7 +412,7 @@ fn wrong(s: *KatachiSolids, code, what: cstring) {
 fn errors(s: *KatachiSolids) {
     var zero: f64 = 0.0;
     test_group("what can't be done");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     assert_eq(katachi_solid_sphere(s, 0.0), 0, "no number for");
     wrong(s, KATACHI_ERR_SIZE, "a ball of nothing");
     katachi_solid_box(s, 1.0, zero / zero, 1.0);
@@ -486,7 +486,7 @@ fn starve(s: *KatachiSolids) {
     var clean = 1;
     test_group("memory refused at every step");
     while (steps < 400) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         var o: KatachiPath;
         katachi_path_init(&o);
         katachi_path_to(&o, 0.0, 0.0);
@@ -501,8 +501,8 @@ fn starve(s: *KatachiSolids) {
         fl_fail_after(-1);
         katachi_path_drop(&o);
         if (c != 0) { break; }
-        if (katachi_solid_error(s) != KATACHI_ERR_MEMORY) { clean = 0; }
-        katachi_solid_drop(s);
+        if (katachi_solids_error(s) != KATACHI_ERR_MEMORY) { clean = 0; }
+        katachi_solids_drop(s);
         if (fl_live_count() > held) { clean = 0; }
         steps = steps + 1;
     }
@@ -515,7 +515,7 @@ fn main() {
     begin();
     var before = fl_live_count();
     var s: KatachiSolids;
-    katachi_solid_init(&s);
+    katachi_solids_init(&s);
     shapes(&s);
     everywhere(&s);
     made_of(&s);
@@ -523,7 +523,7 @@ fn main() {
     changes(&s);
     errors(&s);
     starve(&s);
-    katachi_solid_drop(&s);
+    katachi_solids_drop(&s);
     assert(fl_live_count() <= before + 1, "nothing is still allocated");
     return done();
 }

@@ -3,7 +3,8 @@
 #
 #     katachi new NAME                                 a folder with a model to begin with, as a program
 #     katachi new NAME.cyml                            the same as a list of steps; or NAME.toml
-#     katachi check FILE.glb [--json] [--triangles N]  what is wrong with a file from anywhere
+#     katachi check FILE.glb [--json] [--triangles N] [--for kiran]
+#                                                      what is wrong with a file from anywhere
 #     katachi params LIST [--json] [--set NAME=VALUE]...           LIST is a .cyml or .toml
 #     katachi check LIST [--json] [--set NAME=VALUE]...
 #     katachi build LIST OUT.glb [--set NAME=VALUE]...
@@ -38,7 +39,7 @@ fn kt_list(): *KatachiSteps { return kt_held; }
 # Says how the tool is used: 2.
 fn kt_usage(title: cstring): i64 {
     _katachi_warn("usage: katachi new NAME | NAME.cyml | NAME.toml\n");
-    _katachi_warn("       katachi check FILE.glb [--json] [--triangles N]\n");
+    _katachi_warn("       katachi check FILE.glb [--json] [--triangles N] [--for kiran]\n");
     _katachi_warn("       katachi params | check LIST [--json] [--set NAME=VALUE]...\n");
     _katachi_warn("       katachi build LIST OUT.glb [--set NAME=VALUE]...\n");
     _katachi_warn("       katachi table LIST OUT.cyr [--set NAME=VALUE]...\n");
@@ -184,6 +185,7 @@ fn kt_new(word: cstring): i64 {
 fn kt_check(path: cstring): i64 {
     var json = 0;
     var most = 0;
+    var kiran = 0;
     var i = 2;
     while (i < argc()) {
         var word = argv(i);
@@ -194,6 +196,11 @@ fn kt_check(path: cstring): i64 {
             var x: f64 = f64_parse(argv(i));         # 1e6 is a million, too
             if (_katachi_whole(x) == 0 || x < 1.0) { return kt_usage(0); }
             most = f64_to(x);
+        }
+        elif (streq(word, "--for") == 1 && i + 1 < argc()) {
+            i = i + 1;
+            if (streq(argv(i), "kiran") == 0) { return kt_usage(0); }
+            kiran = 1;
         }
         elif (word != path) { return kt_usage(0); }
         i = i + 1;
@@ -213,6 +220,11 @@ fn kt_check(path: cstring): i64 {
     if (bad != 0) { return kt_failed(path, bad); }
     if (most > 0) { katachi_budget(&m, most); }
     if (kf_check(&f, &r) != KATACHI_ERR_NONE) { return kt_failed(path, "out of memory"); }
+    var why: KatachiBuf;
+    katachi_buf_init(&why);
+    if (kiran == 1) {
+        if (kf_kiran(&s, bytes, len, &r, &why) != KATACHI_ERR_NONE) { return kt_failed(path, "out of memory"); }
+    }
     return _katachi_say_report(path, &m, &r, json);
 }
 

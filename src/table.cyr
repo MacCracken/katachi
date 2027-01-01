@@ -25,16 +25,16 @@ const _KATACHI_PLACES = 153;
 const _KATACHI_ROW = 72;                             # a triangle: 3 corners of 3 f64
 
 # Says where a table's viewer stands: on one side of the model, KATACHI_FRONT, KATACHI_BACK, KATACHI_LEFT or
-# KATACHI_RIGHT, `distance` from the origin, up to `side` further left or right, and from `low` to `high` above it. An
+# KATACHI_RIGHT, `distance` from the origin, up to `aside` further left or right, and from `low` to `high` above it. An
 # error code.
-fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, side: f64, low: f64, high: f64): i64 {
+fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, aside: f64, low: f64, high: f64): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    var ok = from >= KATACHI_FRONT && from <= KATACHI_RIGHT && distance > 0.0 && side >= 0.0 && low <= high;
-    if (ok == 0 || _katachi_near(distance) == 0 || _katachi_near(side) == 0 || _katachi_near(low) == 0
+    var ok = from >= KATACHI_FRONT && from <= KATACHI_RIGHT && distance > 0.0 && aside >= 0.0 && low <= high;
+    if (ok == 0 || _katachi_near(distance) == 0 || _katachi_near(aside) == 0 || _katachi_near(low) == 0
       || _katachi_near(high) == 0) { return _katachi_fail(m, KATACHI_ERR_VIEW, 0, -1); }
     m.view.from = from;
     m.view.distance = distance;
-    m.view.side = side;
+    m.view.side = aside;
     m.view.low = low;
     m.view.high = high;
     if (m.view.texels == 0) {

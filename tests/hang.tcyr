@@ -202,7 +202,7 @@ fn sizes(m: *KatachiMesh) {
     var right = 0;
     for (var side = KATACHI_FRONT; side <= KATACHI_BOTTOM; side = side + 1) {
         cart(m);
-        katachi_place(m, 4, side, 1, 0.25);          # the stone, 1 by 1 by 1, was at (9, 0, 0)
+        katachi_place(m, 4, 1, side, 0.25);          # the stone, 1 by 1 by 1, was at (9, 0, 0)
         if (side == KATACHI_FRONT) { right = right + within(m, 4, 8.5, -0.5, 1.25, 9.5, 0.5, 2.25); }
         if (side == KATACHI_BACK) { right = right + within(m, 4, 8.5, -0.5, -2.25, 9.5, 0.5, -1.25); }
         if (side == KATACHI_LEFT) { right = right + within(m, 4, -3.25, -0.5, -0.5, -2.25, 0.5, 0.5); }
@@ -212,12 +212,12 @@ fn sizes(m: *KatachiMesh) {
     }
     assert_eq(right, 6, "a stone on each side of the cart, 25 cm away");
     cart(m);
-    katachi_place(m, 1, KATACHI_TOP, 4, 0.0);
+    katachi_place(m, 1, 4, KATACHI_TOP, 0.0);
     assert(within(m, 1, -2.0, 1.0, -1.0, 2.0, 2.0, 1.0) == 1 && within(m, 2, 1.0, 0.5, 0.75, 2.0, 1.5, 1.25) == 1,
       "a cart stands on its wheels, not on its box");
     katachi_center(m, 1, 4, KATACHI_X);
     assert(within(m, 1, 7.0, 1.0, -1.0, 11.0, 2.0, 1.0) == 1, "in the middle of the stone");
-    katachi_place(m, 4, KATACHI_BOTTOM, 1, -0.5);
+    katachi_place(m, 4, 1, KATACHI_BOTTOM, -0.5);
     assert(within(m, 4, 8.5, 0.5, -0.5, 9.5, 1.5, 0.5) == 1, "sunk in by half a metre");
 
     test_group("what can't be put there");
@@ -225,15 +225,15 @@ fn sizes(m: *KatachiMesh) {
     var bad = 0;
     for (var i = 0; i < 9; i = i + 1) {
         var want = KATACHI_ERR_PART;
-        if (i == 0) { katachi_place(m, 1, KATACHI_TOP, 1, 0.0); }
-        if (i == 1) { katachi_place(m, 1, KATACHI_TOP, 2, 0.0); }            # its wheel would go along
-        if (i == 2) { katachi_place(m, 9, KATACHI_TOP, 1, 0.0); }
+        if (i == 0) { katachi_place(m, 1, 1, KATACHI_TOP, 0.0); }
+        if (i == 1) { katachi_place(m, 1, 2, KATACHI_TOP, 0.0); }            # its wheel would go along
+        if (i == 2) { katachi_place(m, 9, 1, KATACHI_TOP, 0.0); }
         if (i == 3) { katachi_center(m, 1, 9, KATACHI_X); }
-        if (i == 4) { katachi_place(m, KATACHI_ALL, KATACHI_TOP, 1, 0.0); }
+        if (i == 4) { katachi_place(m, KATACHI_ALL, 1, KATACHI_TOP, 0.0); }
         if (i > 4) { want = KATACHI_ERR_SIZE; }
-        if (i == 5) { katachi_place(m, 4, 0, 1, 0.0); }
-        if (i == 6) { katachi_place(m, 4, 7, 1, 0.0); }
-        if (i == 7) { katachi_place(m, 4, KATACHI_TOP, 1, 100000000000.0); }
+        if (i == 5) { katachi_place(m, 4, 1, 0, 0.0); }
+        if (i == 6) { katachi_place(m, 4, 1, 7, 0.0); }
+        if (i == 7) { katachi_place(m, 4, 1, KATACHI_TOP, 100000000000.0); }
         if (i == 8) { katachi_center(m, 4, 1, 3); }
         bad = bad + (katachi_error(m) == want);
         m.error = KATACHI_ERR_NONE;
@@ -241,7 +241,7 @@ fn sizes(m: *KatachiMesh) {
     assert_eq(bad, 9, "on itself, on its own wheel, what isn't there, all; no such side, too far, no such axis");
     assert(within(m, 4, 8.5, -0.5, -0.5, 9.5, 0.5, 0.5) == 1, "...and nothing has moved");
     katachi_part(m, "empty");
-    return assert_eq(katachi_place(m, 5, KATACHI_TOP, 1, 0.0), KATACHI_ERR_EMPTY, "a part without anything");
+    return assert_eq(katachi_place(m, 5, 1, KATACHI_TOP, 0.0), KATACHI_ERR_EMPTY, "a part without anything");
 }
 
 # 1 when the file has this text.
@@ -279,6 +279,52 @@ fn files(m: *KatachiMesh) {
     return katachi_drop(m);
 }
 
+# What the file says when the vertices follow bones: then a reader takes no notice of where a node is.
+fn bones(m: *KatachiMesh) {
+    var out: KatachiBuf;
+    var flat: KatachiBuf;
+    var x: u8[64];
+    test_group("with bones");
+    katachi_buf_init(&out);
+    katachi_buf_init(&flat);
+    cart(m);
+    var n = katachi_vertices(m);
+    var which = _katachi_words(n);                   # four bytes each: bone 0
+    var much = _katachi_words(2 * n);                # all of it: 1, 0, 0, 0
+    for (var i = 0; i < n; i = i + 1) { store32(much + 16 * i, 0x3F800000); }
+    var joints: *KatachiExtra = &x;
+    var weights: *KatachiExtra = &x + sizeof(KatachiExtra);
+    joints.name = "JOINTS_0";
+    joints.component = 5121;
+    joints.many = 4;
+    joints.data = which;
+    weights.name = "WEIGHTS_0";
+    weights.component = 5126;
+    weights.many = 4;
+    weights.data = much;
+    assert_eq(katachi_glb_with(m, &out, 0, joints, 2), KATACHI_ERR_NONE, "a cart whose vertices follow bones");
+    assert_eq(says(&out, "\"scenes\":[{\"nodes\":[0,1,2,3]}]"), 1, "each part stands by itself");
+    assert_eq(says(&out, "{\"mesh\":1,\"name\":\"wheel\"}"), 1, "...and its node has no place");
+    assert_eq(says(&out, "\"translation\"") + says(&out, "\"children\""), 0, "nor has any other");
+    assert(says(&out, "\"min\":[1.0,-1.0,0.75],\"max\":[2.0,0.0,1.25]") == 1, "the wheel is where it is");
+    for (var part = 1; part <= 4; part = part + 1) { katachi_hang(m, part, 0); }
+    _katachi_part_at(m, 2).pivot_x = 0.0;
+    _katachi_part_at(m, 2).pivot_y = 0.0;
+    _katachi_part_at(m, 2).pivot_z = 0.0;
+    katachi_glb_with(m, &flat, 0, joints, 2);
+    assert(out.len == flat.len && memeq(out.ptr, flat.ptr, out.len) == 1, "as if nothing hung on anything");
+    joints.name = "_BONES";
+    weights.name = "_WEIGHTS";
+    cart(m);
+    katachi_glb_with(m, &out, 0, joints, 2);
+    assert_eq(says(&out, "\"translation\":[1.5,-0.5,1.0]"), 1, "numbers that mean something else change nothing");
+    fl_free(which);
+    fl_free(much);
+    katachi_buf_drop(&flat);
+    katachi_buf_drop(&out);
+    return katachi_drop(m);
+}
+
 # Runs the suite.
 fn main() {
     begin();
@@ -290,6 +336,7 @@ fn main() {
     changes(&m);
     sizes(&m);
     files(&m);
+    bones(&m);
 
     test_group("memory refused at every step");
     var steps = 0;

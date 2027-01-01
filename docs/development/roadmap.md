@@ -18,7 +18,7 @@
 | **0.6.0** | What a hand does | M8 | 2026-12-30 |
 | **0.7.0** | For games and windows | M9 | 2026-12-30 |
 | **0.8.0** | Hardening | | 2026-12-30 |
-| **0.9.0** | Freeze, after kiran's port | | |
+| **0.9.0** | Freeze, after kiran's port | | 2026-12-31 |
 | **1.0.0** | Stable | | |
 
 ## 0.1.0 — First models ✅
@@ -124,7 +124,7 @@ holes and pieces that hang on each other, and katachi couldn't write any of thes
 edges can be cut as well as chosen; and a list says with a step that one thing stands on another.
 
 *Done when* a model with glass, glow and a wheel that hangs on it is made as a list, `check` finds nothing, and kiran shows the wheel turning about its own axle. It is [the hand cart](../../examples/handcart.cyml). kiran
-draws its glass and its wheels, turned by their nodes, and not yet its glow.
+draws its glass and its wheels, turned by their nodes, and since its 2.0.0 its glow.
 
 - [x] **9.1 A choice that is too old is refused** (2026-12-30). It named other faces or edges then, without a word ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)).
 - [x] **9.2 Textures on chosen faces** (2026-12-30), moved, turned and scaled there; and a pick says where on the picture it is, for a program that paints ([ADR 0037](../adr/0037-textures-go-on-chosen-faces.md)).
@@ -145,24 +145,27 @@ Left for later, as they can be added without breaking anything: cutting one part
 - [x] **10.4 Documents** (2026-12-30): [all calls](../reference.md) on one page, written from the comments, and the guides compared with the code.
 - [x] **Release 0.8.0** (2026-12-30)
 
-## 0.9.0 — Freeze
+## 0.9.0 — Freeze ✅
 
-It waits until kiran's port is done, so that what comes up while katachi's models are used there can still change a call (the maintainer, 2026-12-30).
+It waited until kiran's port was done, so that what comes up while katachi's models are used there can still change a call (the maintainer, 2026-12-30). kiran 2.0.0 is out since 2026-12-31.
 
-- [ ] **11.1 Feedback is repaired**, from kiran and from everybody else who uses katachi by then.
-- [ ] **11.2 The calls are frozen**: names, arguments, constants, and the lists of steps. [All calls](../reference.md) are on a page that the gate compares with the code, so a change shows there.
-- [ ] **Release 0.9.0**, then only repairs
+- [x] **11.1 Feedback is repaired** (2026-12-31), from kiran and from everybody else who uses katachi. Every sample model was tried in kiran, and the calls were read in the four projects that use them: [the list](before-the-freeze.md) has what came up.
+      A part with a pivot was in the wrong place once the model had bones; that is repaired.
+- [x] **11.2 The calls are frozen** (2026-12-31): names, arguments, constants, records, the lists of steps and the commands ([ADR 0042](../adr/0042-what-is-frozen.md)). The maintainer took the [proposals](before-the-freeze.md#what-was-decided) as they were: five names and one order
+      changed for the last time, and a model can refuse. [A guide](../guides/moving-to-0.9.md) and a script bring older models along, and the gate names whatever is gone, has changed or is new.
+- [x] **Release 0.9.0** (2026-12-31). From here to 1.0.0 there are only repairs
 
 ## 1.0.0 — Stable
 
-- [x] Every public function documented and tested, 80 % coverage or more (2026-12-30: 275 calls on [a page](../reference.md), all but `katachi_main` run by a suite, and that one by every sample model)
+- [x] Every public function documented and tested, 80 % coverage or more (2026-12-31: 276 calls on [a page](../reference.md), all but `katachi_main` run by a suite, and that one by every sample model)
 - [x] The same bytes for every sample model on three targets, in CI (2026-12-30: on a real aarch64 Linux and a real Windows)
 - [ ] Every check of the plan's §6.3 has a model that fails it and one that just passes
 - [x] `katachi check` fuzzed with hostile files (2026-12-30)
 - [x] Benchmarks recorded (2026-12-30: [state](state.md#speed))
-- [ ] Two consumers in use. The first is cyrius-mine-cart; the second is the frontend, or kiran, whose levels can name a `.glb` since its phase 8.1
-- [x] The security audit has no open finding ([2026-12-30](../audit/2026-12-30-audit.md)); once more after 0.9.0
-- [ ] From here on a call doesn't change its meaning without 2.0.0
+- [ ] Two consumers in use. The first is cyrius-mine-cart. The second is a game on kiran 2.0.0 that ships a `.glb`, or the frontend
+- [ ] The security audit once more, for what 0.9.0 added: the text of `refuse`, and what `--for kiran` counts in a file. That of [2026-12-30](../audit/2026-12-30-audit.md) has no open finding
+- [ ] ayatsuri and tawami are on the frozen calls. Copies of both were tried with 0.9.0
+- [x] From here on a call doesn't change its meaning without 2.0.0 (2026-12-31, [ADR 0042](../adr/0042-what-is-frozen.md))
 
 ## Out of scope for 1.0
 

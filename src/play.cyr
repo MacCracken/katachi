@@ -7,7 +7,8 @@
 # The first step that fails ends it. The mesh then is what the steps before have made, with the error, and the list says
 # which step it was.
 
-# A thing with a name. kind: a KatachiArgKind, from KATACHI_ARG_PART on. value: its number, or where its record is.
+# A thing with a name. kind: a KatachiArgKind, from KATACHI_ARG_PART to KATACHI_ARG_SOLID. value: its number, or
+# where its record is.
 struct _KatachiNamed { name; kind; value; }
 
 # What steps have made so far, besides the mesh. slots: where to find a name, a word for each place: the number of the
@@ -41,7 +42,7 @@ fn _katachi_stage_drop(g: *_KatachiStage): i64 {
     }
     katachi_buf_drop(b);
     katachi_buf_drop(_katachi_stage_slots(g));
-    katachi_solid_drop(_katachi_stage_solids(g));
+    katachi_solids_drop(_katachi_stage_solids(g));
     return memset(g, 0, sizeof(_KatachiStage));
 }
 
@@ -245,7 +246,7 @@ fn _katachi_with_arg(s: *KatachiSteps, m: *KatachiMesh, g: *_KatachiStage, i, k,
         _katachi_with_word(w, _katachi_arg_number(a, text));
         return 1;
     }
-    if (a.kind == KATACHI_ARG_FILE) {
+    if (a.kind == KATACHI_ARG_FILE || a.kind == KATACHI_ARG_TEXT) {
         _katachi_with_word(w, text);
         return 1;
     }

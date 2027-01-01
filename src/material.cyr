@@ -5,7 +5,7 @@
 
 # What can be seen through a surface.
 enum KatachiSurface {
-    KATACHI_SOLID = 0;               # nothing
+    KATACHI_OPAQUE = 0;               # nothing
     KATACHI_HOLES = 1;               # what is behind its holes: where the color map has little alpha
     KATACHI_GLASS = 2;               # what is behind it, more or less
 }
@@ -98,12 +98,12 @@ fn katachi_material(m: *KatachiMesh, name: cstring, rgb, metal: f64, rough: f64)
     return katachi_materials(m);
 }
 
-# Lets material `id` be seen from both sides: for a leaf, a flag or a ground without an underside. Its faces need no
+# Lets `material` be seen from both sides: for a leaf, a flag or a ground without an underside. Its faces need no
 # neighbours, so an open edge is not a mistake there. An error code.
-fn katachi_two_sided(m: *KatachiMesh, id): i64 {
+fn katachi_two_sided(m: *KatachiMesh, material): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
-    var a: *KatachiMaterial = _katachi_material_at(m, id);
+    if (material < 1 || material > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
+    var a: *KatachiMaterial = _katachi_material_at(m, material);
     a.two_sided = 1;
     return KATACHI_ERR_NONE;
 }
@@ -118,11 +118,11 @@ fn _katachi_material_of(m: *KatachiMesh, id): *KatachiMaterial {
     return _katachi_material_at(m, id);
 }
 
-# Lets what is behind material `id` be seen through it. `opacity` is how much of that it hides: 0.2 for a window, 0.6
+# Lets what is behind `material` be seen through it. `opacity` is how much of that it hides: 0.2 for a window, 0.6
 # for dark glass. The alpha of a color map is multiplied with it, so 1 leaves it to the picture. Without this call that
 # alpha means nothing. An error code.
-fn katachi_see_through(m: *KatachiMesh, id, opacity: f64): i64 {
-    var a: *KatachiMaterial = _katachi_material_of(m, id);
+fn katachi_see_through(m: *KatachiMesh, material, opacity: f64): i64 {
+    var a: *KatachiMaterial = _katachi_material_of(m, material);
     if (a == 0) { return m.error; }
     if (!(opacity >= 0.0 && opacity <= 1.0)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
     a.surface = KATACHI_GLASS;
@@ -130,11 +130,11 @@ fn katachi_see_through(m: *KatachiMesh, id, opacity: f64): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Gives material `id` holes where the alpha of its color map is less than `limit`, and makes it solid elsewhere: for
+# Gives `material` holes where the alpha of its color map is less than `limit`, and makes it solid elsewhere: for
 # leaves, a fence or a net on flat faces. 0.5 suits most pictures. Such a surface is mostly two-sided as well. An error
 # code.
-fn katachi_holes(m: *KatachiMesh, id, limit: f64): i64 {
-    var a: *KatachiMaterial = _katachi_material_of(m, id);
+fn katachi_holes(m: *KatachiMesh, material, limit: f64): i64 {
+    var a: *KatachiMaterial = _katachi_material_of(m, material);
     if (a == 0) { return m.error; }
     if (!(limit > 0.0 && limit <= 1.0)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
     a.surface = KATACHI_HOLES;
@@ -143,12 +143,12 @@ fn katachi_holes(m: *KatachiMesh, id, limit: f64): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Lets material `id` glow in the color `rgb`, 0xRRGGBB, whatever light falls on it: a lamp, a screen, embers. `strength`
+# Lets `material` glow in the color `rgb`, 0xRRGGBB, whatever light falls on it: a lamp, a screen, embers. `strength`
 # is how bright: with 1 it looks as the color does in full light, and more makes it brighter than white paper. It lights
 # nothing around it; that is a light's work, in the program that shows the model. A glow map is multiplied with it. An
 # error code.
-fn katachi_glow(m: *KatachiMesh, id, rgb, strength: f64): i64 {
-    var a: *KatachiMaterial = _katachi_material_of(m, id);
+fn katachi_glow(m: *KatachiMesh, material, rgb, strength: f64): i64 {
+    var a: *KatachiMaterial = _katachi_material_of(m, material);
     if (a == 0) { return m.error; }
     if (rgb < 0 || rgb > 0xFFFFFF || !(strength >= 0.0) || _katachi_near(strength) == 0) {
         return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
@@ -160,17 +160,17 @@ fn katachi_glow(m: *KatachiMesh, id, rgb, strength: f64): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Gives every face of `part`, or of KATACHI_ALL, the material `id`. Faces without one are written in plain light grey.
-# An error code.
-fn katachi_paint(m: *KatachiMesh, part, id): i64 {
+# Gives every face of `part`, or of KATACHI_ALL, this `material`. Faces without one are written in plain light grey. An
+# error code.
+fn katachi_paint(m: *KatachiMesh, part, material): i64 {
     var from: i64[1];
     var to: i64[1];
     if (_katachi_among(m, part, 1, &from, &to) == 0) { return m.error; }
-    if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
+    if (material < 1 || material > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
     var first, end = _katachi_faces_of(m, part);
     for (var i = first; i < end; i = i + 1) {
         var f: *_KatachiFace = _katachi_face_at(m, i);
-        f.material = id;
+        f.material = material;
     }
     return KATACHI_ERR_NONE;
 }

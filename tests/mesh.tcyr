@@ -55,6 +55,13 @@ fn main() {
     var m: KatachiMesh;
 
     limits();
+    test_group("what others have copies of");
+    assert(sizeof(KatachiMesh) <= 4096 && sizeof(KatachiParams) <= 4096, "a mesh and parameters fit into 4,096 bytes");
+    assert_eq(offsetof(KatachiBuf, ptr) * 10000 + offsetof(KatachiBuf, len) * 100 + offsetof(KatachiBuf, cap), 816,
+      "a buffer is three words: where, how many, and how much room");
+    assert(offsetof(KatachiExtra, component) == 8 && offsetof(KatachiExtra, many) == 16
+      && offsetof(KatachiExtra, data) == 24 && sizeof(KatachiExtra) == 32, "numbers for each vertex are four");
+
     test_group("a part made by hand");
     start(&m);
     assert_eq(katachi_error(&m), KATACHI_ERR_NONE, "no error");
@@ -133,6 +140,38 @@ fn main() {
     assert_eq(katachi_box(&m, "box", 1.0, 1.0, 1.0), 0, "no box");
     assert_eq(katachi_move(&m, 7, 1.0, 1.0, 1.0), KATACHI_ERR_VERTEX, "a later error doesn't replace it");
     refused(&m, KATACHI_ERR_VERTEX, was, "still the first");
+
+    test_group("a program says that it can't be made");
+    start(&m);
+    was = size(&m);
+    var why: u8[16];
+    memcpy(&why, "too low", 8);
+    assert_eq(katachi_refuse(&m, &why), KATACHI_ERR_REFUSED, "it is refused");
+    memcpy(&why, "another", 8);
+    assert_streq(katachi_error_about(&m), "too low", "...and the mesh has a copy of why");
+    assert_eq(katachi_error_part(&m) * 10 + katachi_error_face(&m), -1, "it is about no part");
+    assert_eq(katachi_refuse(&m, "again"), KATACHI_ERR_REFUSED, "a second time");
+    assert_streq(katachi_error_about(&m), "too low", "...changes nothing");
+    var file: KatachiBuf;
+    katachi_buf_init(&file);
+    assert_eq(katachi_glb(&m, &file, 0) * 1000 + file.len, 32000, "nothing is written");
+    refused(&m, KATACHI_ERR_REFUSED, was, "nor made");
+    for (var i = 0; i < 3; i = i + 1) {
+        start(&m);
+        if (i == 0) { katachi_refuse(&m, 0); }
+        if (i == 1) { katachi_refuse(&m, ""); }
+        if (i == 2) { katachi_refuse(&m, "\xc3\x28"); }
+        assert_eq(katachi_error(&m) * 10 + (katachi_error_about(&m) != 0), 320,
+          "without a text, or with one that is none");
+        katachi_drop(&m);
+    }
+    start(&m);
+    triangle(&m, 0, 1, 9);
+    katachi_refuse(&m, "too late");
+    assert_eq(katachi_error(&m) * 10 + (katachi_error_about(&m) != 0), 50,
+      "an error that is there stays, without the text");
+    katachi_drop(&m);
+    assert_eq(fl_live_count(), 0, "the copies are gone");
 
     test_group("UTF-8 (RFC 3629)");
     assert_eq(_katachi_utf8("a\xc3\xa9\xe5\xbd\xa2\xf0\x9f\x8f\xba"), 1, "one to four bytes");

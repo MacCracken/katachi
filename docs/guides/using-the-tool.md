@@ -29,6 +29,7 @@ cd lamp && cyrius build && build/lamp build lamp.glb
 ```sh
 katachi check car.glb
 katachi check car.glb --json --triangles 5000
+katachi check car.glb --for kiran
 ```
 
 It takes a `.glb`, or a `.gltf` with its data inside, whatever program wrote it, and names holes, faces that look inward or have no area, edges of three faces, surfaces that pass through themselves, and
@@ -36,6 +37,10 @@ faces without a place in a texture that they have. `--triangles` is how many the
 
 Each node of the file is a part, called what the node or its mesh is called, and faces are counted by triangles. Corners at exactly the same place count as one: a file has them several times, for each normal and
 each place in the texture. A gap of a thousandth of a millimetre is a hole.
+
+`--for kiran` also says what [kiran](https://github.com/MacCracken/kiran) 2.0.0 would refuse, as `too_large`: more than 32 MB of JSON, which is some 45,000 parts; more than 256 MB of shapes and pictures together; or more than 8,192 bones. A shape
+that stands in many places counts once, with 48 bytes for each of its vertices. Two more limits can't be seen in one file: all models of a level may have 1 GB together, and all its pictures, unpacked, as much; and a picture that is wider than the
+graphics card takes isn't shown.
 
 Files can come from strangers. They have to be valid glTF, may be 256 MB large and have 4 million triangles and 12 million vertices, and are refused with a reason otherwise. What a name in them has for a terminal to obey is shown as `?`.
 A large file takes its time, about 20 s for a million triangles. A fuzzer feeds it thousands of damaged files in every run

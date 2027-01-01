@@ -32,7 +32,7 @@ fn katachi_path_drop(p: *KatachiPath): i64 {
     return katachi_path_init(p);
 }
 
-# How many points there are, and the first thing that went wrong, or KATACHI_ERR_NONE.
+# How many points there are.
 #must_use
 fn katachi_path_points(p: *KatachiPath): i64 {
     var b: *KatachiBuf = _katachi_points(p);

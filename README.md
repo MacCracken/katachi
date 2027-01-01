@@ -3,10 +3,9 @@
 **katachi** (形, Japanese: shape, form) is a [Cyrius](https://github.com/MacCracken/cyrius) library for writing 3D models as programs. A
 model has named parameters, can check itself, and exports glTF for games and other programs.
 
-> **Status: 0.8.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
-> 0.8.0 is hardening: files from strangers, wrong arguments, very large models and little memory were tried ([audit](docs/audit/2026-12-30-audit.md)). 0.7.0 brought glass and glow, parts that hang on others, textures on chosen faces, and
-> cutting along rings of edges ([moving to 0.7.0](docs/guides/moving-to-0.7.md)).
-> [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here. Names may still change before 1.0.
+> **Status: 0.9.0.** Shapes, solids, editing, materials and textures, places in a texture, levels of detail, baked light, parameters, checks, pictures, glTF export and integer tables work.
+> With 0.9.0 the calls are frozen: names, arguments, constants and lists of steps stay until 2.0.0 ([what that means](docs/adr/0042-what-is-frozen.md)). Older projects move with a script ([moving to 0.9.0](docs/guides/moving-to-0.9.md)). Until 1.0.0 there are only repairs.
+> [cyrius-mine-cart](https://github.com/MacCracken/cyrius-mine-cart) runs with a cart made here, and [kiran](https://github.com/MacCracken/kiran) 2.0.0 shows models from `.glb` files in its levels.
 
 ## A model
 
@@ -56,7 +55,7 @@ any `.glb`, whoever made it.
 
 ```sh
 katachi build examples/mug.cyml mug.glb --set width=0.1
-katachi check somebodys-car.glb
+katachi check somebodys-car.glb --for kiran
 katachi new lamp
 ```
 
@@ -125,9 +124,9 @@ katachi makes shapes, and is meant to be the library under a frontend for modeli
 - [Decisions](docs/adr/README.md) and [notes on the code](docs/architecture/README.md)
 - [Writing a model](docs/guides/writing-a-model.md) and [looking at a model](docs/guides/looking-at-a-model.md)
 - [The tool `katachi`](docs/guides/using-the-tool.md): new models, checking any file, and lists of steps
-- [Moving to 0.7.0](docs/guides/moving-to-0.7.md) and [to 0.6.0](docs/guides/moving-to-0.6.md): new names, and a script that brings older projects along
+- [Moving to 0.9.0](docs/guides/moving-to-0.9.md), [to 0.7.0](docs/guides/moving-to-0.7.md) and [to 0.6.0](docs/guides/moving-to-0.6.md): new names, and a script that brings older projects along
 - [Writing a program around katachi](docs/guides/writing-a-frontend.md): a window that shows models and changes them
-- [All calls](docs/reference.md): every function, record and constant, with its step in a list
+- [All calls](docs/reference.md): every function, record and constant, with its step in a list. [Each of them stays](docs/frozen.txt) until 2.0.0
 - [Getting started](docs/guides/getting-started.md) for work on katachi itself
 
 ## Build

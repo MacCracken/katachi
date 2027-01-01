@@ -2,7 +2,7 @@
 #
 #     katachi_pivot(m, wheel, 0.4, 0.2, 0.3);          # its axle
 #     katachi_hang(m, wheel, cart);                    # it goes where the cart goes
-#     katachi_place(m, lamp, KATACHI_TOP, table, 0.0);
+#     katachi_place(m, lamp, table, KATACHI_TOP, 0.0);
 #
 # A game turns a wheel about its axle and moves a cart with all that is on it. So the file says where the axle is and
 # what hangs on what. Here it is the same: what is done to a whole part is done to all that hangs on it. The places of
@@ -149,7 +149,7 @@ fn _katachi_shift_along(m: *KatachiMesh, part, axis, by: f64): i64 {
 # KATACHI_TOP, KATACHI_BOTTOM, KATACHI_LEFT, KATACHI_RIGHT, KATACHI_FRONT or KATACHI_BACK. `gap` metres stay between
 # them, less than 0 for what sinks in. Both count as large as the boxes around them. The other two directions stay as
 # they are: see katachi_center. An error code.
-fn katachi_place(m: *KatachiMesh, part, side, other, gap: f64): i64 {
+fn katachi_place(m: *KatachiMesh, part, other, side, gap: f64): i64 {
     var a: f64[6];
     var b: f64[6];
     if (_katachi_place_boxes(m, part, other, &a, &b) == 0) { return m.error; }

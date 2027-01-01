@@ -178,10 +178,12 @@ Checked in the sources on 2026-12-27.
 | L3 | soorat, mabda | **The GPU route on AMD.** mabda reports that its wgpu route on AMD cards is deprecated, and soorat 2.1.0 uses it. Software Vulkan needs wgpu too. **Answered in M2** from their roadmaps: nothing yet. soorat moves when mabda compiles shaders for its own backends, planned for mabda 5; the old route works until then ([ADR 0010](../adr/0010-a-picture-shows-mistakes-first.md)) | M2, when soorat moves |
 | L4 | soorat | **The mirror table together with glTF.** `sr_create_brdf_lut_texture` is only in the `gpu-optics` bundle, which can't be combined with `gpu-gltf`. Until then `katachi-view` makes its own by an approximation | M2, worked around |
 | L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing | bumps and changing roughness in `katachi-view`. Worked around since phase 5.3: it draws the average roughness, and no bumps. **Answered by soorat 2.1.2**: `SrModelPipeline` |
-| K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. **Answered by kiran's phase 8.1**: a level names a `.glb`, and its glass, holes and nodes are drawn | kiran as a consumer |
-| K2 | kiran | **Glow.** It reads neither the emissive factor nor `KHR_materials_emissive_strength` of a glTF, so a lamp is dark. soorat 2.1.2's `SrModelPipeline` can draw it | lamps and screens made here (0.7.0) |
+| K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. **Answered by kiran 2.0.0**: an entity or a prefab says `model = { source = "x.glb" }`, and its glass, holes and nodes are drawn. All 30 sample models were tried there on 2026-12-31 ([list](before-the-freeze.md#what-was-tried)) | kiran as a consumer |
+| K2 | kiran | **Glow.** It reads neither the emissive factor nor `KHR_materials_emissive_strength` of a glTF, so a lamp is dark. **Answered by kiran 2.0.0**, which draws with soorat's `SrModelPipeline`: glow, also from a picture, bumps and shade | lamps and screens made here (0.7.0) |
+| K3 | kiran, soorat | **The names of a model's parts.** A game can't ask for the piece "wheel" to turn it: soorat's `SrGltfPiece` and kiran's `KiranPiece` have a place and no name. Until then whatever turns by itself is a model of its own, on an entity that hangs on another one | pivots and parts that hang (0.7.0) |
+| K4 | kiran | **`kiran check` doesn't look at models.** A level whose `.glb` isn't there, or is broken, is "valid": only scripts are looked for | whoever puts models into levels |
 
-No row has been filed from here. Each is checked against the target's issues and CHANGELOG first.
+No row has been filed from here, and K3 and K4 are in the report of 2026-12-31. Each is checked against the target's issues and CHANGELOG first.
 
 ---
 
@@ -221,6 +223,7 @@ No row has been filed from here. Each is checked against the target's issues and
 | `no_uv` / `uv_overlap` | texture coordinates missing, or used twice |
 | `too_many_triangles` | over the budget the model sets |
 | `bad_number` | infinite or not a number |
+| `too_large` | more than kiran reads, and only when one asks for that (`katachi check FILE --for kiran`, since 0.9.0) |
 
 ---
 

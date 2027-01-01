@@ -163,7 +163,7 @@ fn _kv_slide(d: *KvModel): i64 {
     for (var i = 1; i + 1 < argc(); i = i + 1) {
         if (streq(argv(i), "--set") == 0) { continue; }
         i = i + 1;
-        var bad = katachi_set(katachi_steps_sliders(_kv_steps(d)), argv(i));
+        var bad = katachi_param_set(katachi_steps_sliders(_kv_steps(d)), argv(i));
         if (bad == KATACHI_ERR_NONE) { continue; }
         eprint("katachi-view: --set ", 20);
         eprint(argv(i), strlen(argv(i)));

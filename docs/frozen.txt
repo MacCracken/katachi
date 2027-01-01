@@ -1,0 +1,584 @@
+# What stays as it is until 2.0.0 (docs/adr/0042-what-is-frozen.md). Written by scripts/frozen.sh, compared by the gate.
+
+# Calls: names, arguments and their order, and what comes back
+fn katachi_error_text(code): cstring
+fn katachi_buf_init(b: *KatachiBuf): i64
+fn katachi_buf_drop(b: *KatachiBuf): i64
+fn katachi_path_init(p: *KatachiPath): i64
+fn katachi_path_drop(p: *KatachiPath): i64
+fn katachi_path_points(p: *KatachiPath): i64
+fn katachi_path_error(p: *KatachiPath): i64
+fn katachi_path_to(p: *KatachiPath, x: f64, y: f64): i64
+fn katachi_path_to3(p: *KatachiPath, x: f64, y: f64, z: f64): i64
+fn katachi_path_curve3(p: *KatachiPath, ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64, x: f64, y: f64, z: f64, steps): i64
+fn katachi_path_curve(p: *KatachiPath, ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64, steps): i64
+fn katachi_path_smooth(p: *KatachiPath): i64
+fn katachi_path_hole(p: *KatachiPath): i64
+fn katachi_path_rectangle(p: *KatachiPath, x: f64, y: f64, width: f64, height: f64): i64
+fn katachi_path_circle(p: *KatachiPath, x: f64, y: f64, radius: f64, segments): i64
+fn katachi_init(m: *KatachiMesh): i64
+fn katachi_drop(m: *KatachiMesh): i64
+fn katachi_error(m: *KatachiMesh): i64
+fn katachi_error_part(m: *KatachiMesh): i64
+fn katachi_error_face(m: *KatachiMesh): i64
+fn katachi_refuse(m: *KatachiMesh, why: cstring): i64
+fn katachi_parts(m: *KatachiMesh): i64
+fn katachi_vertices(m: *KatachiMesh): i64
+fn katachi_faces(m: *KatachiMesh): i64
+fn katachi_part_name(m: *KatachiMesh, id): cstring
+fn katachi_part(m: *KatachiMesh, name: cstring): i64
+fn katachi_vertex(m: *KatachiMesh, x: f64, y: f64, z: f64): i64
+fn katachi_face(m: *KatachiMesh, vertices, n): i64
+fn katachi_uv(m: *KatachiMesh, corner, u: f64, v: f64): i64
+fn katachi_sharp(m: *KatachiMesh, corner): i64
+fn katachi_materials(m: *KatachiMesh): i64
+fn katachi_material_at(m: *KatachiMesh, id): *KatachiMaterial
+fn katachi_material_find(m: *KatachiMesh, name: cstring): i64
+fn katachi_material(m: *KatachiMesh, name: cstring, rgb, metal: f64, rough: f64): i64
+fn katachi_two_sided(m: *KatachiMesh, material): i64
+fn katachi_see_through(m: *KatachiMesh, material, opacity: f64): i64
+fn katachi_holes(m: *KatachiMesh, material, limit: f64): i64
+fn katachi_glow(m: *KatachiMesh, material, rgb, strength: f64): i64
+fn katachi_paint(m: *KatachiMesh, part, material): i64
+fn katachi_images(m: *KatachiMesh): i64
+fn katachi_image_at(m: *KatachiMesh, id): *KatachiImage
+fn katachi_map(m: *KatachiMesh, material, map, bytes, len): i64
+fn katachi_map_file(m: *KatachiMesh, material, map, file: cstring): i64
+fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64
+fn katachi_error_about(m: *KatachiMesh): cstring
+fn katachi_vertex_to(m: *KatachiMesh, part, vertex, x: f64, y: f64, z: f64): i64
+fn katachi_move(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64
+fn katachi_scale(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64
+fn katachi_turn(m: *KatachiMesh, part, axis, degrees: f64): i64
+fn katachi_pivot(m: *KatachiMesh, part, x: f64, y: f64, z: f64): i64
+fn katachi_hang(m: *KatachiMesh, part, on): i64
+fn katachi_part_hangs(m: *KatachiMesh, part): i64
+fn katachi_part_pivot(m: *KatachiMesh, part, out: *f64): i64
+fn katachi_bounds(m: *KatachiMesh, part, low: *f64, high: *f64): i64
+fn katachi_volume(m: *KatachiMesh, part, out: *f64): i64
+fn katachi_place(m: *KatachiMesh, part, other, side, gap: f64): i64
+fn katachi_center(m: *KatachiMesh, part, other, axis): i64
+fn katachi_plane(m: *KatachiMesh, name: cstring, width: f64, depth: f64): i64
+fn katachi_box(m: *KatachiMesh, name: cstring, width: f64, height: f64, depth: f64): i64
+fn katachi_cone(m: *KatachiMesh, name: cstring, bottom: f64, top: f64, height: f64, segments): i64
+fn katachi_cylinder(m: *KatachiMesh, name: cstring, radius: f64, height: f64, segments): i64
+fn katachi_sphere(m: *KatachiMesh, name: cstring, radius: f64, segments, rings): i64
+fn katachi_torus(m: *KatachiMesh, name: cstring, radius: f64, tube: f64, segments, sides): i64
+fn katachi_loft(m: *KatachiMesh, name: cstring, outlines: *i64, at: *f64, n): i64
+fn katachi_extrude(m: *KatachiMesh, name: cstring, outline: *KatachiPath, depth: f64): i64
+fn katachi_sweep(m: *KatachiMesh, name: cstring, outline: *KatachiPath, way: *KatachiPath, closed): i64
+fn katachi_lathe(m: *KatachiMesh, name: cstring, outline: *KatachiPath, segments): i64
+fn katachi_copy(m: *KatachiMesh, part): i64
+fn katachi_mirror(m: *KatachiMesh, part, axis): i64
+fn katachi_repeat(m: *KatachiMesh, part, count, x: f64, y: f64, z: f64): i64
+fn katachi_around(m: *KatachiMesh, part, count, axis): i64
+fn katachi_normals_drop(n: *KatachiNormals): i64
+fn katachi_normals(m: *KatachiMesh, out: *KatachiNormals): i64
+fn katachi_sharpen(m: *KatachiMesh, part, degrees: f64): i64
+fn katachi_vertex_number(m: *KatachiMesh, part, vertex): i64
+fn katachi_part_find(m: *KatachiMesh, name: cstring): i64
+fn katachi_part_called(m: *KatachiMesh, text: cstring): i64
+fn katachi_part_vertices(m: *KatachiMesh, part): i64
+fn katachi_part_faces(m: *KatachiMesh, part): i64
+fn katachi_triangles(m: *KatachiMesh, part): i64
+fn katachi_vertex_place(m: *KatachiMesh, part, vertex, out: *f64): i64
+fn katachi_face_corners(m: *KatachiMesh, part, face): i64
+fn katachi_face_vertex(m: *KatachiMesh, part, face, corner): i64
+fn katachi_face_uv(m: *KatachiMesh, part, face, corner, out: *f64): i64
+fn katachi_edge_sharp(m: *KatachiMesh, l: *KatachiLinks, face, corner): i64
+fn katachi_face_material(m: *KatachiMesh, part, face): i64
+fn katachi_face_looks(m: *KatachiMesh, part, face, out: *f64): i64
+fn katachi_face_middle(m: *KatachiMesh, part, face, out: *f64): i64
+fn katachi_links_drop(l: *KatachiLinks): i64
+fn katachi_links(m: *KatachiMesh, part, l: *KatachiLinks): i64
+fn katachi_edge_faces(l: *KatachiLinks, face, corner): i64
+fn katachi_across(l: *KatachiLinks, face, corner): (i64, i64)
+fn katachi_edge_bend(m: *KatachiMesh, l: *KatachiLinks, face, corner, out: *f64): i64
+fn katachi_choice_drop(c: *KatachiChoice): i64
+fn katachi_chosen(c: *KatachiChoice): i64
+fn katachi_chosen_face(c: *KatachiChoice, i): i64
+fn katachi_chosen_corner(c: *KatachiChoice, i): i64
+fn katachi_chosen_vertex(c: *KatachiChoice, i): i64
+fn katachi_choose_faces(m: *KatachiMesh, part, c: *KatachiChoice): i64
+fn katachi_choose_vertices(m: *KatachiMesh, part, c: *KatachiChoice): i64
+fn katachi_choose_edges(m: *KatachiMesh, part, c: *KatachiChoice): i64
+fn katachi_choose_bent(m: *KatachiMesh, part, degrees: f64, c: *KatachiChoice): i64
+fn katachi_choose_none(m: *KatachiMesh, part, what, c: *KatachiChoice): i64
+fn katachi_choose_these(m: *KatachiMesh, part, what, these: *i64, n, of, c: *KatachiChoice): i64
+fn katachi_choice_add(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64
+fn katachi_choice_take(m: *KatachiMesh, c: *KatachiChoice, face, corner): i64
+fn katachi_choose_border(m: *KatachiMesh, faces: *KatachiChoice, c: *KatachiChoice): i64
+fn katachi_choose_from(m: *KatachiMesh, from: *KatachiChoice, what, c: *KatachiChoice): i64
+fn katachi_keep_looking(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64, degrees: f64): i64
+fn katachi_keep_running(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64, degrees: f64): i64
+fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, low: f64, high: f64): i64
+fn katachi_keep_open(m: *KatachiMesh, c: *KatachiChoice): i64
+fn katachi_keep_within(m: *KatachiMesh, c: *KatachiChoice, low: *f64, high: *f64): i64
+fn katachi_keep_farthest(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64): i64
+fn katachi_choice_without(m: *KatachiMesh, c: *KatachiChoice, other: *KatachiChoice): i64
+fn katachi_choice_with(m: *KatachiMesh, c: *KatachiChoice, other: *KatachiChoice): i64
+fn katachi_choice_grow(m: *KatachiMesh, c: *KatachiChoice, times): i64
+fn katachi_choice_shrink(m: *KatachiMesh, c: *KatachiChoice, times): i64
+fn katachi_paint_chosen(m: *KatachiMesh, c: *KatachiChoice, material): i64
+fn katachi_sharpen_chosen(m: *KatachiMesh, c: *KatachiChoice): i64
+fn katachi_soften_chosen(m: *KatachiMesh, c: *KatachiChoice): i64
+fn katachi_move_chosen(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f64): i64
+fn katachi_turn_chosen(m: *KatachiMesh, c: *KatachiChoice, about, axis, degrees: f64): i64
+fn katachi_scale_chosen(m: *KatachiMesh, c: *KatachiChoice, about, x: f64, y: f64, z: f64): i64
+fn katachi_extrude_chosen(m: *KatachiMesh, c: *KatachiChoice, how, distance: f64, walls: *KatachiChoice): i64
+fn katachi_inset_chosen(m: *KatachiMesh, c: *KatachiChoice, how, width: f64, rim: *KatachiChoice): i64
+fn katachi_uv_fit(m: *KatachiMesh, part, left: f64, top: f64, right: f64, bottom: f64): i64
+fn katachi_uv_flat(m: *KatachiMesh, part, axis): i64
+fn katachi_uv_box(m: *KatachiMesh, part, size: f64): i64
+fn katachi_uv_fit_chosen(m: *KatachiMesh, c: *KatachiChoice, how, left: f64, top: f64, right: f64, bottom: f64): i64
+fn katachi_uv_flat_chosen(m: *KatachiMesh, c: *KatachiChoice, how, axis): i64
+fn katachi_uv_box_chosen(m: *KatachiMesh, c: *KatachiChoice, size: f64): i64
+fn katachi_uv_move_chosen(m: *KatachiMesh, c: *KatachiChoice, u: f64, v: f64): i64
+fn katachi_uv_turn_chosen(m: *KatachiMesh, c: *KatachiChoice, how, degrees: f64): i64
+fn katachi_uv_scale_chosen(m: *KatachiMesh, c: *KatachiChoice, how, u: f64, v: f64): i64
+fn katachi_cut(m: *KatachiMesh, part, how, x: f64, y: f64, z: f64, distance: f64, made: *KatachiChoice): i64
+fn katachi_delete_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice): i64
+fn katachi_close_chosen(m: *KatachiMesh, c: *KatachiChoice, made: *KatachiChoice): i64
+fn katachi_choose_ring(m: *KatachiMesh, from: *KatachiChoice, c: *KatachiChoice): i64
+fn katachi_choose_row(m: *KatachiMesh, from: *KatachiChoice, c: *KatachiChoice): i64
+fn katachi_divide_chosen(m: *KatachiMesh, c: *KatachiChoice, cuts, made: *KatachiChoice): i64
+fn katachi_split_chosen(m: *KatachiMesh, c: *KatachiChoice, name: cstring): i64
+fn katachi_copy_chosen(m: *KatachiMesh, c: *KatachiChoice, name: cstring): i64
+fn katachi_flip_chosen(m: *KatachiMesh, c: *KatachiChoice): i64
+fn katachi_bridge(m: *KatachiMesh, from: *KatachiChoice, to: *KatachiChoice, made: *KatachiChoice): i64
+fn katachi_bevel_chosen(m: *KatachiMesh, c: *KatachiChoice, width: f64, steps, made: *KatachiChoice): i64
+fn katachi_subdivide(m: *KatachiMesh, part, levels): i64
+fn katachi_delete(m: *KatachiMesh, part): i64
+fn katachi_join(m: *KatachiMesh, part, other): i64
+fn katachi_weld(m: *KatachiMesh, part, near: f64): i64
+fn katachi_unwrap(m: *KatachiMesh, seams: *KatachiChoice, stretch: f64, size: f64, made: *KatachiChoice): i64
+fn katachi_uv_size(m: *KatachiMesh, part, face, out: *f64): i64
+fn katachi_glb(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary): i64
+fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, extras: *KatachiExtra, count): i64
+fn katachi_save(m: *KatachiMesh, path: cstring, told: *KatachiSummary): i64
+fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, aside: f64, low: f64, high: f64): i64
+fn katachi_table_units(m: *KatachiMesh, step: f64, texels): i64
+fn katachi_instead(m: *KatachiMesh, part, other): i64
+fn katachi_table(m: *KatachiMesh, title: cstring, out: *KatachiBuf, told: *KatachiTable): i64
+fn katachi_save_table(m: *KatachiMesh, title: cstring, path: cstring, told: *KatachiTable): i64
+fn katachi_report_drop(r: *KatachiReport): i64
+fn katachi_problems(r: *KatachiReport, kind): i64
+fn katachi_problems_kept(r: *KatachiReport): i64
+fn katachi_problem(r: *KatachiReport, i): *KatachiProblem
+fn katachi_problem_name(kind): cstring
+fn katachi_problem_text(kind): cstring
+fn katachi_budget(m: *KatachiMesh, triangles): i64
+fn katachi_textured(m: *KatachiMesh, part, once): i64
+fn katachi_check(m: *KatachiMesh, r: *KatachiReport): i64
+fn katachi_pack(m: *KatachiMesh, material, how, texels, gap): i64
+fn katachi_reduce(m: *KatachiMesh, part, triangles, error: f64): i64
+fn katachi_light_sky(m: *KatachiMesh, part, bright: f64, far: f64, rays): i64
+fn katachi_light_sun(m: *KatachiMesh, part, bright: f64, x: f64, y: f64, z: f64): i64
+fn katachi_face_light(m: *KatachiMesh, part, face, corner): f64
+fn katachi_apart(m: *KatachiMesh, part): i64
+fn katachi_thinnest(m: *KatachiMesh, part, least: f64): i64
+fn katachi_show_low(w: *KatachiShow): *f64
+fn katachi_show_high(w: *KatachiShow): *f64
+fn katachi_show_part_low(q: *KatachiShowPart): *f64
+fn katachi_show_part_high(q: *KatachiShowPart): *f64
+fn katachi_show_init(w: *KatachiShow): i64
+fn katachi_show_parts(w: *KatachiShow): i64
+fn katachi_show_part(w: *KatachiShow, i): *KatachiShowPart
+fn katachi_show_vertices(q: *KatachiShowPart): i64
+fn katachi_show_indices(q: *KatachiShowPart): i64
+fn katachi_show_runs(q: *KatachiShowPart): i64
+fn katachi_show_run(q: *KatachiShowPart, i): *KatachiShowRun
+fn katachi_show_face(w: *KatachiShow, part, face): (i64, i64)
+fn katachi_show_drop(w: *KatachiShow): i64
+fn katachi_show(m: *KatachiMesh, w: *KatachiShow): i64
+fn katachi_sight(s: *KatachiSight, eye: *f64, way: *f64, wide: f64, spread: f64): i64
+fn katachi_pick(w: *KatachiShow, s: *KatachiSight, what, hit: *KatachiHit): i64
+fn katachi_params_init(p: *KatachiParams): i64
+fn katachi_params_drop(p: *KatachiParams): i64
+fn katachi_params_count(p: *KatachiParams): i64
+fn katachi_param_at(p: *KatachiParams, i): *KatachiParam
+fn katachi_params_error(p: *KatachiParams): i64
+fn katachi_number(p: *KatachiParams, name: cstring, initial: f64, low: f64, high: f64, help: cstring): i64
+fn katachi_whole(p: *KatachiParams, name: cstring, initial, low, high, help: cstring): i64
+fn katachi_param(p: *KatachiParams, name: cstring): f64
+fn katachi_param_whole(p: *KatachiParams, name: cstring): i64
+fn katachi_param_set(p: *KatachiParams, text: cstring): i64
+fn katachi_main(title: cstring, declare, build): i64
+fn katachi_solids_init(s: *KatachiSolids): i64
+fn katachi_solids_drop(s: *KatachiSolids): i64
+fn katachi_solids_error(s: *KatachiSolids): i64
+fn katachi_solid_sphere(s: *KatachiSolids, radius: f64): i64
+fn katachi_solid_box(s: *KatachiSolids, width: f64, height: f64, depth: f64): i64
+fn katachi_solid_capsule(s: *KatachiSolids, radius: f64, length: f64): i64
+fn katachi_solid_torus(s: *KatachiSolids, radius: f64, tube: f64): i64
+fn katachi_solid_extrude(s: *KatachiSolids, outline: *KatachiPath, depth: f64): i64
+fn katachi_solid_lathe(s: *KatachiSolids, outline: *KatachiPath): i64
+fn katachi_solid_cone(s: *KatachiSolids, bottom: f64, top: f64, height: f64): i64
+fn katachi_solid_cylinder(s: *KatachiSolids, radius: f64, height: f64): i64
+fn katachi_solid_join(s: *KatachiSolids, a, b, soft: f64): i64
+fn katachi_solid_cut(s: *KatachiSolids, a, b, soft: f64): i64
+fn katachi_solid_common(s: *KatachiSolids, a, b, soft: f64): i64
+fn katachi_solid_grow(s: *KatachiSolids, solid, by: f64): i64
+fn katachi_solid_hollow(s: *KatachiSolids, solid, wall: f64): i64
+fn katachi_solid_move(s: *KatachiSolids, solid, x: f64, y: f64, z: f64): i64
+fn katachi_solid_turn(s: *KatachiSolids, solid, axis, degrees: f64): i64
+fn katachi_solid_scale(s: *KatachiSolids, solid, times: f64): i64
+fn katachi_solid_paint(s: *KatachiSolids, solid, material): i64
+fn katachi_solid_copy(s: *KatachiSolids, solid): i64
+fn katachi_solid_distance(s: *KatachiSolids, solid, x: f64, y: f64, z: f64): f64
+fn katachi_solid_mesh(m: *KatachiMesh, name: cstring, s: *KatachiSolids, solid, cell: f64): i64
+fn katachi_calls(): i64
+fn katachi_call_name(i): cstring
+fn katachi_call_find(name: cstring): i64
+fn katachi_call_args(i): i64
+fn katachi_call_arg(i, k, a: *KatachiArg): i64
+fn katachi_arg_word(a: *KatachiArg, n, out): i64
+fn katachi_formula(p: *KatachiParams, text: cstring): f64
+fn katachi_formula_whole(p: *KatachiParams, text: cstring): i64
+fn katachi_steps_sliders(s: *KatachiSteps): *KatachiParams
+fn katachi_step_init(a: *KatachiStep, name: cstring): i64
+fn katachi_step_drop(a: *KatachiStep): i64
+fn katachi_step_copy(a: *KatachiStep, to: *KatachiStep): i64
+fn katachi_step_set(a: *KatachiStep, key: cstring, text: cstring): i64
+fn katachi_step_get(a: *KatachiStep, key: cstring): cstring
+fn katachi_steps_init(s: *KatachiSteps): i64
+fn katachi_steps_drop(s: *KatachiSteps): i64
+fn katachi_steps_count(s: *KatachiSteps): i64
+fn katachi_steps_step(s: *KatachiSteps, i): *KatachiStep
+fn katachi_steps_add(s: *KatachiSteps, a: *KatachiStep): i64
+fn katachi_steps_title(s: *KatachiSteps, title: cstring): i64
+fn katachi_steps_slider(s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64, whole, help: cstring): i64
+fn katachi_steps_error(s: *KatachiSteps): i64
+fn katachi_steps_error_step(s: *KatachiSteps): i64
+fn katachi_steps_explain(s: *KatachiSteps, out: *KatachiBuf): i64
+fn katachi_steps_run(s: *KatachiSteps, m: *KatachiMesh, p: *KatachiParams): i64
+fn katachi_steps_read(s: *KatachiSteps, text, len, format): i64
+fn katachi_steps_format(path: cstring): i64
+fn katachi_steps_load(s: *KatachiSteps, path: cstring): i64
+fn katachi_steps_file(m: *KatachiMesh, p: *KatachiParams, path: cstring): i64
+fn katachi_steps_write(s: *KatachiSteps, format, out: *KatachiBuf): i64
+fn katachi_steps_save(s: *KatachiSteps, path: cstring): i64
+fn katachi_change_drop(c: *KatachiChange): i64
+fn katachi_change_keep(c: *KatachiChange): *KatachiChange
+fn katachi_change_free(c: *KatachiChange): i64
+fn katachi_change_about(c: *KatachiChange): cstring
+fn katachi_change_apply(c: *KatachiChange, s: *KatachiSteps): i64
+fn katachi_change_reverse(c: *KatachiChange, s: *KatachiSteps): i64
+fn katachi_change_insert(c: *KatachiChange, s: *KatachiSteps, at, a: *KatachiStep): i64
+fn katachi_change_remove(c: *KatachiChange, s: *KatachiSteps, at, n): i64
+fn katachi_change_set(c: *KatachiChange, s: *KatachiSteps, at, key: cstring, text: cstring): i64
+fn katachi_change_move(c: *KatachiChange, s: *KatachiSteps, from, to): i64
+fn katachi_change_slider(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64): i64
+fn katachi_change_slider_add(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64, whole, help: cstring): i64
+fn katachi_change_slider_remove(c: *KatachiChange, s: *KatachiSteps, name: cstring): i64
+fn katachi_live_init(l: *KatachiLive, s: *KatachiSteps): i64
+fn katachi_live_drop(l: *KatachiLive): i64
+fn katachi_live_mesh(l: *KatachiLive): *KatachiMesh
+fn katachi_live_images_in(l: *KatachiLive, folder: cstring): i64
+fn katachi_live_update(l: *KatachiLive): i64
+fn katachi_steps_program(s: *KatachiSteps, out: *KatachiBuf): i64
+
+# Constants
+KATACHI_ERR_NONE = 0
+KATACHI_ERR_MEMORY = 1
+KATACHI_ERR_SIZE = 2
+KATACHI_ERR_COUNT = 3
+KATACHI_ERR_PART = 4
+KATACHI_ERR_VERTEX = 5
+KATACHI_ERR_FACE = 6
+KATACHI_ERR_FLAT = 7
+KATACHI_ERR_OUTLINE = 8
+KATACHI_ERR_MATERIAL = 9
+KATACHI_ERR_EMPTY = 10
+KATACHI_ERR_NAME = 11
+KATACHI_ERR_TOO_BIG = 12
+KATACHI_ERR_FILE = 13
+KATACHI_ERR_PARAM_UNKNOWN = 14
+KATACHI_ERR_PARAM_VALUE = 15
+KATACHI_ERR_PARAM_RANGE = 16
+KATACHI_ERR_PARAM_TWICE = 17
+KATACHI_ERR_WAY = 18
+KATACHI_ERR_ORDER = 19
+KATACHI_ERR_VIEW = 20
+KATACHI_ERR_IMAGE = 21
+KATACHI_ERR_EXTRA = 22
+KATACHI_ERR_CHOICE = 23
+KATACHI_ERR_FOLD = 24
+KATACHI_ERR_ROOM = 25
+KATACHI_ERR_SOLID = 26
+KATACHI_ERR_STEP = 27
+KATACHI_ERR_UNKNOWN = 28
+KATACHI_ERR_FORMULA = 29
+KATACHI_ERR_STEPS_FILE = 30
+KATACHI_ERR_READ = 31
+KATACHI_ERR_REFUSED = 32
+KATACHI_ALL = -1
+KATACHI_X = 0
+KATACHI_Y = 1
+KATACHI_Z = 2
+KATACHI_FACE = 0
+KATACHI_EDGE = 1
+KATACHI_VERTEX = 2
+KATACHI_OPAQUE = 0
+KATACHI_HOLES = 1
+KATACHI_GLASS = 2
+KATACHI_COLOR_MAP = 1
+KATACHI_NORMAL_MAP = 2
+KATACHI_ORM_MAP = 3
+KATACHI_GLOW_MAP = 4
+KATACHI_PNG = 1
+KATACHI_JPEG = 2
+KATACHI_MAX_SEGMENTS = 4096
+KATACHI_MIDDLE = 0
+KATACHI_ORIGIN = 1
+KATACHI_COAT = 0
+KATACHI_BLOCK = 1
+KATACHI_EACH = 2
+KATACHI_CUT_DIVIDE = 0
+KATACHI_CUT_OPEN = 1
+KATACHI_CUT_CLOSE = 2
+KATACHI_MAX_BEVEL_STEPS = 64
+KATACHI_MAX_LEVELS = 8
+KATACHI_FRONT = 1
+KATACHI_BACK = 2
+KATACHI_LEFT = 3
+KATACHI_RIGHT = 4
+KATACHI_TOP = 5
+KATACHI_BOTTOM = 6
+KATACHI_MAX_TABLE_TRIANGLES = 512
+KATACHI_OPEN_EDGE = 1
+KATACHI_FLIPPED_FACE = 2
+KATACHI_SHARED_EDGE = 3
+KATACHI_FLAT_FACE = 4
+KATACHI_NO_UV = 5
+KATACHI_UV_OVERLAP = 6
+KATACHI_TOO_MANY_TRIANGLES = 7
+KATACHI_BAD_NUMBER = 8
+KATACHI_REFUSED = 9
+KATACHI_SELF_OVERLAP = 10
+KATACHI_THIN_PART = 11
+KATACHI_TOO_LARGE = 12
+KATACHI_MAX_KEPT = 100
+KATACHI_UPRIGHT = 0
+KATACHI_TURNED = 1
+KATACHI_MAX_TEXELS = 16384
+KATACHI_MAX_RAYS = 4096
+KATACHI_SHOW_VERTEX = 48
+KATACHI_MAX_SOLIDS = 4096
+KATACHI_MAX_CELLS = 1024
+KATACHI_ARG_NONE = 0
+KATACHI_ARG_NUMBER = 1
+KATACHI_ARG_WHOLE = 2
+KATACHI_ARG_YES = 3
+KATACHI_ARG_COLOR = 4
+KATACHI_ARG_FILE = 5
+KATACHI_ARG_WORD = 6
+KATACHI_ARG_NUMBERS = 7
+KATACHI_ARG_WHOLES = 8
+KATACHI_ARG_PATHS = 9
+KATACHI_ARG_PART = 10
+KATACHI_ARG_MATERIAL = 11
+KATACHI_ARG_CHOICE = 12
+KATACHI_ARG_PATH = 13
+KATACHI_ARG_SOLID = 14
+KATACHI_ARG_TEXT = 15
+KATACHI_MAX_LIST_STEPS = 65536
+KATACHI_MAX_SLIDERS = 4096
+KATACHI_CYML = 0
+KATACHI_TOML = 1
+KATACHI_CHANGE_INSERT = 1
+KATACHI_CHANGE_REMOVE = 2
+KATACHI_CHANGE_SET = 3
+KATACHI_CHANGE_MOVE = 4
+KATACHI_CHANGE_SLIDER = 5
+KATACHI_CHANGE_SLIDER_ADD = 6
+KATACHI_CHANGE_SLIDER_REMOVE = 7
+
+# Records
+struct KatachiBuf { ptr; len; cap; }
+struct KatachiPath { points: KatachiBuf; loops: KatachiBuf; error; }
+struct KatachiMesh { vertices: KatachiBuf; corners: KatachiBuf; faces: KatachiBuf; parts: KatachiBuf; materials: KatachiBuf; error; error_part; error_face; budget; view: _KatachiView; images: KatachiBuf; folder; lost; }
+struct KatachiMaterial { name; red: f64; green: f64; blue: f64; metal: f64; rough: f64; two_sided; surface; opacity: f64; limit: f64; glow: f64; glow_red: f64; glow_green: f64; glow_blue: f64; color_map; normal_map; orm_map; glow_map; }
+struct KatachiImage { bytes; len; sort; }
+struct KatachiNormals { faces; corners; }
+struct KatachiLinks { part; first; other; many; faces; corners; }
+struct KatachiChoice { part; what; list: KatachiBuf; round; }
+struct KatachiExtra { name; component; many; data; }
+struct KatachiSummary { parts; vertices; triangles; images; bytes; }
+struct KatachiTable { triangles; most; }
+struct KatachiProblem { kind; part; face; x: f64; y: f64; z: f64; error; about; }
+struct KatachiReport { list: KatachiBuf; counts: KatachiBuf; triangles; }
+struct KatachiShowRun { material; first; count; }
+struct KatachiShowPart { stamp; vertices: KatachiBuf; indices: KatachiBuf; runs: KatachiBuf; where: KatachiBuf; low: f64[3]; high: f64[3]; was_vertices: KatachiBuf; was_corners: KatachiBuf; was_faces: KatachiBuf; first_vertex; first_corner; up: KatachiBuf; cut: KatachiBuf; normals: KatachiBuf; ready; place: KatachiBuf; owner: KatachiBuf; order: KatachiBuf; boxes: KatachiBuf; }
+struct KatachiShow { parts: KatachiBuf; stamp; low: f64[3]; high: f64[3]; }
+struct KatachiSight { eye: f64[3]; way: f64[3]; across: f64[3]; up: f64[3]; wide: f64; spread: f64; }
+struct KatachiHit { what; part; face; corner; vertex; behind; at: f64[3]; far: f64; off: f64; u: f64; v: f64; }
+struct KatachiParam { name; help; whole; value: f64; initial: f64; low: f64; high: f64; }
+struct KatachiParams { list: KatachiBuf; error; missing; }
+struct KatachiSolids { nodes: KatachiBuf; frames: KatachiBuf; lines: KatachiBuf; error; stale; }
+struct KatachiArg { kind; makes; given; needed; has_initial; initial; words; base; many; key: u8[16]; }
+struct KatachiStep { call; off; note; args; }
+struct KatachiSteps { steps: KatachiBuf; sliders: KatachiParams; title; error; at; key; line; about; why; stale; }
+struct KatachiChange { kind; at; many; held: KatachiBuf; about: KatachiBuf; }
+struct KatachiLive { steps: *KatachiSteps; now: _KatachiState; kept: KatachiBuf; sliders: KatachiParams; from; folder; }
+
+# Steps of a list, and what each takes
+do = path: name:path+
+do = path_to: path:path x:n0 y:n0
+do = path_to3: path:path x:n0 y:n0 z:n0
+do = path_curve: path:path ax:n0 ay:n0 bx:n0 by:n0 x:n0 y:n0 steps:w
+do = path_curve3: path:path ax:n0 ay:n0 az:n0 bx:n0 by:n0 bz:n0 x:n0 y:n0 z:n0 steps:w
+do = path_smooth: path:path
+do = path_hole: path:path
+do = path_rectangle: path:path x:n0 y:n0 width:n height:n
+do = path_circle: path:path x:n0 y:n0 radius:n segments:w
+do = box: m name:part+ width:n height:n depth:n
+do = plane: m name:part+ width:n depth:n
+do = cylinder: m name:part+ radius:n height:n segments:w
+do = cone: m name:part+ bottom:n0 top:n0 height:n segments:w
+do = sphere: m name:part+ radius:n segments:w rings:w
+do = torus: m name:part+ radius:n tube:n segments:w sides:w
+do = extrude: m name:part+ outline:path depth:n
+do = lathe: m name:part+ outline:path segments:w
+do = sweep: m name:part+ outline:path way:path closed:b
+do = loft: m name:part+ outlines:paths at:nn #
+do = part: m name:part+
+do = vertex: m x:n0 y:n0 z:n0
+do = face: m vertices:ww #
+do = uv: m corner:w u:n0 v:n0
+do = sharp: m corner:w
+do = copy: m part:part name:part=?
+do = mirror: m part:part axis:0x/y/z name:part=?
+do = repeat: m part:part count:w x:n0 y:n0 z:n0 name:part=?
+do = around: m part:part count:w axis:0x/y/z name:part=?
+do = move: m part:part x:n0 y:n0 z:n0
+do = turn: m part:part axis:0x/y/z degrees:n
+do = scale: m part:part x:n1 y:n1 z:n1
+do = pivot: m part:part x:n0 y:n0 z:n0
+do = hang: m part:part on:part?
+do = place: m part:part other:part side:1front/back/left/right/top/bottom gap:n0
+do = center: m part:part other:part axis:0x/y/z
+do = vertex_to: m part:part vertex:w x:n0 y:n0 z:n0
+do = choose_faces: m part:part name:choice+
+do = choose_edges: m part:part name:choice+
+do = choose_vertices: m part:part name:choice+
+do = choose_from: m from:choice what:0face/edge/vertex name:choice+
+do = choose_bent: m part:part degrees:n name:choice+
+do = choose_border: m faces:choice name:choice+
+do = choose_ring: m from:choice name:choice+
+do = choose_row: m from:choice name:choice+
+do = choose_these: m part:part what:0face/edge/vertex these:ww # of:w name:choice+
+do = keep_looking: m choice:choice x:n0 y:n0 z:n0 degrees:n
+do = keep_running: m choice:choice x:n0 y:n0 z:n0 degrees:n
+do = keep_bent: m choice:choice low:n high:n
+do = keep_open: m choice:choice
+do = keep_within: m choice:choice low:n3 high:n3
+do = keep_farthest: m choice:choice x:n0 y:n0 z:n0
+do = choice_with: m choice:choice other:choice
+do = choice_without: m choice:choice other:choice
+do = choice_grow: m choice:choice times:w1
+do = choice_shrink: m choice:choice times:w1
+do = paint_chosen: m choice:choice material:material
+do = sharpen_chosen: m choice:choice
+do = soften_chosen: m choice:choice
+do = move_chosen: m choice:choice x:n0 y:n0 z:n0
+do = turn_chosen: m choice:choice about:0middle/origin axis:0x/y/z degrees:n
+do = scale_chosen: m choice:choice about:0middle/origin x:n1 y:n1 z:n1
+do = extrude_chosen: m choice:choice how:0coat/block/each distance:n walls:choice+?
+do = inset_chosen: m choice:choice how:0coat/block/each width:n rim:choice+?
+do = bevel_chosen: m choice:choice width:n steps:w made:choice+?
+do = delete_chosen: m choice:choice made:choice+?
+do = close_chosen: m choice:choice made:choice+?
+do = bridge: m from:choice to:choice made:choice+?
+do = split_chosen: m choice:choice name:part+
+do = copy_chosen: m choice:choice name:part+
+do = flip_chosen: m choice:choice
+do = divide_chosen: m choice:choice cuts:w1 made:choice+?
+do = cut: m part:part how:0divide/open/close x:n0 y:n0 z:n0 distance:n0 made:choice+?
+do = delete: m part:part
+do = join: m part:part other:part
+do = weld: m part:part near:n0
+do = subdivide: m part:part levels:w
+do = sharpen: m part:part degrees:n
+do = reduce: m part:part triangles:w error:n
+do = material: m name:material+ rgb:c metal:n0 rough:n
+do = map_file: m material:material map:1color/normal/orm/glow file:t
+do = two_sided: m material:material
+do = see_through: m material:material opacity:n
+do = holes: m material:material limit:n
+do = glow: m material:material rgb:c strength:n1
+do = paint: m part:part material:material
+do = textured: m part:part once:b
+do = uv_box: m part:part size:n
+do = uv_flat: m part:part axis:0x/y/z
+do = uv_fit: m part:part left:n0 top:n0 right:n1 bottom:n1
+do = uv_box_chosen: m choice:choice size:n
+do = uv_flat_chosen: m choice:choice how:1block/each axis:0x/y/z
+do = uv_fit_chosen: m choice:choice how:1block/each left:n0 top:n0 right:n1 bottom:n1
+do = uv_move_chosen: m choice:choice u:n0 v:n0
+do = uv_turn_chosen: m choice:choice how:1block/each degrees:n
+do = uv_scale_chosen: m choice:choice how:1block/each u:n1 v:n1
+do = unwrap: m seams:choice stretch:n size:n made:choice+?
+do = pack: m material:material how:0upright/turned texels:w gap:w
+do = light_sky: m part:part bright:n far:n rays:w
+do = light_sun: m part:part bright:n x:n0 y:n0 z:n0
+do = budget: m triangles:w
+do = refuse: m why:text
+do = apart: m part:part
+do = thinnest: m part:part least:n
+do = seen_from: m from:1front/back/left/right distance:n aside:n0 low:n0 high:n0
+do = table_units: m step:n texels:w
+do = instead: m part:part other:part
+do = solid_sphere: s name:solid= radius:n
+do = solid_box: s name:solid= width:n height:n depth:n
+do = solid_capsule: s name:solid= radius:n length:n
+do = solid_torus: s name:solid= radius:n tube:n
+do = solid_cone: s name:solid= bottom:n0 top:n0 height:n
+do = solid_cylinder: s name:solid= radius:n height:n
+do = solid_extrude: s name:solid= outline:path depth:n
+do = solid_lathe: s name:solid= outline:path
+do = solid_join: s name:solid= a:solid b:solid soft:n0
+do = solid_cut: s name:solid= a:solid b:solid soft:n0
+do = solid_common: s name:solid= a:solid b:solid soft:n0
+do = solid_grow: s name:solid= solid:solid by:n
+do = solid_hollow: s name:solid= solid:solid wall:n
+do = solid_copy: s name:solid= solid:solid
+do = solid_move: s solid:solid x:n0 y:n0 z:n0
+do = solid_turn: s solid:solid axis:0x/y/z degrees:n
+do = solid_scale: s solid:solid times:n
+do = solid_paint: s solid:solid material:material
+do = solid_mesh: m name:part+ s solid:solid cell:n
+
+# Names of problems
+open_edge
+flipped_face
+shared_edge
+flat_face
+no_uv
+uv_overlap
+too_many_triangles
+bad_number
+self_overlap
+thin_part
+too_large
+refused
+
+# The commands of a model
+params [--json] [--set NAME=VALUE]...
+check [--json] [--set NAME=VALUE]...
+build OUT.glb [--set NAME=VALUE]...
+table OUT.cyr [--set NAME=VALUE]...
+check, build and table take --images FOLDER: from where the model's pictures are looked for
+
+# The tool
+usage: katachi new NAME | NAME.cyml | NAME.toml
+katachi check FILE.glb [--json] [--triangles N] [--for kiran]
+katachi params | check LIST [--json] [--set NAME=VALUE]...
+katachi build LIST OUT.glb [--set NAME=VALUE]...
+katachi table LIST OUT.cyr [--set NAME=VALUE]...
+katachi program LIST OUT.cyr
+katachi convert LIST OUT.cyml | OUT.toml
+katachi version
+LIST is a model as a list of steps, a .cyml or .toml. check, build and table take --images
+FOLDER:
+from where its pictures are looked for

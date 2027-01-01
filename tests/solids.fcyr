@@ -18,10 +18,10 @@ fn main() {
     var held = 0;
     alloc_init();
     katachi_init(&m);
-    katachi_solid_init(&s);
+    katachi_solids_init(&s);
     for (var round = 0; round < 260; round = round + 1) {
         katachi_drop(&m);
-        katachi_solid_drop(&s);
+        katachi_solids_drop(&s);
         if (round == 1) { held = fl_live_count(); }
         var all = random_solid(&s, 1 + below(6));
         if (below(4) == 0) { all = katachi_solid_grow(&s, all, between(-0.1, 0.2)); }
@@ -54,7 +54,7 @@ fn main() {
         katachi_buf_drop(&out);
     }
     katachi_drop(&m);
-    katachi_solid_drop(&s);
+    katachi_solids_drop(&s);
     if (fl_live_count() > held) {
         println("fuzz: memory left behind");
         return 1;

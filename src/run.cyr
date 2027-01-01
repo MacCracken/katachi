@@ -212,7 +212,7 @@ fn _katachi_say_problem(m: *KatachiMesh, p: *KatachiProblem, json): i64 {
     var name = katachi_part_name(m, p.part);
     var text = katachi_problem_text(p.kind);
     if (p.error != KATACHI_ERR_NONE) { text = katachi_error_text(p.error); }
-    var placed = p.kind != KATACHI_TOO_MANY_TRIANGLES && p.error == KATACHI_ERR_NONE;
+    var placed = p.kind != KATACHI_TOO_MANY_TRIANGLES && p.kind != KATACHI_TOO_LARGE && p.error == KATACHI_ERR_NONE;
     if (json == 1) {
         _katachi_say("{\"name\":\"");
         _katachi_say(katachi_problem_name(p.kind));
@@ -249,22 +249,20 @@ fn _katachi_say_problem(m: *KatachiMesh, p: *KatachiProblem, json): i64 {
         _katachi_say_value(p.z, 0);
         if (json == 1) { _katachi_say("]"); } else { _katachi_say(")"); }
     }
-    var lost = 0;
-    if (p.error != KATACHI_ERR_NONE) { lost = katachi_error_about(m); }
     if (json == 1) {
-        if (lost != 0) {
+        if (p.about != 0) {
             if (p.error == KATACHI_ERR_IMAGE) { _katachi_say(",\"picture\":"); } else { _katachi_say(",\"about\":"); }
-            _katachi_say_quoted(lost);
+            _katachi_say_quoted(p.about);
         }
         _katachi_say(",\"text\":");
         _katachi_say_quoted(text);
         return _katachi_say("}");
     }
     _katachi_say(": ");
-    if (lost == 0) { return println(text); }
+    if (p.about == 0) { return println(text); }
     _katachi_say(text);
     _katachi_say(": ");
-    _katachi_tell(lost, 0);
+    _katachi_tell(p.about, 0);
     return println("");
 }
 
@@ -380,7 +378,7 @@ fn _katachi_command(title: cstring, p: *KatachiParams, build, skip, wrong): i64 
         }
         if (streq(word, "--set") == 1 && i + 1 < argc()) {
             i = i + 1;
-            var bad = katachi_set(p, argv(i));
+            var bad = katachi_param_set(p, argv(i));
             if (bad != KATACHI_ERR_NONE) {
                 _katachi_tell(title, 1);
                 _katachi_warn(": --set ");

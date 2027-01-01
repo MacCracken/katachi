@@ -62,7 +62,7 @@ const LIST = "[[entries]]\nslider = \"w\"\nvalue = 0.5\nlow = 0.1\nhigh = 1\n"
     + "[[entries]]\ndo = \"move\"\npart = \"block\"\ny = \"2late\"\n";
 
 # Moves a slider.
-fn slide(s: *KatachiSteps, text: cstring): i64 { return katachi_set(katachi_steps_sliders(s), text); }
+fn slide(s: *KatachiSteps, text: cstring): i64 { return katachi_param_set(katachi_steps_sliders(s), text); }
 
 # Sliders, steps and mistakes, one by one.
 fn one_by_one(s: *KatachiSteps, l: *KatachiLive) {

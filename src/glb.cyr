@@ -15,6 +15,7 @@ struct _KatachiGlb {
     owners: KatachiBuf;                              # the mesh vertex of each point
     failed; views_made; vertices; triangles; parts;                         # parts: how many are written so far
     bright;                                          # 1 when a material glows brighter than its color
+    bones;                                           # 1 when vertices follow bones, and no node has a place then
     nodes_of: *i64;                                  # for each part of the mesh its number in the file,
     hung: *i64; beside: *i64;                        # the first that hangs on it, and the next one beside that, or 0
     pivot_x: f64; pivot_y: f64; pivot_z: f64;        # that of the part that is being written
@@ -248,6 +249,17 @@ fn _katachi_extras_ok(list: *KatachiExtra, n): i64 {
         }
     }
     return 1;
+}
+
+# 1 when one of the `n` things at `list` says which bones move the vertices. A reader puts such a mesh where its bones
+# are and takes no notice of the place of its node (glTF 2.0, "Skinned Mesh Primitives"), so its vertices have to be
+# where they are in the model.
+fn _katachi_follows_bones(list: *KatachiExtra, n): i64 {
+    for (var i = 0; i < n; i = i + 1) {
+        var x: *KatachiExtra = list + i;
+        if (streq(x.name, "JOINTS_0") == 1) { return 1; }
+    }
+    return 0;
 }
 
 # 1 when one of the `n` things at `list` wants to be the color at the vertices, where the model has light of its own.
@@ -514,9 +526,11 @@ fn _katachi_put_part(g: *_KatachiGlb, m: *KatachiMesh, part, normals, cut: *i64,
         g.failed = 1;
         return 0;
     }
-    g.pivot_x = p.pivot_x;
-    g.pivot_y = p.pivot_y;
-    g.pivot_z = p.pivot_z;
+    if (g.bones == 0) {
+        g.pivot_x = p.pivot_x;
+        g.pivot_y = p.pivot_y;
+        g.pivot_z = p.pivot_z;
+    }
     _katachi_put_comma(g, meshes);
     _katachi_put(g, meshes, "{\"name\":");
     _katachi_put_name(g, meshes, p.name);
@@ -538,7 +552,7 @@ fn _katachi_put_part(g: *_KatachiGlb, m: *KatachiMesh, part, normals, cut: *i64,
     g.parts = g.parts + 1;
     _katachi_put(g, nodes, ",\"name\":");
     _katachi_put_name(g, nodes, p.name);
-    _katachi_put_where(g, m, part, nodes);
+    if (g.bones == 0) { _katachi_put_where(g, m, part, nodes); }
     return _katachi_put(g, nodes, "}");
 }
 
@@ -589,7 +603,7 @@ fn _katachi_assemble(g: *_KatachiGlb, m: *KatachiMesh, out: *KatachiBuf): i64 {
     var roots = 0;
     for (var i = 1; i <= katachi_parts(m); i = i + 1) {
         var p: *_KatachiPart = _katachi_part_at(m, i);
-        if (p.gone == 1 || p.hangs > 0) { continue; }        # what hangs on a part is named there
+        if (p.gone == 1 || (p.hangs > 0 && g.bones == 0)) { continue; }      # what hangs on a part is named there
         if (roots > 0) { _katachi_put(g, out, ","); }
         _katachi_put_int(g, out, g.nodes_of[i]);
         roots = roots + 1;
@@ -650,7 +664,8 @@ fn katachi_glb(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary): i64 {
 }
 
 # The same, and every vertex carries the `count` things at `extras` into the file. They are read here and not kept. What
-# they mean is the caller's business, and so is a number that glTF doesn't allow for a name of its own.
+# they mean is the caller's business, and so is a number that glTF doesn't allow for a name of its own. With JOINTS_0
+# among them no part has a pivot in the file or hangs on another one: the bones say where everything is.
 fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, extras: *KatachiExtra, count): i64 {
     out.len = 0;
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
@@ -671,6 +686,7 @@ fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, ex
     memset(&g, 0, sizeof(_KatachiGlb));
     g.extras = extras;
     g.extra_count = count;
+    g.bones = _katachi_follows_bones(extras, count);
     var corners: *KatachiBuf = _katachi_corners(m);
     var cut: *i64 = _katachi_i64s(_katachi_words(3 * (corners.len - 2 * katachi_faces(m))));
     var heads: *i64 = _katachi_i64s(_katachi_words(katachi_vertices(m)));

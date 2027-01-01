@@ -212,6 +212,17 @@ fn refusals(m: *KatachiMesh) {
     found(m, KATACHI_REFUSED, 1, &p, "a face that crosses itself");
     assert(p.part == 1 && p.face == 0 && p.error == KATACHI_ERR_OUTLINE, "...the part, the face and the reason");
 
+    katachi_drop(m);
+    katachi_refuse(m, "the drawers don't fit");
+    var r: KatachiReport;
+    katachi_check(m, &r);
+    memcpy(&p, katachi_problem(&r, 0), sizeof(KatachiProblem));
+    assert(katachi_problems(&r, KATACHI_ALL) == 1 && p.kind == KATACHI_REFUSED && p.error == KATACHI_ERR_REFUSED,
+      "what the program itself refuses");
+    assert_streq(p.about, "the drawers don't fit", "...and why");
+    katachi_report_drop(&r);
+    katachi_drop(m);
+
     test_group("names");
     for (var k = 1; k < _KATACHI_KINDS; k = k + 1) {
         for (var j = 1; j < k; j = j + 1) {

@@ -332,7 +332,7 @@ fn _katachi_bridge_write(m: *KatachiMesh, e: *_KatachiBridge): i64 {
     return d.bad;
 }
 
-# Joins two openings of a part with walls, one for each edge. `a` and `b` are each a choice of the edges around an
+# Joins two openings of a part with walls, one for each edge. `from` and `to` are each a choice of the edges around an
 # opening, or of the faces that close it, which go away. Both have as many edges. Of all ways to join their corners the
 # shortest is taken. `made` is a new record that will name the walls, to be freed with katachi_choice_drop, or 0.
 #
@@ -340,30 +340,32 @@ fn _katachi_bridge_write(m: *KatachiMesh, e: *_KatachiBridge): i64 {
 # from the faces around the first opening, with their material and their texture folded over. What was round stays
 # round.
 #
-# Without faces that go away every number stays, and the walls come last. Else those behind them move up, and `a` and
-# `b` are good for nothing afterwards.
+# Without faces that go away every number stays, and the walls come last. Else those behind them move up, and `from`
+# and `to` are good for nothing afterwards.
 #
 # KATACHI_ERR_OUTLINE when the edges are no opening, which means open edges that go around once; KATACHI_ERR_COUNT when
 # one has more of them than the other; KATACHI_ERR_FOLD when the openings touch, when a wall would lie on a face or be
 # twisted too much, or when no straight way leads out of one opening and into the other. An error code.
-fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *KatachiChoice): i64 {
+fn katachi_bridge(m: *KatachiMesh, from: *KatachiChoice, to: *KatachiChoice, made: *KatachiChoice): i64 {
     var e: _KatachiBridge;
     memset(&e, 0, sizeof(_KatachiBridge));
-    if (a == b || made == a || made == b) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
+    if (from == to || made == from || made == to) { return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1); }
     if (made != 0) {
         memset(made, 0, sizeof(KatachiChoice));
-        made.part = a.part;
+        made.part = from.part;
     }
-    if (_katachi_choice_ok(m, a, -1) == 0 || _katachi_choice_ok(m, b, -1) == 0) { return m.error; }
-    if (a.part != b.part || a.what == KATACHI_VERTEX || b.what == KATACHI_VERTEX) {
+    if (_katachi_choice_ok(m, from, -1) == 0 || _katachi_choice_ok(m, to, -1) == 0) { return m.error; }
+    if (from.part != to.part || from.what == KATACHI_VERTEX || to.what == KATACHI_VERTEX) {
         return _katachi_fail(m, KATACHI_ERR_CHOICE, 0, -1);
     }
-    if (katachi_chosen(a) == 0 || katachi_chosen(b) == 0) { return _katachi_fail(m, KATACHI_ERR_OUTLINE, a.part, -1); }
+    if (katachi_chosen(from) == 0 || katachi_chosen(to) == 0) {
+        return _katachi_fail(m, KATACHI_ERR_OUTLINE, from.part, -1);
+    }
     var l: *KatachiLinks = _katachi_bridge_links(&e);
-    if (katachi_links(m, a.part, l) != KATACHI_ERR_NONE) { return m.error; }
-    var p: *_KatachiPart = _katachi_part_at(m, a.part);
+    if (katachi_links(m, from.part, l) != KATACHI_ERR_NONE) { return m.error; }
+    var p: *_KatachiPart = _katachi_part_at(m, from.part);
     var begin: *_KatachiFace = _katachi_face_at(m, p.first_face);
-    e.part = a.part;
+    e.part = from.part;
     e.base = begin.first;
     e.first_vertex = p.first_vertex;
     e.owner = _katachi_words(l.corners);
@@ -376,16 +378,16 @@ fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *
         for (var i = load64(l.first + 8 * k); i < end; i = i + 1) { store64(e.owner + 8 * i, k); }
     }
     for (var which = 1; which < 3 && bad == KATACHI_ERR_NONE; which = which + 1) {
-        var c: *KatachiChoice = a;
-        if (which == 2) { c = b; }
+        var c: *KatachiChoice = from;
+        if (which == 2) { c = to; }
         for (var i = 0; i < katachi_chosen(c) && c.what == KATACHI_FACE; i = i + 1) {
             var at = e.taken + 8 * katachi_chosen_face(c, i);
             if (load64(at) != 0) { bad = KATACHI_ERR_FOLD; }
             store64(at, which);
         }
     }
-    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_edges(m, &e, a, 1); }
-    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_edges(m, &e, b, 2); }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_edges(m, &e, from, 1); }
+    if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_edges(m, &e, to, 2); }
     if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_order(m, &e, 1); }
     if (bad == KATACHI_ERR_NONE) { bad = _katachi_bridge_order(m, &e, 2); }
     var one: *KatachiBuf = _katachi_bridge_rim(&e, 1);
@@ -400,13 +402,15 @@ fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *
     if (bad == KATACHI_ERR_NONE && made != 0) {
         var d: *_KatachiDraft = _katachi_bridge_draft(&e);
         for (var k = _katachi_draft_count(d) - one.len; k < _katachi_draft_count(d); k = k + 1) {
-            var to = _katachi_buf_add(_katachi_chosen(made), 1, 8);
-            if (to == 0) { bad = KATACHI_ERR_MEMORY; } else { store64(to, k << 32); }
+            var word = _katachi_buf_add(_katachi_chosen(made), 1, 8);
+            if (word == 0) { bad = KATACHI_ERR_MEMORY; } else { store64(word, k << 32); }
         }
     }
-    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, a.part, -1); }
-    elif (_katachi_draft_put(m, a.part, _katachi_bridge_draft(&e)) == 1) {
-        if (a.what == KATACHI_FACE || b.what == KATACHI_FACE) { _katachi_renumbered(m, a.part, _KATACHI_NEW_ALL); }
+    if (bad != KATACHI_ERR_NONE) { _katachi_fail(m, bad, from.part, -1); }
+    elif (_katachi_draft_put(m, from.part, _katachi_bridge_draft(&e)) == 1) {
+        if (from.what == KATACHI_FACE || to.what == KATACHI_FACE) {
+            _katachi_renumbered(m, from.part, _KATACHI_NEW_ALL);
+        }
         _katachi_choice_fresh(m, made);
     }
     if (made != 0 && m.error != KATACHI_ERR_NONE) { katachi_choice_drop(made); }

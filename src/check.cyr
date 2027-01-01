@@ -17,12 +17,13 @@ enum KatachiProblemKind {
     KATACHI_REFUSED = 9;
     KATACHI_SELF_OVERLAP = 10;
     KATACHI_THIN_PART = 11;
+    KATACHI_TOO_LARGE = 12;          # only from the tool: katachi check FILE --for kiran
 }
-const _KATACHI_KINDS = 12;                           # one more than the last
+const _KATACHI_KINDS = 13;                           # one more than the last
 
 # part: from 1, or 0; face: its number in the part, or -1; error: for KATACHI_BAD_NUMBER and KATACHI_REFUSED the
-# mesh's.
-struct KatachiProblem { kind; part; face; x: f64; y: f64; z: f64; error; }
+# mesh's; about: a text that says more, or 0. For these two it is katachi_error_about's, which the mesh keeps.
+struct KatachiProblem { kind; part; face; x: f64; y: f64; z: f64; error; about; }
 
 # list: the problems, at most KATACHI_MAX_KEPT of each kind. counts: how many there are of each, by code. triangles:
 # those that count against the budget.
@@ -78,6 +79,7 @@ fn katachi_problem_name(kind): cstring {
     if (kind == KATACHI_BAD_NUMBER) { return "bad_number"; }
     if (kind == KATACHI_SELF_OVERLAP) { return "self_overlap"; }
     if (kind == KATACHI_THIN_PART) { return "thin_part"; }
+    if (kind == KATACHI_TOO_LARGE) { return "too_large"; }
     return "refused";
 }
 
@@ -93,6 +95,7 @@ fn katachi_problem_text(kind): cstring {
     if (kind == KATACHI_TOO_MANY_TRIANGLES) { return "more triangles than the model allows"; }
     if (kind == KATACHI_SELF_OVERLAP) { return "a face passes through another, lies on it, or is inside of the body"; }
     if (kind == KATACHI_THIN_PART) { return "a wall is thinner than the model allows"; }
+    if (kind == KATACHI_TOO_LARGE) { return "the program that it is for refuses so large a file"; }
     return "the model can't be written";
 }
 
@@ -404,6 +407,10 @@ fn katachi_check(m: *KatachiMesh, r: *KatachiReport): i64 {
         var kind = KATACHI_REFUSED;
         if (m.error == KATACHI_ERR_SIZE) { kind = KATACHI_BAD_NUMBER; }
         ok = _katachi_found(r, kind, m.error_part, m.error_face, 0, m.error);
+        if (ok == 1) {
+            var p: *KatachiProblem = katachi_problem(r, katachi_problems_kept(r) - 1);
+            p.about = katachi_error_about(m);
+        }
     }
     if (ok == 1) { return KATACHI_ERR_NONE; }
     katachi_report_drop(r);

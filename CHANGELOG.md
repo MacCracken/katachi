@@ -4,6 +4,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-31
+
+The freeze: what katachi's calls are named, take and give back stays until 2.0.0, and a gate holds the code to it ([ADR 0042](docs/adr/0042-what-is-frozen.md)). Before that, katachi's models were used in kiran 2.0.0 and its calls were read in the projects that
+use them ([what came up](docs/development/before-the-freeze.md)). Models have the same bytes as before, but for those with both bones and pivots.
+
+### Breaking
+The last ones. `bash scripts/rename.sh FOLDER --write` does nearly all of it in a project, and [a guide](docs/guides/moving-to-0.9.md) says the rest.
+
+- **`katachi_place` takes the other part before the side**, as `katachi_center` and `katachi_join` do: `katachi_place(m, lamp, table, KATACHI_TOP, 0.0)`. An old call still compiles and is wrong. Lists of steps stay as they are.
+- **Four names say what they are about**: `katachi_solids_init`, `_drop` and `_error` were `katachi_solid_init` and so on, `katachi_param_set` was `katachi_set`, `katachi_steps_slider` was `katachi_slider`, and `KATACHI_OPAQUE` was `KATACHI_SOLID`.
+- **In lists of steps** `keep_bent` goes from `low` to `high` instead of `from` and `to`, and `seen_from` has `aside` instead of `side`.
+- `KatachiProblem` has one more field at its end, `about`.
+
+### Added
+- **mesh** — `katachi_refuse` says that a model can't be made, and why: for parameters that don't go together, and for other libraries. In a list it is the step `refuse`, with a new kind of argument, `KATACHI_ARG_TEXT`. The error is `KATACHI_ERR_REFUSED`.
+- **the tool `katachi`** — `katachi check FILE --for kiran` tells what kiran 2.0.0 refuses, as `too_large`: more than 32 MB of JSON, more than 256 MB of shapes and pictures, or more than 8,192 bones.
+- **check** — a problem says what it is `about`, such as the picture that isn't there.
+- [docs/frozen.txt](docs/frozen.txt) has a line for each call, constant, record, step and command that is frozen. The gate names every line that is gone, has changed or is new.
+- The gate compares the names of arguments in functions and steps.
+
+### Fixed
+- **glb** — a part with a pivot, or on one that has, was in the wrong place once the model had bones: glTF takes no notice of where the node of such a mesh is. With `JOINTS_0` among the numbers of `katachi_glb_with` the file has no pivots now, and every
+  vertex is where it is in the model.
+- **names of arguments** — in 21 functions an argument was called something else than in their step or in the calls beside them, such as `id` for `material`. [All calls](docs/reference.md) promised the same names. No program has to change.
+- **All calls** — three descriptions promised a second answer that the call doesn't give: `katachi_error_part`, `katachi_params_count` and `katachi_path_points`.
+
+### Changed
+- hisab 3.6.2, which is quicker where a third of a bevel's time goes, with the same bits. In the tests, the tool and `katachi-view` soorat 2.4.1. A project from `katachi new` lists this hisab as well.
+
 ## [0.8.0] - 2026-12-30
 
 Hardening: what strangers' files, very large models, wrong arguments and little memory can do was tried, and what was found is repaired ([audit](docs/audit/2026-12-30-audit.md)). No call changes its meaning, and models have the same bytes as before.

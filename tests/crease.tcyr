@@ -65,7 +65,7 @@ fn corners(m: *KatachiMesh, x: f64, y: f64, z: f64) {
 fn flat(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("a box, however it stands in the cells");
     for (var i = 0; i < 4; i = i + 1) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         katachi_drop(m);
         var box = katachi_solid_box(s, 1.0, 0.7, 0.4);
         if (i > 1) { katachi_solid_turn(s, box, KATACHI_X, 23.0 * f64_from(i)); }
@@ -78,14 +78,14 @@ fn flat(m: *KatachiMesh, s: *KatachiSolids) {
         assert(farthest(m, s, box) < EXACT, "...and all vertices are on it");
         assert_eq(wrongs(m), 0, "...and nothing is wrong with it");
     }
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var box = katachi_solid_box(s, 1.0, 0.7, 0.4);
     katachi_solid_mesh(m, "box", s, box, 0.13);
     assert_eq(corners(m, 0.5, 0.35, 0.2), 8, "each corner has a vertex");
 
     test_group("edges that go inward");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var a = katachi_solid_box(s, 1.0, 1.0, 1.0);
     var b = katachi_solid_box(s, 1.0, 1.0, 1.0);
@@ -100,7 +100,7 @@ fn flat(m: *KatachiMesh, s: *KatachiSolids) {
     assert_eq(wrongs(m), 0, "...and nothing is wrong with it");
 
     test_group("a pyramid");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     a = katachi_solid_box(s, 4.0, 4.0, 4.0);
     for (var i = 0; i < 4; i = i + 1) {              # four slanting planes, which meet in one point 1 m up
@@ -125,7 +125,7 @@ fn flat(m: *KatachiMesh, s: *KatachiSolids) {
 # Round ones: on their edges they are as exact.
 fn round_edges(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("the rim of a hole");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var plate = katachi_solid_box(s, 1.0, 0.2, 1.0);
     var drill = katachi_solid_cylinder(s, 0.3, 1.0);
@@ -151,7 +151,7 @@ fn round_edges(m: *KatachiMesh, s: *KatachiSolids) {
     assert_eq(wrongs(m), 0, "nothing is wrong with it");
 
     test_group("tips");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var cone = katachi_solid_cone(s, 0.5, 0.0, 1.0);
     katachi_solid_turn(s, cone, KATACHI_Z, 40.0);
@@ -163,7 +163,7 @@ fn round_edges(m: *KatachiMesh, s: *KatachiSolids) {
     assert_eq(wrongs(m), 0, "...and nothing is wrong with it");
 
     test_group("where the light flows");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var soft = katachi_solid_grow(s, katachi_solid_box(s, 1.0, 1.0, 1.0), 0.2);
     katachi_solid_mesh(m, "soft", s, soft, 0.1);
@@ -180,7 +180,7 @@ fn round_edges(m: *KatachiMesh, s: *KatachiSolids) {
 fn light(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("a bend of 20 degrees, and one of 40");
     for (var i = 0; i < 2; i = i + 1) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         katachi_drop(m);
         var o: KatachiPath;
         katachi_path_init(&o);
@@ -206,7 +206,7 @@ fn light(m: *KatachiMesh, s: *KatachiSolids) {
     }
 
     test_group("a pin that is hardly larger than the cells");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var pin = katachi_solid_cylinder(s, 0.1, 1.0);
     katachi_solid_turn(s, pin, KATACHI_X, 90.0);
@@ -241,7 +241,7 @@ fn many(m: *KatachiMesh, s: *KatachiSolids) {
     var vertices = 0;
     var beside = 0;
     for (var round = 0; round < 170; round = round + 1) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         katachi_drop(m);
         var all = random_solid(s, 4);
         var cell: f64 = between(0.15, 0.35);         # most of them too large for these solids: so every case comes up
@@ -265,7 +265,7 @@ fn many(m: *KatachiMesh, s: *KatachiSolids) {
 # The bracket that the plan asks for: a plate with a hole, and a ball that flows into it.
 fn bracket(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("the bracket");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var plate = katachi_solid_box(s, 0.12, 0.02, 0.08);
     var knob = katachi_solid_sphere(s, 0.02);
@@ -289,13 +289,13 @@ fn main() {
     var m: KatachiMesh;
     var s: KatachiSolids;
     katachi_init(&m);
-    katachi_solid_init(&s);
+    katachi_solids_init(&s);
     flat(&m, &s);
     round_edges(&m, &s);
     light(&m, &s);
     many(&m, &s);
     bracket(&m, &s);
-    katachi_solid_drop(&s);
+    katachi_solids_drop(&s);
     katachi_drop(&m);
     assert(fl_live_count() <= before + 1, "nothing is still allocated");
     return done();

@@ -35,7 +35,7 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     var paint = katachi_material(m, "paint", 0x2F5D7C, 0.0, 0.45);
     var steel = katachi_material(m, "steel", 0xB9BCC0, 1.0, 0.3);
     var s: KatachiSolids;
-    katachi_solid_init(&s);
+    katachi_solids_init(&s);
 
     var plate = katachi_solid_grow(&s, katachi_solid_box(&s, length - 0.004, 0.006, 0.066), 0.002);
     katachi_solid_move(&s, plate, 0.0, 0.005, 0.0);
@@ -68,7 +68,7 @@ fn build(m: *KatachiMesh, p: *KatachiParams) {
     }
 
     var part = katachi_solid_mesh(m, "bracket", &s, all, katachi_param(p, "cell"));
-    katachi_solid_drop(&s);
+    katachi_solids_drop(&s);
     katachi_reduce(m, part, katachi_param_whole(p, "triangles"), 0.001);
     return 0;
 }

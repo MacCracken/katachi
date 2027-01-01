@@ -113,6 +113,7 @@ The same can be TOML: `[[sliders]]` with a `name` each, then `[[steps]]`, and `n
 - **Names** stand for what a step has made: parts, materials, choices, outlines (`do = "path"`) and solids. Each can be had once. `leg:2` is the second part called leg, for copies, and `all` is every part.
 - **Words** are the ends of the library's constants: `"coat"`, `"y"`, `"close"`.
 - **What a function gives back** is named by `name`. That is needed for solids, and may be left out for copies.
+- **A list can refuse**: `do = "refuse"`, with `why` for people and an `off` for when all is well.
 - **`off`** leaves a step out: `off = true`, or a formula such as `off = "handle == 0"`.
 - **A click** is `do = "choose_these"`: the numbers of the faces in `these`, and in `of` how many faces the part had. When a slider gives it others, the step is refused instead of doing something to the
   wrong face. What a face is like (`keep_looking` and the others) holds for all sliders.
@@ -130,7 +131,7 @@ An explanation reads like `step 6, bevel_chosen, width: the formula can't be wor
 |---|---|
 | `katachi_step_init(&a, "box")`, `katachi_step_set(&a, "width", "w / 2")` | a new step, and its arguments as texts |
 | `katachi_steps_step(&s, i)`, `katachi_step_get(a, "width")` | reads one |
-| `katachi_steps_sliders(&s)` | the sliders, as a model's parameters: `katachi_set(…, "width=0.1")` |
+| `katachi_steps_sliders(&s)` | the sliders, as a model's parameters: `katachi_param_set(…, "width=0.1")` |
 | `katachi_params_count(p)`, `katachi_param_at(p, i)` | each of them: name, range, help, and where it stands |
 | `katachi_steps_save(&s, "mug.toml")`, `katachi_steps_write` | as a file, or as bytes |
 | `katachi_calls()`, `katachi_call_name(i)`, `katachi_call_arg(i, k, &arg)` | every call there is, and what each argument is: enough to build a panel for any step |
@@ -184,7 +185,7 @@ While a slider moves, only the steps that depend on it should run. `KatachiLive`
 var l: KatachiLive;
 katachi_live_init(&l, &s);                                    # once
 
-katachi_set(katachi_steps_sliders(&s), "width=0.1");          # or a change that was applied, or both
+katachi_param_set(katachi_steps_sliders(&s), "width=0.1");          # or a change that was applied, or both
 if (katachi_live_update(&l) != KATACHI_ERR_NONE) { ... katachi_steps_explain(&s, &out) ... }
 katachi_show(katachi_live_mesh(&l), &w);
 ```

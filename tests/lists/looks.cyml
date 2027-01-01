@@ -203,7 +203,7 @@ least = 0.01
 do = "seen_from"
 from = "front"
 distance = 6
-side = 1
+aside = 1
 low = 0.5
 high = 2
 

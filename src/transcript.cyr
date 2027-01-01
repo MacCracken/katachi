@@ -196,7 +196,7 @@ fn _katachi_say_argument(w: *_KatachiScribe, i, k, a: *KatachiArg, text): i64 {
         _katachi_say_word(w, st.call, a, text);
         return 1;
     }
-    if (a.kind == KATACHI_ARG_FILE) {
+    if (a.kind == KATACHI_ARG_FILE || a.kind == KATACHI_ARG_TEXT) {
         _katachi_say_quote(w, text);
         return 1;
     }
@@ -423,7 +423,7 @@ fn katachi_steps_program(s: *KatachiSteps, out: *KatachiBuf): i64 {
     }
     _katachi_say_to(&w, "    return 0;\n}\n\n# Its parts.\nfn build(m: *KatachiMesh, p: *KatachiParams) {\n");
     var solids = _katachi_uses_solids(s);
-    if (solids == 1) { _katachi_say_to(&w, "    var solids: KatachiSolids;\n    katachi_solid_init(&solids);\n"); }
+    if (solids == 1) { _katachi_say_to(&w, "    var solids: KatachiSolids;\n    katachi_solids_init(&solids);\n"); }
     var ok = 1;
     for (var i = 0; i < katachi_steps_count(s) && ok == 1 && w.failed == 0; i = i + 1) {
         ok = _katachi_say_step(&w, i);
@@ -442,7 +442,7 @@ fn katachi_steps_program(s: *KatachiSteps, out: *KatachiBuf): i64 {
         fl_free(n.value);
         n.value = 0;
     }
-    if (solids == 1) { _katachi_say_to(&w, "    katachi_solid_drop(&solids);\n"); }
+    if (solids == 1) { _katachi_say_to(&w, "    katachi_solids_drop(&solids);\n"); }
     _katachi_say_to(&w, "    return 0;\n}\n\nvar r = katachi_main(");
     _katachi_say_quote(&w, title);
     _katachi_say_to(&w, ", &declare, &build);\nsys_exit_group(r);\n");

@@ -81,6 +81,69 @@ tidy() {
     ! cyrius lint "$1" 2>&1 | grep -E 'warn line|NOT run' || bad "lint of $1"
     ! cyrius doc --check "$1" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $1"
 }
+# A step takes what its function takes, by the same names and in the same order (ADR 0032). Only a record, such as a choice
+# or an outline, has a name of its own there, and what a function gives back is named by the step alone.
+same_names() {
+    tr '\n' ' ' < src/calls.cyr | grep -oE '_katachi_call\("[a-z0-9_]+", +"[^"]*", +&katachi_[a-z0-9_]+\)' > "$OUT/calls.txt"
+    [ "$(wc -l < "$OUT/calls.txt")" -eq "$(grep -cE '_katachi_call\("' src/calls.cyr)" ] || { echo "a call that isn't read"; return 1; }
+    awk '
+        FNR == NR {
+            if ($0 !~ /^### `fn katachi_/) next
+            name = $0; sub(/^### `fn /, "", name); sub(/\(.*/, "", name)
+            args = $0; sub(/^[^(]*\(/, "", args); sub(/\).*/, "", args)
+            takes[name] = args; next
+        }
+        {
+            split($0, part, "\""); fn = part[5]; gsub(/[^a-z0-9_]/, "", fn)
+            want = split(takes[fn], arg, /, /); n = split(part[4], key, " "); k = 0
+            for (i = 1; i <= n; i++) {
+                if (key[i] ~ /=/) continue
+                k++
+                name = key[i]; sub(/:.*/, "", name)
+                mine = arg[k]; type = ""
+                if (mine ~ /:/) { type = mine; sub(/^[^:]*: /, "", type); sub(/:.*/, "", mine) }
+                if (type ~ /^\*Katachi/ || key[i] == "#") continue
+                if (mine != name) { print part[2] " has " name ", and " fn " " mine; bad = 1 }
+            }
+            if (k != want) { print part[2] " takes " k " things, and " fn " " want; bad = 1 }
+        }
+        END { exit bad }' docs/reference.md "$OUT/calls.txt"
+}
+# scripts/rename.sh turns calls and steps of before 0.9.0 around, names those that it can't decide, and changes nothing
+# when it runs once more.
+renames() {
+    local d="$OUT/renames" here=$PWD
+    rm -rf "$d"
+    mkdir -p "$d"
+    cat > "$d/old.cyr" << 'OLD'
+    katachi_place(m, lamp(1), KATACHI_TOP, find(m, 2), 0.0);
+    katachi_place(m, a, KATACHI_LEFT, b, gap(3)); katachi_place(m, a, KATACHI_BACK, t[2], 0.0);
+    katachi_place(m, a, side, b, 0.0);
+    katachi_solid_init(&s); katachi_set(p, t); katachi_slider(&s, "a", 1.0, 0.0, 2.0, 0, 0);
+    if (x.surface == KATACHI_SOLID) { return KATACHI_ARG_SOLID; }
+OLD
+    cat > "$d/want.txt" << 'WANT'
+    katachi_place(m, lamp(1), find(m, 2), KATACHI_TOP, 0.0);
+    katachi_place(m, a, b, KATACHI_LEFT, gap(3)); katachi_place(m, a, t[2], KATACHI_BACK, 0.0);
+    katachi_place(m, a, side, b, 0.0);
+    katachi_solids_init(&s); katachi_param_set(p, t); katachi_steps_slider(&s, "a", 1.0, 0.0, 2.0, 0, 0);
+    if (x.surface == KATACHI_OPAQUE) { return KATACHI_ARG_SOLID; }
+WANT
+    printf '[[entries]]\ndo = "%s"\nfrom = 1\n%s = 2\n---\nfrom side to side\n' keep_bent to seen_from side > "$d/old.cyml"
+    printf '[[entries]]\ndo = "keep_bent"\nlow = 1\nhigh = 2\n---\nfrom side to side\n[[entries]]\ndo = "seen_from"\nfrom = 1\naside = 2\n---\nfrom side to side\n' > "$d/want2.txt"
+    bash scripts/rename.sh "$d" --write > "$d/told.txt"
+    diff "$d/old.cyr" "$d/want.txt" && diff "$d/old.cyml" "$d/want2.txt" || return 1
+    [ "$(grep -c '^look at this one: old.cyr:3:' "$d/told.txt")" = 1 ] && [ "$(grep -c '^look at' "$d/told.txt")" = 1 ] \
+        || { cat "$d/told.txt"; return 1; }
+    bash scripts/rename.sh "$d" --write | grep -q '^nothing to rename$' && [ "$PWD" = "$here" ]
+}
+# Names each line of what is frozen that the code doesn't have any more, and each that is new.
+frozen_holds() {
+    bash scripts/frozen.sh > "$OUT/frozen.txt"
+    ! diff docs/frozen.txt "$OUT/frozen.txt" > "$OUT/frozen.diff" || return 0
+    sed -n 's/^< /gone or changed: /p; s/^> /new: /p' "$OUT/frozen.diff" | head -20
+    return 1
+}
 part_hygiene() {
     each tidy src/*.cyr programs/*.cyr examples/*.cyr view/*.cyr tests/*.*cyr tests/models/*.cyr || exit 1
     # src/lib.cyr and [lib] name the same modules in the same order, and [lib.solid] these and those of src/lib_solid.cyr.
@@ -92,6 +155,8 @@ part_hygiene() {
         <(sed -n '/^\[lib.steps\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) || bad "src/lib_steps.cyr and [lib.steps] differ"
     bash scripts/reference.sh > "$OUT/reference.md" && diff "$OUT/reference.md" docs/reference.md > "$OUT/reference.diff" \
         || { head -20 "$OUT/reference.diff"; bad "docs/reference.md: bash scripts/reference.sh > docs/reference.md"; }
+    same_names || bad "the names of arguments: src/calls.cyr and the functions"
+    frozen_holds || bad "docs/frozen.txt and the code differ: what is in it stays until 2.0.0 (docs/adr/0042-what-is-frozen.md)"
     # The lists have every call of the table, so each is made with what a file gives it.
     for name in $(grep -oE '_katachi_call\("[a-z0-9_]+"' src/calls.cyr | cut -d'"' -f2); do
         grep -q "^do = \"$name\"" "${LISTS[@]}" || bad "no list has the step $name"
@@ -100,6 +165,7 @@ part_hygiene() {
     for name in $(sed -n '/^NAMES="/,/^"/p' scripts/rename.sh | grep -oE '^(katachi|KATACHI)[a-zA-Z0-9_]+' | grep -vE 'LAID|CUT_MORE'); do
         grep -q "\`$name[(\`]" docs/guides/moving-to-0.*.md || bad "no guide to a new version has $name"
     done
+    renames || bad "scripts/rename.sh"
     ! bash scripts/rename.sh . | grep -E ': [0-9]+ lines$' || bad "old names: bash scripts/rename.sh . --write"
     # The third one stands on abaco, and the list of what a bundle needs of the standard library depends on that. So each
     # is made and compared as a project has it.
@@ -359,12 +425,17 @@ tool_mistakes() {
     done
     "$tool" check "$OUT/order/lists/hand.glb" --json | grep -q '{"name":"open_edge","part":"2nd ground"' || { echo "an open edge"; return 1; }
     "$tool" check "$OUT/order/lists/mug.glb" --triangles 100 | grep -q '^too_many_triangles: ' || { echo "too many triangles"; return 1; }
+    "$tool" check "$OUT/order/lists/mug.glb" --for kiran > /dev/null || { echo "a mug that kiran takes"; return 1; }
+    { cat tests/models/panes.gltf; head -c 33554432 /dev/zero | tr '\0' ' '; } > "$OUT/order/long.gltf"
+    "$tool" check "$OUT/order/long.gltf" | grep -q too_large && { echo "nobody has asked for kiran"; return 1; }
+    "$tool" check "$OUT/order/long.gltf" --for kiran \
+        | grep -q '^too_large: .*: kiran 2.0.0 takes 32 MB of JSON, and this has 32.1$' || { echo "more JSON than kiran takes"; return 1; }
     sed 's/width \/ 2/widht \/ 2/' examples/mug.cyml > "$OUT/order/wrong.cyml"
     "$tool" build "$OUT/order/wrong.cyml" "$none" 2> "$OUT/order/wrong.told"
     [ $? -eq 1 ] && [ ! -e "$none" ] && grep -q '^mug: .*: step 2, cylinder, radius: widht (there is no slider with this name)$' "$OUT/order/wrong.told" \
         || { cat "$OUT/order/wrong.told"; echo "a list that fails"; return 1; }
     for i in "" "check" "build examples/mug.cyml" "build $none" "params" "convert examples/mug.cyml $none" "program examples/mug.cyml" \
-        "params examples/mug.cyml --set width=9" "check examples/mug.cyml more" "new" "version now" "check a.glb --triangles few"; do
+        "params examples/mug.cyml --set width=9" "check examples/mug.cyml more" "new" "version now" "check a.glb --triangles few" "check a.glb --for" "check a.glb --for blender" "check examples/mug.cyml --for kiran"; do
         # shellcheck disable=SC2086 # the options are words
         "$tool" $i > /dev/null 2>&1
         [ $? -eq 2 ] && [ ! -e "$none" ] || { echo "a wrong command line: $i"; return 1; }

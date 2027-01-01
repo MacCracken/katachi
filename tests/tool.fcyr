@@ -132,7 +132,17 @@ fn files(rounds): i64 {
         elif (below(2) == 0) { damage(copy + 20, json, "[]{},:-.\"e"); }
         else { damage(copy + 28 + json, len - json - 28, "\x01\x02\x80\xFF\x7F"); }
         if (kf_read(&f, &s, &m, copy, len) == 0) {
-            if (kf_check(&f, &r) == KATACHI_ERR_NONE) { katachi_report_drop(&r); }
+            if (kf_check(&f, &r) == KATACHI_ERR_NONE) {
+                var why: KatachiBuf;
+                katachi_buf_init(&why);
+                var told = kf_kiran(&s, copy, len, &r, &why);
+                if (told != KATACHI_ERR_NONE || katachi_problems(&r, KATACHI_TOO_LARGE) != 0) {
+                    println("fuzz: so small a file is too large for kiran");
+                    return 1;
+                }
+                katachi_buf_drop(&why);
+                katachi_report_drop(&r);
+            }
             read = read + 1;
         }
         katachi_drop(&m);

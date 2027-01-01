@@ -270,7 +270,7 @@ fn bracket(name: cstring, what, cell: f64, rounds) {
     var m: KatachiMesh;
     var s: KatachiSolids;
     katachi_init(&m);
-    katachi_solid_init(&s);
+    katachi_solids_init(&s);
     var plate = katachi_solid_box(&s, 0.12, 0.02, 0.08);
     var knob = katachi_solid_sphere(&s, 0.02);
     katachi_solid_move(&s, knob, -0.02, 0.01, 0.0);
@@ -290,7 +290,7 @@ fn bracket(name: cstring, what, cell: f64, rounds) {
     }
     if (katachi_error(&m) != KATACHI_ERR_NONE || sum < 0.0) { println("the bracket was not made"); }
     bench_report(b);
-    katachi_solid_drop(&s);
+    katachi_solids_drop(&s);
     katachi_drop(&m);
     return 0;
 }

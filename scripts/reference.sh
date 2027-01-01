@@ -20,7 +20,8 @@ model](guides/writing-a-model.md) and [writing a program around katachi](guides/
 
 - **An error code** is `KATACHI_ERR_NONE` (0) or what went wrong. A mesh, a list, an outline and a set of solids each keep their first error, and later calls do nothing then. A call that fails changes nothing.
 - **A part** is a number from 1 on, or `KATACHI_ALL` where a comment says so. Faces, corners and vertices are counted from 0.
-- **`do = "…"`** is how a list of steps names the call. It takes what the call takes, by the same names ([lists](guides/writing-a-frontend.md#a-model-as-a-list-of-steps)).
+- **`do = "…"`** is how a list of steps names the call. It takes what the call takes, by the same names ([lists](guides/writing-a-frontend.md#a-model-as-a-list-of-steps)). What is a record here, such as an outline or a choice, has a
+  name there: `path`, `choice`, or `name` for a new one.
 - **`KatachiBuf`** is a block of memory that grows: `ptr`, and `len` things in it.
 TEXT
 

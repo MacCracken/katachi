@@ -161,6 +161,115 @@ fn _kf_take(f: *KfForeign, s: *KvScene, node, mesh, md, t: *f64): i64 {
     return m.error != KATACHI_ERR_MEMORY;
 }
 
+# ── what kiran takes ────────────────────────────────────────────────────────────────────────────────────────────────
+
+# What kiran 2.0.0 takes at most of one file (src/models.cyr there): bytes of JSON, which is all of a .gltf; bytes for
+# all that it keeps of a model; and bones of all skeletons that bend something. A file of more than 256 MB is none that
+# this tool takes either.
+const KF_KIRAN_JSON = 33554432;
+const KF_KIRAN_MEMORY = 268435456;
+const KF_KIRAN_BONES = 8192;
+
+# What it keeps, measured with its loader on 2026-12-31: each vertex and index once, however often a shape stands
+# somewhere, vertices that follow bones a second time with their bones, the pictures as they are in the file, and some
+# 330 bytes for each piece.
+const _KF_KIRAN_BENT = 96;
+const _KF_KIRAN_PIECE = 330;
+
+# How many bytes kiran keeps of what `s` was read from, without the pictures.
+fn kf_kiran_memory(s: *KvScene): i64 {
+    var all = _KV_VERTEX * s.shape_points + 4 * s.shape_indices + _KF_KIRAN_BENT * s.bent_points;
+    return all + _KF_KIRAN_PIECE * s.meshes;
+}
+
+# How many bytes the pictures have, or -1 when memory is refused. Those that lie in the same piece of the file are one.
+fn kf_kiran_pictures(s: *KvScene): i64 {
+    var list = _kv_get(s.root, "images");
+    var views = _kv_count(_kv_get(s.root, "bufferViews"));
+    var seen: *i64 = _katachi_i64s(_katachi_words(views + 1));
+    if (seen == 0) { return -1; }
+    var all = 0;
+    for (var i = 0; i < s.image_count; i = i + 1) {
+        var view = _kv_index(bayan_json_v_arr_get(list, i), "bufferView");
+        if (view >= 0 && view < views) {
+            if (seen[view] == 1) { continue; }
+            seen[view] = 1;
+        }
+        all = all + load64(s.images + 16 * i + 8);
+    }
+    fl_free(seen);
+    return all;
+}
+
+# How many bones the skeletons have that some node with a mesh names, or -1 when memory is refused.
+fn kf_kiran_bones(s: *KvScene): i64 {
+    var nodes = _kv_get(s.root, "nodes");
+    var skins = _kv_get(s.root, "skins");
+    var n = _kv_count(skins);
+    if (n == 0) { return 0; }
+    var seen: *i64 = _katachi_i64s(_katachi_words(n));
+    if (seen == 0) { return -1; }
+    var all = 0;
+    for (var i = 0; i < _kv_count(nodes); i = i + 1) {
+        var node = bayan_json_v_arr_get(nodes, i);
+        var skin = _kv_index(node, "skin");
+        if (skin < 0 || skin >= n || _kv_index(node, "mesh") < 0) { continue; }
+        if (seen[skin] == 1) { continue; }
+        seen[skin] = 1;
+        all = all + _kv_count(_kv_get(bayan_json_v_arr_get(skins, skin), "joints"));
+    }
+    fl_free(seen);
+    return all;
+}
+
+# Adds a text, or the whole number `n` when it is 0: 1, or 0 when memory is refused.
+fn _kf_say(out: *KatachiBuf, text: cstring, n): i64 {
+    var t: u8[32];
+    if (text == 0) {
+        fmt_int_buf(n, &t);
+        text = &t;
+    }
+    return _katachi_buf_bytes(out, text, strlen(text)) != 0;
+}
+
+# Adds "32 MB of JSON, and this has 45.1" to `out`, behind what it says already: 1, or 0 when memory is refused. `unit`
+# is what one of them is. Tenths are rounded up: what is too much doesn't look as if it were just enough.
+fn _kf_kiran_say(out: *KatachiBuf, most: cstring, has, unit): i64 {
+    var tenths = (10 * has + unit - 1) / unit;
+    var between = "; ";
+    if (out.len == 0) { between = "kiran 2.0.0 takes "; }
+    var ok = _kf_say(out, between, 0) * _kf_say(out, most, 0) * _kf_say(out, 0, tenths / 10);
+    if (unit == 1) { return ok; }
+    return ok * _kf_say(out, ".", 0) * _kf_say(out, 0, tenths % 10);
+}
+
+# Notes in `r` what kiran would refuse about the file with the `len` bytes at `bytes`, which `s` was read from. Why goes
+# into the empty buffer `why`, which has to stay as long as `r`. KATACHI_ERR_NONE or KATACHI_ERR_MEMORY.
+fn kf_kiran(s: *KvScene, bytes, len, r: *KatachiReport, why: *KatachiBuf): i64 {
+    var json = len;
+    if (len >= 20 && memeq(bytes, "glTF", 4) == 1) { json = load32(bytes + 12); }
+    var bones = kf_kiran_bones(s);
+    var pictures = kf_kiran_pictures(s);
+    var memory = kf_kiran_memory(s) + pictures;
+    var ok = bones >= 0 && pictures >= 0;
+    if (ok == 1 && json > KF_KIRAN_JSON) {
+        ok = _kf_kiran_say(why, "32 MB of JSON, and this has ", json, 1048576);
+    }
+    if (ok == 1 && memory > KF_KIRAN_MEMORY) {
+        ok = _kf_kiran_say(why, "256 MB of shapes and pictures, and this has ", memory, 1048576);
+    }
+    if (ok == 1 && bones > KF_KIRAN_BONES) { ok = _kf_kiran_say(why, "8192 bones, and this has ", bones, 1); }
+    if (ok == 0) { return KATACHI_ERR_MEMORY; }
+    if (why.len == 0) { return KATACHI_ERR_NONE; }
+    if (_katachi_buf_bytes(why, "\0", 1) == 0) { return KATACHI_ERR_MEMORY; }
+    if (_katachi_found(r, KATACHI_TOO_LARGE, 0, -1, 0, 0) == 0) { return KATACHI_ERR_MEMORY; }
+    var p: *KatachiProblem = katachi_problem(r, katachi_problems_kept(r) - 1);
+    p.about = why.ptr;
+    return KATACHI_ERR_NONE;
+}
+
+# ── its materials, and all of it ────────────────────────────────────────────────────────────────────────────────────
+
 # Gives the mesh the materials of the scene, as far as the check asks for them: whether both sides are seen, and whether
 # there are pictures. 1, or 0 when memory is refused.
 fn _kf_materials(m: *KatachiMesh, s: *KvScene): i64 {

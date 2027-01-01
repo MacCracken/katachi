@@ -180,7 +180,7 @@ fn _katachi_read_slider(r: *_KatachiReader, v, name_key: cstring, at): i64 {
     if (_katachi_read_number(r, v, "value", at, &value) == 0) { return 0; }
     if (_katachi_read_number(r, v, "low", at, &low) == 0) { return 0; }
     if (_katachi_read_number(r, v, "high", at, &high) == 0) { return 0; }
-    var bad = katachi_slider(r.steps, name, value[0], low[0], high[0], whole, help);
+    var bad = katachi_steps_slider(r.steps, name, value[0], low[0], high[0], whole, help);
     if (bad != KATACHI_ERR_NONE) { return _katachi_read_no(r, bad, -1, -1, at, name); }
     return 1;
 }

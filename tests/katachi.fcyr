@@ -699,7 +699,7 @@ fn hang(m: *KatachiMesh, part) {
     if (below(20) > 0) { m.error = KATACHI_ERR_NONE; }
     if (k < 2) { bad = katachi_hang(m, part, other); }
     if (k == 2) { bad = katachi_pivot(m, part, size(), size(), size()); }
-    if (k == 3 || k == 4) { bad = katachi_place(m, part, side, other, gap); }
+    if (k == 3 || k == 4) { bad = katachi_place(m, part, other, side, gap); }
     if (k == 5) { bad = katachi_center(m, part, other, below(4)); }
     if (bad != KATACHI_ERR_NONE) {
         if (mesh_sum(m) != before) { broken = broken + 1; }
@@ -1406,7 +1406,7 @@ fn main() {
         for (var i = 0; i < n; i = i + 1) { store8(&t + i, load8(letters + below(22))); }
         if (below(2) == 0) { store8(&t, 97); store8(&t + 1, 61); }
         store8(&t + n, 0);
-        katachi_set(&p, &t);
+        katachi_param_set(&p, &t);
         var x: f64 = katachi_param(&p, "a");
         if (!(x >= 0.0 && x <= 2.0)) {
             println("fuzz: a value outside its range");

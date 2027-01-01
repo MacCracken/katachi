@@ -3,7 +3,7 @@
 #     var l: KatachiLive;
 #     katachi_live_init(&l, &s);
 #     ...
-#     katachi_change_apply(&c, &s);                    # or katachi_set(katachi_steps_sliders(&s), "width=0.1")
+#     katachi_change_apply(&c, &s);                    # or katachi_param_set(katachi_steps_sliders(&s), "width=0.1")
 #     katachi_live_update(&l);
 #     katachi_show(katachi_live_mesh(&l), &w);         # src/show.cyr
 #

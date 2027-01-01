@@ -565,13 +565,13 @@ fn katachi_keep_running(m: *KatachiMesh, c: *KatachiChoice, x: f64, y: f64, z: f
     return _katachi_kept(c, n);
 }
 
-# Keeps the edges at which the surface bends by `from` to `to` degrees: 0 is flat, 90 the edge of a box, and below 0 are
-# inner corners. Edges that don't have two faces go. An error code.
-fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, from: f64, to: f64): i64 {
+# Keeps the edges at which the surface bends by `low` to `high` degrees: 0 is flat, 90 the edge of a box, and below 0
+# are inner corners. Edges that don't have two faces go. An error code.
+fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, low: f64, high: f64): i64 {
     var l: KatachiLinks;
     var bend: f64[1];
     if (_katachi_choice_ok(m, c, 1) == 0) { return m.error; }
-    if (!(from >= -180.0 && to <= 180.0 && from <= to)) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
+    if (!(low >= -180.0 && high <= 180.0 && low <= high)) { return _katachi_fail(m, KATACHI_ERR_SIZE, 0, -1); }
     if (katachi_links(m, c.part, &l) != KATACHI_ERR_NONE) { return m.error; }
     # A face with many edges is asked for with each of them, so its direction is kept: 3 f64, and by how much it may be
     # off, or 0 when it wasn't worked out yet.
@@ -597,13 +597,13 @@ fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, from: f64, to: f64): i6
         if (off < 1.0) {
             near = _katachi_quick_bend(m, c.part, face, corner, other, at, looks, &bend);
             # Of an angle near 0 the sign isn't sure, but it only matters when a limit is there as well.
-            if (off < 0.001 && f64_abs(bend[0]) < 0.001 && f64_abs(from) > 0.01 && f64_abs(to) > 0.01) { near = 0; }
-            if (f64_abs(bend[0] - from) <= off + _KATACHI_QUICK || f64_abs(bend[0] - to) <= off + _KATACHI_QUICK) {
+            if (off < 0.001 && f64_abs(bend[0]) < 0.001 && f64_abs(low) > 0.01 && f64_abs(high) > 0.01) { near = 0; }
+            if (f64_abs(bend[0] - low) <= off + _KATACHI_QUICK || f64_abs(bend[0] - high) <= off + _KATACHI_QUICK) {
                 near = 1;
             }
         }
         if (near == 1) { if (katachi_edge_bend(m, &l, face, corner, &bend) == 0) { continue; } }
-        if (bend[0] >= from - _KATACHI_HAIR && bend[0] <= to + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
+        if (bend[0] >= low - _KATACHI_HAIR && bend[0] <= high + _KATACHI_HAIR) { n = _katachi_stay(c, n, i); }
     }
     fl_free(looks);
     katachi_links_drop(&l);
@@ -833,13 +833,13 @@ fn _katachi_spread_once(m: *KatachiMesh, l: *KatachiLinks, what, on: *i64, at: *
 
 # ── what to do with them ────────────────────────────────────────────────────────────────────────────────────────────
 
-# Gives the chosen faces the material `id`. An error code.
-fn katachi_paint_chosen(m: *KatachiMesh, c: *KatachiChoice, id): i64 {
+# Gives the chosen faces this `material`. An error code.
+fn katachi_paint_chosen(m: *KatachiMesh, c: *KatachiChoice, material): i64 {
     if (_katachi_choice_ok(m, c, 0) == 0) { return m.error; }
-    if (id < 1 || id > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
+    if (material < 1 || material > katachi_materials(m)) { return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1); }
     for (var i = 0; i < katachi_chosen(c); i = i + 1) {
         var f: *_KatachiFace = _katachi_face_of(m, c.part, katachi_chosen_face(c, i));
-        f.material = id;
+        f.material = material;
     }
     return KATACHI_ERR_NONE;
 }

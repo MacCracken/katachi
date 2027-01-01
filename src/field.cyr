@@ -1,7 +1,7 @@
 # field.cyr — solids: shapes that are joined, cut and blended before there is any mesh.
 #
 #     var s: KatachiSolids;
-#     katachi_solid_init(&s);
+#     katachi_solids_init(&s);
 #     var plate = katachi_solid_box(&s, 0.12, 0.02, 0.08);
 #     var knob = katachi_solid_sphere(&s, 0.02);
 #     var both = katachi_solid_join(&s, plate, knob, 0.01);         # with a soft seam, 1 cm wide
@@ -74,22 +74,22 @@ fn _katachi_solid_line(s: *KatachiSolids, i): *_KatachiLine {
 }
 
 # Makes `s` an empty record. Call it on a new one before anything else.
-fn katachi_solid_init(s: *KatachiSolids): i64 {
+fn katachi_solids_init(s: *KatachiSolids): i64 {
     memset(s, 0, sizeof(KatachiSolids));
     return 0;
 }
 
 # Frees what `s` holds and makes it empty, its error gone.
-fn katachi_solid_drop(s: *KatachiSolids): i64 {
+fn katachi_solids_drop(s: *KatachiSolids): i64 {
     katachi_buf_drop(_katachi_solid_nodes(s));
     katachi_buf_drop(_katachi_solid_frames(s));
     katachi_buf_drop(_katachi_solid_lines(s));
-    return katachi_solid_init(s);
+    return katachi_solids_init(s);
 }
 
 # The first thing that went wrong, or KATACHI_ERR_NONE.
 #must_use
-fn katachi_solid_error(s: *KatachiSolids): i64 { return s.error; }
+fn katachi_solids_error(s: *KatachiSolids): i64 { return s.error; }
 
 # Notes an error, unless there is one: the one that counts.
 fn _katachi_solid_fail(s: *KatachiSolids, code): i64 {
@@ -359,29 +359,29 @@ fn katachi_solid_common(s: *KatachiSolids, a, b, soft: f64): i64 {
     return _katachi_solid_of(s, _KATACHI_COMMON, a, b, 0.0, soft);
 }
 
-# `a` with everything that is nearer than `by` metres: its edges become round. Less than 0 takes as much away, and edges
-# stay sharp. For shapes and what was joined of them that is exact. After a cut its sharp edges stay sharp. Its number,
-# or 0.
-fn katachi_solid_grow(s: *KatachiSolids, a, by: f64): i64 {
+# `solid` with everything that is nearer than `by` metres: its edges become round. Less than 0 takes as much away, and
+# edges stay sharp. For shapes and what was joined of them that is exact. After a cut its sharp edges stay sharp. Its
+# number, or 0.
+fn katachi_solid_grow(s: *KatachiSolids, solid, by: f64): i64 {
     if (by == 0.0) {
         _katachi_solid_fail(s, KATACHI_ERR_SIZE);
         return 0;
     }
-    return _katachi_solid_of(s, _KATACHI_GROW, a, 0, by, 0.0);
+    return _katachi_solid_of(s, _KATACHI_GROW, solid, 0, by, 0.0);
 }
 
-# Only the outermost `wall` metres of `a`. There is no way in before something cuts it open. Its number, or 0.
-fn katachi_solid_hollow(s: *KatachiSolids, a, wall: f64): i64 {
+# Only the outermost `wall` metres of `solid`. There is no way in before something cuts it open. Its number, or 0.
+fn katachi_solid_hollow(s: *KatachiSolids, solid, wall: f64): i64 {
     if (s.error != KATACHI_ERR_NONE || _katachi_solid_length(s, wall) == 0) { return 0; }
-    return _katachi_solid_of(s, _KATACHI_HOLLOW, a, 0, wall, 0.0);
+    return _katachi_solid_of(s, _KATACHI_HOLLOW, solid, 0, wall, 0.0);
 }
 
 # ── moving, painting, copying ───────────────────────────────────────────────────────────────────────────────────────
 
-# Moves solid `i` and all that it is made of. An error code, as for the following.
-fn katachi_solid_move(s: *KatachiSolids, i, x: f64, y: f64, z: f64): i64 {
-    if (_katachi_solid_known(s, i) == 0) { return s.error; }
-    var f: *f64 = _katachi_solid_frame(s, i);
+# Moves `solid` and all that it is made of. An error code, as for the following.
+fn katachi_solid_move(s: *KatachiSolids, solid, x: f64, y: f64, z: f64): i64 {
+    if (_katachi_solid_known(s, solid) == 0) { return s.error; }
+    var f: *f64 = _katachi_solid_frame(s, solid);
     var a: f64 = f[9] + x;
     var b: f64 = f[10] + y;
     var c: f64 = f[11] + z;
@@ -397,15 +397,15 @@ fn katachi_solid_move(s: *KatachiSolids, i, x: f64, y: f64, z: f64): i64 {
 
 # Turns it by `degrees` about an axis through the origin, KATACHI_X, KATACHI_Y or KATACHI_Z: counter-clockwise for
 # someone the axis points at. An error code.
-fn katachi_solid_turn(s: *KatachiSolids, i, axis, degrees: f64): i64 {
-    if (_katachi_solid_known(s, i) == 0) { return s.error; }
+fn katachi_solid_turn(s: *KatachiSolids, solid, axis, degrees: f64): i64 {
+    if (_katachi_solid_known(s, solid) == 0) { return s.error; }
     if (_katachi_near(degrees) == 0 || axis < KATACHI_X || axis > KATACHI_Z) {
         return _katachi_solid_fail(s, KATACHI_ERR_SIZE);
     }
     var sine: f64[1];
     var cosine: f64[1];
     _katachi_sincos(degrees, &sine, &cosine);
-    var f: *f64 = _katachi_solid_frame(s, i);
+    var f: *f64 = _katachi_solid_frame(s, solid);
     var a = (axis + 1) % 3;                          # the turn goes from axis a towards axis b
     var b = (axis + 2) % 3;
     for (var k = 0; k < 4; k = k + 1) {              # the three columns of the turn, and the place
@@ -425,38 +425,38 @@ fn katachi_solid_turn(s: *KatachiSolids, i, axis, degrees: f64): i64 {
 }
 
 # Makes it `times` as large, from the origin. An error code.
-fn katachi_solid_scale(s: *KatachiSolids, i, times: f64): i64 {
-    if (_katachi_solid_known(s, i) == 0) { return s.error; }
-    var f: *f64 = _katachi_solid_frame(s, i);
+fn katachi_solid_scale(s: *KatachiSolids, solid, times: f64): i64 {
+    if (_katachi_solid_known(s, solid) == 0) { return s.error; }
+    var f: *f64 = _katachi_solid_frame(s, solid);
     if (_katachi_solid_length(s, times) == 0 || _katachi_solid_length(s, times * f[12]) == 0) { return s.error; }
     for (var k = 9; k < 13; k = k + 1) { f[k] = f[k] * times; }
     s.stale = 1;
     return KATACHI_ERR_NONE;
 }
 
-# Gives every shape that it is made of the material `id` of the mesh it will become part of. A face has that of the
-# shape whose surface it lies on; in a blend, of the nearer one. 0 is for none. An error code.
-fn katachi_solid_paint(s: *KatachiSolids, i, id): i64 {
-    if (_katachi_solid_known(s, i) == 0) { return s.error; }
-    if (id < 0) { return _katachi_solid_fail(s, KATACHI_ERR_MATERIAL); }
-    var n: *_KatachiNode = _katachi_solid_node(s, i);
-    n.material = id;
-    if (n.a != 0) { katachi_solid_paint(s, n.a, id); }
-    if (n.b != 0) { katachi_solid_paint(s, n.b, id); }
+# Gives every shape that it is made of `material`, one of the mesh it will become part of. A face has that of the shape
+# whose surface it lies on; in a blend, of the nearer one. 0 is for none. An error code.
+fn katachi_solid_paint(s: *KatachiSolids, solid, material): i64 {
+    if (_katachi_solid_known(s, solid) == 0) { return s.error; }
+    if (material < 0) { return _katachi_solid_fail(s, KATACHI_ERR_MATERIAL); }
+    var n: *_KatachiNode = _katachi_solid_node(s, solid);
+    n.material = material;
+    if (n.a != 0) { katachi_solid_paint(s, n.a, material); }
+    if (n.b != 0) { katachi_solid_paint(s, n.b, material); }
     return KATACHI_ERR_NONE;
 }
 
 # Another one like it, in the same place: its number, or 0.
-fn katachi_solid_copy(s: *KatachiSolids, i): i64 {
-    if (_katachi_solid_known(s, i) == 0) { return 0; }
-    var n: *_KatachiNode = _katachi_solid_node(s, i);
+fn katachi_solid_copy(s: *KatachiSolids, solid): i64 {
+    if (_katachi_solid_known(s, solid) == 0) { return 0; }
+    var n: *_KatachiNode = _katachi_solid_node(s, solid);
     var a = 0;
     var b = 0;
     if (n.a != 0) {
         a = katachi_solid_copy(s, n.a);
         if (a == 0) { return 0; }
     }
-    n = _katachi_solid_node(s, i);                   # the records may have moved in memory
+    n = _katachi_solid_node(s, solid);                   # the records may have moved in memory
     if (n.b != 0) {
         b = katachi_solid_copy(s, n.b);
         if (b == 0) { return 0; }
@@ -464,8 +464,8 @@ fn katachi_solid_copy(s: *KatachiSolids, i): i64 {
     var made = _katachi_solid_add(s, 0, 0.0, 0.0, 0.0, 0.0);
     if (made == 0) { return 0; }
     var c: *_KatachiNode = _katachi_solid_node(s, made);
-    memcpy(c, _katachi_solid_node(s, i), sizeof(_KatachiNode));           # an outline is shared
-    memcpy(_katachi_solid_frame(s, made), _katachi_solid_frame(s, i), _KATACHI_FRAME * 8);
+    memcpy(c, _katachi_solid_node(s, solid), sizeof(_KatachiNode));           # an outline is shared
+    memcpy(_katachi_solid_frame(s, made), _katachi_solid_frame(s, solid), _KATACHI_FRAME * 8);
     c.a = a;
     c.b = b;
     c.used = 0;

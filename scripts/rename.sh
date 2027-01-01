@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# rename.sh — brings a project that was written for katachi 0.6.0 or before to the names of 0.7.0.
+# rename.sh — brings a project that was written for katachi 0.8.0 or before to the names of 0.9.0, which stay.
 #
 #   bash scripts/rename.sh FOLDER            # says what it would change
 #   bash scripts/rename.sh FOLDER --write    # changes it
 #
 # It takes programs (.cyr, .tcyr, .bcyr, .fcyr), documents (.md, but no CHANGELOG), and those .cyml and .toml that are
-# lists of steps. lib/, dist/ and build/ are left alone. docs/guides/moving-to-0.6.md and moving-to-0.7.md have the same
-# names for people, and tell what no script can do: the places for that are named at the end.
+# lists of steps. lib/, dist/ and build/ are left alone. docs/guides/moving-to-0.6.md, moving-to-0.7.md and
+# moving-to-0.9.md have the same names for people, and tell what no script can do: the places for that are named at the
+# end. It can be run again and again.
 set -u
 if [ $# -lt 1 ] || [ ! -d "$1" ] || { [ $# -gt 1 ] && [ "$2" != --write ]; }; then
     sed -n '4,5s/^# *//p' "$0" >&2
@@ -39,6 +40,12 @@ KATACHI_TABLE_MOST         KATACHI_MAX_TABLE_TRIANGLES
 KATACHI_LAID               _KATACHI_LAID
 KATACHI_CUT_MORE           _KATACHI_CUT_MORE
 katachi_uv_scale           katachi_uv_size
+katachi_solid_init         katachi_solids_init
+katachi_solid_drop         katachi_solids_drop
+katachi_solid_error        katachi_solids_error
+katachi_set                katachi_param_set
+katachi_slider             katachi_steps_slider
+KATACHI_SOLID              KATACHI_OPAQUE
 "
 # The library's own records: they got the _ that its own functions have.
 INNER="Bake Bevel BevelEnd Box Bridge CallWith Cell Corner Crossed Crossings CutLine Cutter Draft Edges Edit Face Glb Index
@@ -47,6 +54,9 @@ Run RunEnd Scribe Sheet Space Spot Springs Stage State Swaps Tangle Tree Vertex 
 SolidKind Command Laid"
 # Steps that draw an outline.
 PATHS="to|to3|curve|curve3|smooth|hole|rectangle|circle"
+SIDES="FRONT|BACK|LEFT|RIGHT|TOP|BOTTOM"
+# One argument, which may have calls in it.
+ONE="([^,()]|\\([^()]*\\))+"
 
 rules() {
     echo "$NAMES" | while read -r old new; do [ -z "$old" ] || echo "s/\\b$old\\b/$new/g"; done
@@ -56,6 +66,8 @@ rules() {
     echo "s/(do = \\\\?\")($PATHS)(\\\\?\")/\\1path_\\2\\3/g"
     # The number of a face is gone where it meant all of them.
     echo "s/\\b(katachi_uv_(fit|flat)\\([^,()]+, [^,()]+), KATACHI_ALL,/\\1,/g"
+    # The other part comes before its side. Where that is done, no side stands in the third place any more.
+    echo "s/\\b(katachi_place\\()($ONE), ($ONE), (KATACHI_($SIDES)), ($ONE),/\\1\\2, \\4, \\8, \\6,/g"
 }
 
 # A list of steps, entry by entry: what an argument is called depends on the step. Notes stay as they are.
@@ -72,6 +84,8 @@ list_of_steps() {
                 if (slider) { sub(/^least\>/, "low", line[i]); sub(/^most\>/, "high", line[i]) }
                 if (call == "cut") { sub(/^far\>/, "distance", line[i]) }
                 if (call == "reduce") { sub(/^far\>/, "error", line[i]) }
+                if (call == "keep_bent") { sub(/^from\>/, "low", line[i]); sub(/^to\>/, "high", line[i]) }
+                if (call == "seen_from") { sub(/^side\>/, "aside", line[i]) }
                 if (call == "solid_torus") { sub(/^thick\>/, "tube", line[i]) }
                 if (call == "uv_fit" || call == "uv_flat") { if (line[i] ~ /^face *= *-1 *$/) { line[i] = gone } }
                 if (call == "choose_these") {
@@ -100,7 +114,7 @@ rules=$(rules)
 changed=0
 while read -r file; do
     case "/$file" in */lib/* | */dist/* | */build/* | */CHANGELOG.md) continue ;;
-        */moving-to-0.*.md | */0032-*.md | */0037-*.md) continue ;; # they have the old names on purpose
+        */moving-to-0.*.md | */before-the-freeze.md | */0032-*.md | */0037-*.md | */0042-*.md) continue ;; # they have the old names on purpose
     esac
     [ -f "$file" ] && [ ! "$file" -ef "$here" ] || continue
     case "$file" in
@@ -123,6 +137,9 @@ if [ "$changed" != 0 ] && [ -d dist ]; then echo "write the bundles in dist/ aga
 # What a script can't decide: calls that take or return something else now, and the names of arguments in a program.
 {
     files | grep -E '\.(cyr|tcyr|bcyr|fcyr)$' | grep -vE '(^|/)(lib|dist|build)/' | tr '\n' '\0' | xargs -0 -r grep -nHE \
-        'katachi_uv_(fit|flat)\((([^,()]|\([^()]*\))+,){6}|katachi_uv_flat\(([^,()]+,){3}|katachi_(pack|edge_sharp|edge_bend|sight|steps_explain)\(|"(far|thick|edges|least|most)"|"[^"]*\b(far|thick|edges|least|most) = '
+        'katachi_uv_(fit|flat)\((([^,()]|\([^()]*\))+,){6}|katachi_uv_flat\(([^,()]+,){3}|katachi_(pack|edge_sharp|edge_bend|sight|steps_explain)\(|"(far|thick|edges|least|most)"|katachi_(step|change)_set\(.*"(from|to|side)"|"[^"]*\b(far|thick|edges|least|most) = '
+    # One in which no side stands in its new place: nobody can tell whether it is turned around already.
+    files | grep -E '\.(cyr|tcyr|bcyr|fcyr)$' | grep -vE '(^|/)(lib|dist|build)/' | tr '\n' '\0' \
+        | xargs -0 -r grep -nHE '\bkatachi_place\(' | grep -vE "katachi_place\\($ONE, $ONE, $ONE, KATACHI_($SIDES),"
 } | sed 's/^/look at this one: /'
 exit 0

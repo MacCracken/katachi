@@ -29,7 +29,7 @@ fn katachi_params_drop(p: *KatachiParams): i64 {
     return katachi_params_init(p);
 }
 
-# How many parameters there are, and the first thing that went wrong, or KATACHI_ERR_NONE.
+# How many parameters there are.
 #must_use
 fn katachi_params_count(p: *KatachiParams): i64 {
     var b: *KatachiBuf = _katachi_params_list(p);
@@ -37,7 +37,7 @@ fn katachi_params_count(p: *KatachiParams): i64 {
 }
 
 # Parameter `i`, from 0, or 0 when there is none: its name, its range and where it stands, for whoever shows them all.
-# It may be read, and holds until another one is declared. katachi_set changes it.
+# It may be read, and holds until another one is declared. katachi_param_set changes it.
 #must_use
 fn katachi_param_at(p: *KatachiParams, i): *KatachiParam {
     if (i < 0 || i >= katachi_params_count(p)) { return 0; }
@@ -148,7 +148,7 @@ fn _katachi_number_ok(s): i64 {
 
 # Sets a parameter from the text "name=value". An error code; on an error the list is as it was, and not in error
 # itself: the text came from outside.
-fn katachi_set(p: *KatachiParams, text: cstring): i64 {
+fn katachi_param_set(p: *KatachiParams, text: cstring): i64 {
     var n = 0;
     while (load8(text + n) != 0 && load8(text + n) != 61) { n = n + 1; }
     if (load8(text + n) == 0) { return KATACHI_ERR_PARAM_VALUE; }

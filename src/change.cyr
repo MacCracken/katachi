@@ -245,14 +245,14 @@ fn katachi_change_slider(c: *KatachiChange, s: *KatachiSteps, name: cstring, val
     return _katachi_change_end(c, bad, "move ", name, "", "");
 }
 
-# A change that adds a slider, as katachi_slider does. An error code.
+# A change that adds a slider, as katachi_steps_slider does. An error code.
 fn katachi_change_slider_add(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64,
   whole, help: cstring): i64 {
     _katachi_change_new(c, KATACHI_CHANGE_SLIDER_ADD, katachi_params_count(katachi_steps_sliders(s)), 0);
     # It is made in a list of its own, which looks at everything but whether the name is taken.
     var one: KatachiSteps;
     katachi_steps_init(&one);
-    var bad = katachi_slider(&one, name, value, low, high, whole, help);
+    var bad = katachi_steps_slider(&one, name, value, low, high, whole, help);
     if (bad == KATACHI_ERR_NONE) {
         if (_katachi_slider_find(s, name) >= 0) { bad = KATACHI_ERR_PARAM_TWICE; }
     }

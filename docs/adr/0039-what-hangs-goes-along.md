@@ -31,6 +31,8 @@ A third one came with it: a list of steps knows no sizes, so a lamp on a table n
 - **Negative** — who draws a file has to follow its nodes. soorat 2.1.0's `sr_load_gltf_meshes` doesn't: with it, use models without pivots and with nothing that hangs, or go through the nodes as kiran does.
 - **Negative** — a vertex is the sum of two rounded numbers, so a wheel can be off by a last digit of an f32. That is less than a thousandth of a millimetre on a model of a few metres, and shows only where two parts share a seam. Join
   those, or let neither have a pivot.
+- **Negative** — a model whose vertices follow bones has neither pivots nor children in the file (since 0.9.0). glTF takes no notice of where the node of such a mesh is, so a part with a pivot was drawn in the wrong place, by the pivot's
+  distance from the origin.
 - **Neutral** — there are no turned or scaled nodes. Parts are written as they stand, and only a game turns them.
 
 ## Alternatives considered

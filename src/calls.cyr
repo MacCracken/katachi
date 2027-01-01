@@ -8,6 +8,7 @@
 #     m, s        the mesh, and the solids: these are given by who runs the steps
 #     n, w        a number, and a whole one; with a digit behind it, that is what it is when the step doesn't say it
 #     b, c, t     yes or no, a color, and the path of a file
+#     text        a text for people
 #     1x/y        one of these words, numbered from 1 on
 #     nn, ww, #   numbers, whole numbers, and how many there were
 #     n3          three numbers
@@ -21,7 +22,7 @@
 #     =           the name of a new one, which the function returns and hasn't heard of
 #     ?           may be left out
 
-# What an argument is.
+# What an argument is. Codes are append-only.
 enum KatachiArgKind {
     KATACHI_ARG_NONE = 0;
     KATACHI_ARG_NUMBER = 1;
@@ -33,14 +34,15 @@ enum KatachiArgKind {
     KATACHI_ARG_NUMBERS = 7;
     KATACHI_ARG_WHOLES = 8;
     KATACHI_ARG_PATHS = 9;
-    KATACHI_ARG_PART = 10;                           # from here on, the name of a thing
+    KATACHI_ARG_PART = 10;                           # from here to KATACHI_ARG_SOLID, the name of a thing
     KATACHI_ARG_MATERIAL = 11;
     KATACHI_ARG_CHOICE = 12;
     KATACHI_ARG_PATH = 13;
     KATACHI_ARG_SOLID = 14;
-    _KATACHI_ARG_MESH = 15;                          # and these three aren't in a step
-    _KATACHI_ARG_SOLIDS = 16;
-    _KATACHI_ARG_MANY = 17;
+    KATACHI_ARG_TEXT = 15;                           # for people
+    _KATACHI_ARG_MESH = 101;                         # and these three aren't in a step
+    _KATACHI_ARG_SOLIDS = 102;
+    _KATACHI_ARG_MANY = 103;
 }
 
 # An argument. key: what it is called, in up to 15 letters. makes: 1 when it names something new, given: 0 when the
@@ -116,7 +118,7 @@ fn _katachi_calls_edits(): i64 {
     _katachi_call("scale", "m part:part x:n1 y:n1 z:n1", &katachi_scale);
     _katachi_call("pivot", "m part:part x:n0 y:n0 z:n0", &katachi_pivot);
     _katachi_call("hang", "m part:part on:part?", &katachi_hang);
-    _katachi_call("place", "m part:part side:1front/back/left/right/top/bottom other:part gap:n0", &katachi_place);
+    _katachi_call("place", "m part:part other:part side:1front/back/left/right/top/bottom gap:n0", &katachi_place);
     _katachi_call("center", "m part:part other:part axis:0x/y/z", &katachi_center);
     _katachi_call("vertex_to", "m part:part vertex:w x:n0 y:n0 z:n0", &katachi_vertex_to);
     _katachi_call("choose_faces", "m part:part name:choice+", &katachi_choose_faces);
@@ -131,7 +133,7 @@ fn _katachi_calls_edits(): i64 {
       &katachi_choose_these);
     _katachi_call("keep_looking", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_looking);
     _katachi_call("keep_running", "m choice:choice x:n0 y:n0 z:n0 degrees:n", &katachi_keep_running);
-    _katachi_call("keep_bent", "m choice:choice from:n to:n", &katachi_keep_bent);
+    _katachi_call("keep_bent", "m choice:choice low:n high:n", &katachi_keep_bent);
     _katachi_call("keep_open", "m choice:choice", &katachi_keep_open);
     _katachi_call("keep_within", "m choice:choice low:n3 high:n3", &katachi_keep_within);
     _katachi_call("keep_farthest", "m choice:choice x:n0 y:n0 z:n0", &katachi_keep_farthest);
@@ -191,9 +193,10 @@ fn _katachi_calls_looks(): i64 {
     _katachi_call("light_sky", "m part:part bright:n far:n rays:w", &katachi_light_sky);
     _katachi_call("light_sun", "m part:part bright:n x:n0 y:n0 z:n0", &katachi_light_sun);
     _katachi_call("budget", "m triangles:w", &katachi_budget);
+    _katachi_call("refuse", "m why:text", &katachi_refuse);
     _katachi_call("apart", "m part:part", &katachi_apart);
     _katachi_call("thinnest", "m part:part least:n", &katachi_thinnest);
-    _katachi_call("seen_from", "m from:1front/back/left/right distance:n side:n0 low:n0 high:n0", &katachi_seen_from);
+    _katachi_call("seen_from", "m from:1front/back/left/right distance:n aside:n0 low:n0 high:n0", &katachi_seen_from);
     _katachi_call("table_units", "m step:n texels:w", &katachi_table_units);
     return _katachi_call("instead", "m part:part other:part", &katachi_instead);
 }
@@ -279,6 +282,7 @@ fn _katachi_arg_next(p, a: *KatachiArg): i64 {
     elif (_katachi_kind_is(p, "solid") == 1) { a.kind = KATACHI_ARG_SOLID; }
     elif (_katachi_kind_is(p, "nn") == 1) { a.kind = KATACHI_ARG_NUMBERS; }
     elif (_katachi_kind_is(p, "ww") == 1) { a.kind = KATACHI_ARG_WHOLES; }
+    elif (_katachi_kind_is(p, "text") == 1) { a.kind = KATACHI_ARG_TEXT; }
     elif (first == 110) { a.kind = KATACHI_ARG_NUMBER; }
     elif (first == 119) { a.kind = KATACHI_ARG_WHOLE; }
     elif (first == 98) { a.kind = KATACHI_ARG_YES; }

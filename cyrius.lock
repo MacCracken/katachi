@@ -1,12 +1,12 @@
 commit	9cca9fff2ed5d7a924b2617830f6999640f25ee2	abaco	https://github.com/MacCracken/abaco.git	2.11.0
 commit	a74dbdf78048ddc53f75337f67fde7157a0b15d5	chitra	https://github.com/MacCracken/chitra.git	1.4.2
-commit	4b40cacf67983dd81f7924e778f89d68f6d5d1ac	hisab	https://github.com/MacCracken/hisab.git	3.6.0
+commit	a8e1866020f2392235f711f52c7762b0ff7071f5	hisab	https://github.com/MacCracken/hisab.git	3.6.2
 commit	e175547e2b8ceb80739cb3ac4ad7c7236a669213	kashi	https://github.com/MacCracken/kashi.git	1.5.0
 commit	52aabcc2bba210e60900ee3171597b879080fdf2	mabda	https://github.com/MacCracken/mabda.git	4.5.4
 commit	0b4fd51027a0ffb32461a148753e18a7a81cddab	muharrir	https://github.com/MacCracken/muharrir.git	0.24.1
 commit	c1ae704964d491628447ac37af65649a827a1726	sankoch	https://github.com/MacCracken/sankoch.git	2.10.2
-commit	25773d1705e3fd8e2019bf8232b52e2fb2008040	soorat	https://github.com/MacCracken/soorat.git	2.1.0
-commit	25773d1705e3fd8e2019bf8232b52e2fb2008040	soorat-gpu	https://github.com/MacCracken/soorat.git	2.1.0
+commit	53bd2b9317b2863aff9f84af7487e841f7d233ef	soorat	https://github.com/MacCracken/soorat.git	2.4.1
+commit	53bd2b9317b2863aff9f84af7487e841f7d233ef	soorat-gpu	https://github.com/MacCracken/soorat.git	2.4.1
 1bba0e29f9cf9cacf2b217c63e386aafbe0c73362e78a5c475cd0235e0ca4e13  lib/abaco.cyr
 fa27785c5bd852b58a8194d8270d66595668fb48ef31ed9e5bdca903f6e3e474  lib/alloc.cyr
 f952980af337ed029e5845c133be16e808c8f9c1bdd30314eda097ddc6044649  lib/alloc_agnos.cyr
@@ -34,7 +34,7 @@ e61b76c76eb5e4809be34edfb16ebd34126b7beaad312c3c3250e8689da2222c  lib/dynlib.cyr
 08461cf34dbae663933680c27da098dc7fffcdb2979af3c9d9639e03972995e2  lib/ganita.cyr
 a5f3b4bb3b70c7c988964682c18bfc9ddde045a7b4e430e3a6cf2223d07949d0  lib/hashmap.cyr
 fec918f10da3d3614fd0797a6ad35cd00165247f1344826c7c5ea358fb66d65a  lib/hashseed.cyr
-70ebf3fd31abeffa694ef6ea2ba2bf7e6e708eeae968c26ec5ab3f35ee180983  lib/hisab.cyr
+22c010477aa991784926e25a35b478401d8f8f7714b7f47f025bd72f2e6df39c  lib/hisab.cyr
 2e5fb35b7e735d97ee129bb5904fe722378b59a4a5a138022d9f27f16fa9af03  lib/http.cyr
 f7a1e1c439d65f16083216151eeea6fb0a69069ef2c1d622dac9a1723e3bc17b  lib/io.cyr
 523d7ed98e9e9d30221809ef2d90d8677c1076828b632549ff2f864175736e93  lib/kashi.cyr
@@ -49,8 +49,8 @@ e66e0d3c1886cfc2b56551f8a7530a7a88647e3d0bc787c56974420259d903af  lib/result.cyr
 55e87116852324fb2d01db9d3b557f6576225959b3762a8d19f1a6e20c108ca5  lib/sakshi.cyr
 aa4cbf17424eb93299ef74ddbb6a136ef513f2252ff4832c20e3ef84f030fd0a  lib/sankoch-zlib.cyr
 e544c6dbc67c9a23b2bb1848a7faaa4fc63c90154e3f10b9982f7431357da522  lib/slice.cyr
-8a57cd0a551c1b91465efb8c85928860f1bb1be755ede9dca8331cdfeac67aa6  lib/soorat-gltf.cyr
-2fb362aef05bc7cb7aeda1d6b1496a7c36a5a573dc8b78e00df8c7832844e277  lib/soorat-gpu-gltf.cyr
+8c2250c6ab9656cdedddaca5cb86ceda7980f38c985c298ddb0b0bd87fc06bec  lib/soorat-gltf.cyr
+8546d6cc03c04dbba962f35dc109b684feb66be7d4e5c40071d565598819e5bb  lib/soorat-gpu-gltf.cyr
 34bfaa647ae6cc47313c5e6e7939ea3cb16c164dbcf373bec822fa6b9dd7be79  lib/sort.cyr
 7880134d88fee3b04f697dfda6adf239cf954cfd09bcec15bbe6bff9db71c51d  lib/str.cyr
 9a5f2dd92226a6cd311e8381e1e31cc969f07d2eb8a49dd23e82d00dcbde484b  lib/string.cyr

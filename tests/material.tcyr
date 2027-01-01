@@ -52,7 +52,7 @@ fn main() {
     assert_eq(f.material * 10 + g.material, 11, "all of them");
 
     test_group("glass, holes and glow");
-    assert(x.surface == KATACHI_SOLID && x.opacity == 1.0 && x.glow == 0.0, "a material is solid, and dark by itself");
+    assert(x.surface == KATACHI_OPAQUE && x.opacity == 1.0 && x.glow == 0.0, "a material is solid, and dark by itself");
     assert_eq(katachi_see_through(&m, red, 0.25), KATACHI_ERR_NONE, "a quarter of what is behind it is hidden");
     assert(x.surface == KATACHI_GLASS && x.opacity == 0.25, "...as glass");
     assert_eq(katachi_holes(&m, red, 0.5), KATACHI_ERR_NONE, "holes instead");
@@ -60,7 +60,7 @@ fn main() {
     assert_eq(katachi_glow(&m, red, 0xFF8000, 3.0), KATACHI_ERR_NONE, "embers");
     assert(x.glow == 3.0 && x.glow_red == 1.0 && close(x.glow_green, 0.21586050011389915, 1) == 1 && x.glow_blue == 0.0,
       "three times as bright as the color");
-    assert(y.surface == KATACHI_SOLID && y.glow == 0.0, "the other material is what it was");
+    assert(y.surface == KATACHI_OPAQUE && y.glow == 0.0, "the other material is what it was");
     for (var i = 0; i < 11; i = i + 1) {
         var none: f64 = 0.0;
         none = none / none;

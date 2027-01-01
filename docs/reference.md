@@ -5,7 +5,8 @@ model](guides/writing-a-model.md) and [writing a program around katachi](guides/
 
 - **An error code** is `KATACHI_ERR_NONE` (0) or what went wrong. A mesh, a list, an outline and a set of solids each keep their first error, and later calls do nothing then. A call that fails changes nothing.
 - **A part** is a number from 1 on, or `KATACHI_ALL` where a comment says so. Faces, corners and vertices are counted from 0.
-- **`do = "…"`** is how a list of steps names the call. It takes what the call takes, by the same names ([lists](guides/writing-a-frontend.md#a-model-as-a-list-of-steps)).
+- **`do = "…"`** is how a list of steps names the call. It takes what the call takes, by the same names ([lists](guides/writing-a-frontend.md#a-model-as-a-list-of-steps)). What is a record here, such as an outline or a choice, has a
+  name there: `path`, `choice`, or `name` for a new one.
 - **`KatachiBuf`** is a block of memory that grows: `ptr`, and `len` things in it.
 
 ## error
@@ -47,6 +48,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_FORMULA = 29;        # a formula that can't be worked out
     KATACHI_ERR_STEPS_FILE = 30;     # a file of steps that isn't one
     KATACHI_ERR_READ = 31;           # a file that can't be read
+    KATACHI_ERR_REFUSED = 32;        # the model's program says that it can't be made (katachi_refuse)
 }
 ```
 
@@ -85,7 +87,7 @@ Makes `p` an empty path. Call it on a new record before anything else.
 Frees what `p` holds and makes it empty, its error gone.
 
 ### `fn katachi_path_points(p: *KatachiPath): i64`
-How many points there are, and the first thing that went wrong, or KATACHI_ERR_NONE.
+How many points there are.
 
 ### `fn katachi_path_error(p: *KatachiPath): i64`
 The first thing that went wrong with the outline, or KATACHI_ERR_NONE.
@@ -177,10 +179,18 @@ Frees everything `m` holds and makes it empty, its error gone.
 The first thing that went wrong with `m`, or KATACHI_ERR_NONE.
 
 ### `fn katachi_error_part(m: *KatachiMesh): i64`
-The part where it went wrong, or 0, and the number of the face in that part, or -1.
+The part where it went wrong, or 0.
 
 ### `fn katachi_error_face(m: *KatachiMesh): i64`
 The number of the face where it went wrong, in its part, or -1.
+
+### `fn katachi_refuse(m: *KatachiMesh, why: cstring): i64`
+`do = "refuse"`
+
+Says that the model can't be made, and why: for a program whose parameters don't go together, or a library whose share
+of the model has failed. `why` is for people, without a full stop, and is copied; or it is 0. From then on it is like
+any error: nothing more is made or written, and katachi_error_about has the text. One that is there already stays. An
+error code.
 
 ### `fn katachi_parts(m: *KatachiMesh): i64`
 How many parts were made: the highest number that one has. A part that was taken away is among them and has no name,
@@ -205,22 +215,22 @@ Begins a new part called `name`: its number, or 0. Vertices and faces go to the 
 
 Adds a vertex to the last part: its number there, or -1.
 
-### `fn katachi_face(m: *KatachiMesh, ids, n): i64`
+### `fn katachi_face(m: *KatachiMesh, vertices, n): i64`
 `do = "face"`
 
-Adds a face to the last part. `ids` points to `n` words, the numbers of its vertices counter-clockwise seen from
+Adds a face to the last part. `vertices` points to `n` words, the numbers of its vertices counter-clockwise seen from
 outside, no vertex twice. Its number in the part, or -1. Its edges are smooth until they are marked.
 
-### `fn katachi_uv(m: *KatachiMesh, k, u: f64, v: f64): i64`
+### `fn katachi_uv(m: *KatachiMesh, corner, u: f64, v: f64): i64`
 `do = "uv"`
 
-Puts corner `k` of the face made last at (u, v) in the texture: u to the right, v down, 0 to 1 across it. An error
+Puts this `corner` of the face made last at (u, v) in the texture: u to the right, v down, 0 to 1 across it. An error
 code.
 
-### `fn katachi_sharp(m: *KatachiMesh, k): i64`
+### `fn katachi_sharp(m: *KatachiMesh, corner): i64`
 `do = "sharp"`
 
-Marks the edge from corner `k` of the face made last to its next corner as sharp: the light breaks there. An error
+Marks the edge from this `corner` of the face made last to its next one as sharp: the light breaks there. An error
 code.
 
 ## material
@@ -230,7 +240,7 @@ What a surface looks like: a color, whether it is metal, and how rough it is.
 ```cyrius
 # What can be seen through a surface.
 enum KatachiSurface {
-    KATACHI_SOLID = 0;               # nothing
+    KATACHI_OPAQUE = 0;               # nothing
     KATACHI_HOLES = 1;               # what is behind its holes: where the color map has little alpha
     KATACHI_GLASS = 2;               # what is behind it, more or less
 }
@@ -262,39 +272,39 @@ The first material of the mesh that is called `name`, or 0.
 Adds a material: its number, or 0. `rgb` is 0xRRGGBB. `metal` is 0 for paint, wood or stone and 1 for bare metal.
 `rough` goes from 0, a mirror, to 1, chalk.
 
-### `fn katachi_two_sided(m: *KatachiMesh, id): i64`
+### `fn katachi_two_sided(m: *KatachiMesh, material): i64`
 `do = "two_sided"`
 
-Lets material `id` be seen from both sides: for a leaf, a flag or a ground without an underside. Its faces need no
+Lets `material` be seen from both sides: for a leaf, a flag or a ground without an underside. Its faces need no
 neighbours, so an open edge is not a mistake there. An error code.
 
-### `fn katachi_see_through(m: *KatachiMesh, id, opacity: f64): i64`
+### `fn katachi_see_through(m: *KatachiMesh, material, opacity: f64): i64`
 `do = "see_through"`
 
-Lets what is behind material `id` be seen through it. `opacity` is how much of that it hides: 0.2 for a window, 0.6
+Lets what is behind `material` be seen through it. `opacity` is how much of that it hides: 0.2 for a window, 0.6
 for dark glass. The alpha of a color map is multiplied with it, so 1 leaves it to the picture. Without this call that
 alpha means nothing. An error code.
 
-### `fn katachi_holes(m: *KatachiMesh, id, limit: f64): i64`
+### `fn katachi_holes(m: *KatachiMesh, material, limit: f64): i64`
 `do = "holes"`
 
-Gives material `id` holes where the alpha of its color map is less than `limit`, and makes it solid elsewhere: for
+Gives `material` holes where the alpha of its color map is less than `limit`, and makes it solid elsewhere: for
 leaves, a fence or a net on flat faces. 0.5 suits most pictures. Such a surface is mostly two-sided as well. An error
 code.
 
-### `fn katachi_glow(m: *KatachiMesh, id, rgb, strength: f64): i64`
+### `fn katachi_glow(m: *KatachiMesh, material, rgb, strength: f64): i64`
 `do = "glow"`
 
-Lets material `id` glow in the color `rgb`, 0xRRGGBB, whatever light falls on it: a lamp, a screen, embers. `strength`
+Lets `material` glow in the color `rgb`, 0xRRGGBB, whatever light falls on it: a lamp, a screen, embers. `strength`
 is how bright: with 1 it looks as the color does in full light, and more makes it brighter than white paper. It lights
 nothing around it; that is a light's work, in the program that shows the model. A glow map is multiplied with it. An
 error code.
 
-### `fn katachi_paint(m: *KatachiMesh, part, id): i64`
+### `fn katachi_paint(m: *KatachiMesh, part, material): i64`
 `do = "paint"`
 
-Gives every face of `part`, or of KATACHI_ALL, the material `id`. Faces without one are written in plain light grey.
-An error code.
+Gives every face of `part`, or of KATACHI_ALL, this `material`. Faces without one are written in plain light grey. An
+error code.
 
 ## image
 
@@ -332,15 +342,15 @@ How many different pictures the mesh has.
 ### `fn katachi_image_at(m: *KatachiMesh, id): *KatachiImage`
 Picture `id`, from 1, or 0 when there is none. It may be read, and holds until the mesh gets another one.
 
-### `fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64`
-Gives material `id` the PNG or JPEG in the `len` bytes at `bytes` as its map `map`, a KatachiMap; they are copied. The
+### `fn katachi_map(m: *KatachiMesh, material, map, bytes, len): i64`
+Gives `material` the PNG or JPEG in the `len` bytes at `bytes` as its map `map`, a KatachiMap; they are copied. The
 material's own color, metal, roughness and glow multiply what the maps say, so 0xFFFFFF, 1.0 and 1.0 show them as they
 are. A glow map makes the material glow as it says, unless katachi_glow has said something else. An error code.
 
-### `fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64`
+### `fn katachi_map_file(m: *KatachiMesh, material, map, file: cstring): i64`
 `do = "map_file"`
 
-The same with the file `path`. It is looked for from the folder that katachi_images_in named, or else from the one
+The same with the file `file`. It is looked for from the folder that katachi_images_in named, or else from the one
 where the program was started. When it can't be used, katachi_error_about names it.
 
 ### `fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64`
@@ -348,8 +358,8 @@ Says from which folder katachi_map_file looks for its files. The text has to sta
 from --images.
 
 ### `fn katachi_error_about(m: *KatachiMesh): cstring`
-What the error is about: the path of the picture that couldn't be used, or the step of a list that failed; or 0. The
-mesh keeps it.
+What the error is about: the path of the picture that couldn't be used, the step of a list that failed, or what
+katachi_refuse was told; or 0. The mesh keeps it.
 
 ## move
 
@@ -410,7 +420,7 @@ hangs on the part doesn't count. 1, or 0 when there is no such part or it has no
 How many cubic metres `part` holds, at `out`: for a weight, say. 1, or 0 when there is no such part, or it isn't
 closed: every edge has to have two faces. Memory that is refused is 0, too. A part that is inside out has less than 0.
 
-### `fn katachi_place(m: *KatachiMesh, part, side, other, gap: f64): i64`
+### `fn katachi_place(m: *KatachiMesh, part, other, side, gap: f64): i64`
 `do = "place"`
 
 Moves `part`, with all that hangs on it, straight up, down or sideways until it stands on that side of `other`:
@@ -709,11 +719,11 @@ nowhere, so they go. An error code.
 
 Keeps the edges that run along the direction (x, y, z), to either side, or off it by `degrees` at most. An error code.
 
-### `fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, from: f64, to: f64): i64`
+### `fn katachi_keep_bent(m: *KatachiMesh, c: *KatachiChoice, low: f64, high: f64): i64`
 `do = "keep_bent"`
 
-Keeps the edges at which the surface bends by `from` to `to` degrees: 0 is flat, 90 the edge of a box, and below 0 are
-inner corners. Edges that don't have two faces go. An error code.
+Keeps the edges at which the surface bends by `low` to `high` degrees: 0 is flat, 90 the edge of a box, and below 0
+are inner corners. Edges that don't have two faces go. An error code.
 
 ### `fn katachi_keep_open(m: *KatachiMesh, c: *KatachiChoice): i64`
 `do = "keep_open"`
@@ -755,10 +765,10 @@ there, so a large number takes all that hangs together. An error code.
 Takes the outermost ones out of the choice, `times` times: those that touch one which isn't chosen, as above. An error
 code.
 
-### `fn katachi_paint_chosen(m: *KatachiMesh, c: *KatachiChoice, id): i64`
+### `fn katachi_paint_chosen(m: *KatachiMesh, c: *KatachiChoice, material): i64`
 `do = "paint_chosen"`
 
-Gives the chosen faces the material `id`. An error code.
+Gives the chosen faces this `material`. An error code.
 
 ### `fn katachi_sharpen_chosen(m: *KatachiMesh, c: *KatachiChoice): i64`
 `do = "sharpen_chosen"`
@@ -1024,10 +1034,10 @@ over the surface has no outside any more, and katachi_check says so. The faces k
 
 Joining two openings of a part with walls: a tunnel, a handle, a sleeve between two pipes.
 
-### `fn katachi_bridge(m: *KatachiMesh, a: *KatachiChoice, b: *KatachiChoice, made: *KatachiChoice): i64`
+### `fn katachi_bridge(m: *KatachiMesh, from: *KatachiChoice, to: *KatachiChoice, made: *KatachiChoice): i64`
 `do = "bridge"`
 
-Joins two openings of a part with walls, one for each edge. `a` and `b` are each a choice of the edges around an
+Joins two openings of a part with walls, one for each edge. `from` and `to` are each a choice of the edges around an
 opening, or of the faces that close it, which go away. Both have as many edges. Of all ways to join their corners the
 shortest is taken. `made` is a new record that will name the walls, to be freed with katachi_choice_drop, or 0.
 
@@ -1035,8 +1045,8 @@ Two sides of a box give a tunnel through it, and two faces that look at each oth
 from the faces around the first opening, with their material and their texture folded over. What was round stays
 round.
 
-Without faces that go away every number stays, and the walls come last. Else those behind them move up, and `a` and
-`b` are good for nothing afterwards.
+Without faces that go away every number stays, and the walls come last. Else those behind them move up, and `from`
+and `to` are good for nothing afterwards.
 
 KATACHI_ERR_OUTLINE when the edges are no opening, which means open edges that go around once; KATACHI_ERR_COUNT when
 one has more of them than the other; KATACHI_ERR_FOLD when the openings touch, when a wall would lie on a face or be
@@ -1164,7 +1174,8 @@ holds is counted in `told`, unless that is 0. An error code; on an error `out` i
 
 ### `fn katachi_glb_with(m: *KatachiMesh, out: *KatachiBuf, told: *KatachiSummary, extras: *KatachiExtra, count): i64`
 The same, and every vertex carries the `count` things at `extras` into the file. They are read here and not kept. What
-they mean is the caller's business, and so is a number that glTF doesn't allow for a name of its own.
+they mean is the caller's business, and so is a number that glTF doesn't allow for a name of its own. With JOINTS_0
+among them no part has a pivot in the file or hangs on another one: the bones say where everything is.
 
 ### `fn katachi_save(m: *KatachiMesh, path: cstring, told: *KatachiSummary): i64`
 Writes `m` to the file `path`. The file is replaced whole or not at all. An error code.
@@ -1193,11 +1204,11 @@ const KATACHI_MAX_TABLE_TRIANGLES = 512;                      # the most triangl
 struct KatachiTable { triangles; most; }
 ```
 
-### `fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, side: f64, low: f64, high: f64): i64`
+### `fn katachi_seen_from(m: *KatachiMesh, from, distance: f64, aside: f64, low: f64, high: f64): i64`
 `do = "seen_from"`
 
 Says where a table's viewer stands: on one side of the model, KATACHI_FRONT, KATACHI_BACK, KATACHI_LEFT or
-KATACHI_RIGHT, `distance` from the origin, up to `side` further left or right, and from `low` to `high` above it. An
+KATACHI_RIGHT, `distance` from the origin, up to `aside` further left or right, and from `low` to `high` above it. An
 error code.
 
 ### `fn katachi_table_units(m: *KatachiMesh, step: f64, texels): i64`
@@ -1237,13 +1248,14 @@ enum KatachiProblemKind {
     KATACHI_REFUSED = 9;
     KATACHI_SELF_OVERLAP = 10;
     KATACHI_THIN_PART = 11;
+    KATACHI_TOO_LARGE = 12;          # only from the tool: katachi check FILE --for kiran
 }
 ```
 
 ```cyrius
 # part: from 1, or 0; face: its number in the part, or -1; error: for KATACHI_BAD_NUMBER and KATACHI_REFUSED the
-# mesh's.
-struct KatachiProblem { kind; part; face; x: f64; y: f64; z: f64; error; }
+# mesh's; about: a text that says more, or 0. For these two it is katachi_error_about's, which the mesh keeps.
+struct KatachiProblem { kind; part; face; x: f64; y: f64; z: f64; error; about; }
 ```
 
 ```cyrius
@@ -1504,11 +1516,11 @@ Makes `p` an empty list. Call it on a new record before anything else.
 Frees what `p` holds and makes it empty. Names and help are the caller's own texts and stay.
 
 ### `fn katachi_params_count(p: *KatachiParams): i64`
-How many parameters there are, and the first thing that went wrong, or KATACHI_ERR_NONE.
+How many parameters there are.
 
 ### `fn katachi_param_at(p: *KatachiParams, i): *KatachiParam`
 Parameter `i`, from 0, or 0 when there is none: its name, its range and where it stands, for whoever shows them all.
-It may be read, and holds until another one is declared. katachi_set changes it.
+It may be read, and holds until another one is declared. katachi_param_set changes it.
 
 ### `fn katachi_params_error(p: *KatachiParams): i64`
 The first thing that went wrong with the list, or KATACHI_ERR_NONE.
@@ -1526,7 +1538,7 @@ The value of parameter `name`. One that was never declared gives 0 and is an err
 ### `fn katachi_param_whole(p: *KatachiParams, name: cstring): i64`
 The same as an integer, for a parameter declared with katachi_whole.
 
-### `fn katachi_set(p: *KatachiParams, text: cstring): i64`
+### `fn katachi_param_set(p: *KatachiParams, text: cstring): i64`
 Sets a parameter from the text "name=value". An error code; on an error the list is as it was, and not in error
 itself: the text came from outside.
 
@@ -1551,13 +1563,13 @@ const KATACHI_MAX_SOLIDS = 4096;                     # in one record
 struct KatachiSolids { nodes: KatachiBuf; frames: KatachiBuf; lines: KatachiBuf; error; stale; }
 ```
 
-### `fn katachi_solid_init(s: *KatachiSolids): i64`
+### `fn katachi_solids_init(s: *KatachiSolids): i64`
 Makes `s` an empty record. Call it on a new one before anything else.
 
-### `fn katachi_solid_drop(s: *KatachiSolids): i64`
+### `fn katachi_solids_drop(s: *KatachiSolids): i64`
 Frees what `s` holds and makes it empty, its error gone.
 
-### `fn katachi_solid_error(s: *KatachiSolids): i64`
+### `fn katachi_solids_error(s: *KatachiSolids): i64`
 The first thing that went wrong, or KATACHI_ERR_NONE.
 
 ### `fn katachi_solid_sphere(s: *KatachiSolids, radius: f64): i64`
@@ -1617,41 +1629,41 @@ before the edge, and adds up to a quarter of that. Its number, or 0.
 
 What is in `a` and in `b`. `soft` takes the edge off that comes of it. Its number, or 0.
 
-### `fn katachi_solid_grow(s: *KatachiSolids, a, by: f64): i64`
+### `fn katachi_solid_grow(s: *KatachiSolids, solid, by: f64): i64`
 `do = "solid_grow"`
 
-`a` with everything that is nearer than `by` metres: its edges become round. Less than 0 takes as much away, and edges
-stay sharp. For shapes and what was joined of them that is exact. After a cut its sharp edges stay sharp. Its number,
-or 0.
+`solid` with everything that is nearer than `by` metres: its edges become round. Less than 0 takes as much away, and
+edges stay sharp. For shapes and what was joined of them that is exact. After a cut its sharp edges stay sharp. Its
+number, or 0.
 
-### `fn katachi_solid_hollow(s: *KatachiSolids, a, wall: f64): i64`
+### `fn katachi_solid_hollow(s: *KatachiSolids, solid, wall: f64): i64`
 `do = "solid_hollow"`
 
-Only the outermost `wall` metres of `a`. There is no way in before something cuts it open. Its number, or 0.
+Only the outermost `wall` metres of `solid`. There is no way in before something cuts it open. Its number, or 0.
 
-### `fn katachi_solid_move(s: *KatachiSolids, i, x: f64, y: f64, z: f64): i64`
+### `fn katachi_solid_move(s: *KatachiSolids, solid, x: f64, y: f64, z: f64): i64`
 `do = "solid_move"`
 
-Moves solid `i` and all that it is made of. An error code, as for the following.
+Moves `solid` and all that it is made of. An error code, as for the following.
 
-### `fn katachi_solid_turn(s: *KatachiSolids, i, axis, degrees: f64): i64`
+### `fn katachi_solid_turn(s: *KatachiSolids, solid, axis, degrees: f64): i64`
 `do = "solid_turn"`
 
 Turns it by `degrees` about an axis through the origin, KATACHI_X, KATACHI_Y or KATACHI_Z: counter-clockwise for
 someone the axis points at. An error code.
 
-### `fn katachi_solid_scale(s: *KatachiSolids, i, times: f64): i64`
+### `fn katachi_solid_scale(s: *KatachiSolids, solid, times: f64): i64`
 `do = "solid_scale"`
 
 Makes it `times` as large, from the origin. An error code.
 
-### `fn katachi_solid_paint(s: *KatachiSolids, i, id): i64`
+### `fn katachi_solid_paint(s: *KatachiSolids, solid, material): i64`
 `do = "solid_paint"`
 
-Gives every shape that it is made of the material `id` of the mesh it will become part of. A face has that of the
-shape whose surface it lies on; in a blend, of the nearer one. 0 is for none. An error code.
+Gives every shape that it is made of `material`, one of the mesh it will become part of. A face has that of the shape
+whose surface it lies on; in a blend, of the nearer one. 0 is for none. An error code.
 
-### `fn katachi_solid_copy(s: *KatachiSolids, i): i64`
+### `fn katachi_solid_copy(s: *KatachiSolids, solid): i64`
 `do = "solid_copy"`
 
 Another one like it, in the same place: its number, or 0.
@@ -1660,8 +1672,8 @@ Another one like it, in the same place: its number, or 0.
 
 How far a place in space is from a solid, less than 0 inside, and what decides about it there.
 
-### `fn katachi_solid_distance(s: *KatachiSolids, i, x: f64, y: f64, z: f64): f64`
-How far (x, y, z) is from solid `i`, less than 0 inside of it. For shapes, and what is joined of them outside, that is
+### `fn katachi_solid_distance(s: *KatachiSolids, solid, x: f64, y: f64, z: f64): f64`
+How far (x, y, z) is from `solid`, less than 0 inside of it. For shapes, and what is joined of them outside, that is
 the exact distance; for the rest it is no more than that. When there is no such solid, it is as far away as can be.
 
 ## mesher
@@ -1672,10 +1684,10 @@ Turning a solid into a part with faces.
 const KATACHI_MAX_CELLS = 1024;                      # along the longest side of a solid
 ```
 
-### `fn katachi_solid_mesh(m: *KatachiMesh, name: cstring, s: *KatachiSolids, i, cell: f64): i64`
+### `fn katachi_solid_mesh(m: *KatachiMesh, name: cstring, s: *KatachiSolids, solid, cell: f64): i64`
 `do = "solid_mesh"`
 
-Makes solid `i` of `s` a new part, where it stands: its number, or 0. `cell` is how large the cells are in metres.
+Makes `solid`, one of `s`, a new part, where it stands: its number, or 0. `cell` is how large the cells are in metres.
 What is at least twice as thick holds together; what is thinner can break up or be missed. KATACHI_ERR_COUNT when
 there would be more than KATACHI_MAX_CELLS along one side, and KATACHI_ERR_SOLID when there is no such solid, or
 nothing is left of it.
@@ -1685,7 +1697,7 @@ nothing is left of it.
 The library's calls as a table: what each is named, what it takes, and what kind of thing each of that is. Steps (src/step.cyr) are checked, run, saved and written as a program by it, and a frontend can build a panel for any of them.
 
 ```cyrius
-# What an argument is.
+# What an argument is. Codes are append-only.
 enum KatachiArgKind {
     KATACHI_ARG_NONE = 0;
     KATACHI_ARG_NUMBER = 1;
@@ -1697,14 +1709,15 @@ enum KatachiArgKind {
     KATACHI_ARG_NUMBERS = 7;
     KATACHI_ARG_WHOLES = 8;
     KATACHI_ARG_PATHS = 9;
-    KATACHI_ARG_PART = 10;                           # from here on, the name of a thing
+    KATACHI_ARG_PART = 10;                           # from here to KATACHI_ARG_SOLID, the name of a thing
     KATACHI_ARG_MATERIAL = 11;
     KATACHI_ARG_CHOICE = 12;
     KATACHI_ARG_PATH = 13;
     KATACHI_ARG_SOLID = 14;
-    _KATACHI_ARG_MESH = 15;                          # and these three aren't in a step
-    _KATACHI_ARG_SOLIDS = 16;
-    _KATACHI_ARG_MANY = 17;
+    KATACHI_ARG_TEXT = 15;                           # for people
+    _KATACHI_ARG_MESH = 101;                         # and these three aren't in a step
+    _KATACHI_ARG_SOLIDS = 102;
+    _KATACHI_ARG_MANY = 103;
 }
 ```
 
@@ -1773,7 +1786,7 @@ const KATACHI_MAX_SLIDERS = 4096;
 ```
 
 ### `fn katachi_steps_sliders(s: *KatachiSteps): *KatachiParams`
-The sliders of a list, as the parameters of a model: katachi_set and katachi_param work on them.
+The sliders of a list, as the parameters of a model: katachi_param_set and katachi_param work on them.
 
 ### `fn katachi_step_init(a: *KatachiStep, name: cstring): i64`
 Makes the new record `a` a step of the call `name`, with none of its arguments yet: an error code. It is to be dropped
@@ -1813,7 +1826,7 @@ Adds the step at the end of the list, which has it from then on. An error code, 
 ### `fn katachi_steps_title(s: *KatachiSteps, title: cstring): i64`
 Names the model: an error code. 0 takes the name away.
 
-### `fn katachi_slider(s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64, whole, help: cstring): i64`
+### `fn katachi_steps_slider(s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64, whole, help: cstring): i64`
 Adds a slider at the end: `value` is where it stands, from `low` to `high`, `whole` is 1 for one that has only whole
 numbers, and `help` says what it is for, or is 0. The texts are copied. An error code: KATACHI_ERR_NAME for a name
 that formulas can't have, KATACHI_ERR_PARAM_TWICE for one that is there, or a value outside its range, and
@@ -1936,7 +1949,7 @@ A change that moves the slider `name` to `value`. An error code: KATACHI_ERR_PAR
 or KATACHI_ERR_PARAM_VALUE for one of whole numbers.
 
 ### `fn katachi_change_slider_add(c: *KatachiChange, s: *KatachiSteps, name: cstring, value: f64, low: f64, high: f64, whole, help: cstring): i64`
-A change that adds a slider, as katachi_slider does. An error code.
+A change that adds a slider, as katachi_steps_slider does. An error code.
 
 ### `fn katachi_change_slider_remove(c: *KatachiChange, s: *KatachiSteps, name: cstring): i64`
 A change that takes the slider `name` away. Formulas that use it can't be worked out then. An error code.

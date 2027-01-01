@@ -97,44 +97,44 @@ fn _katachi_image_add(m: *KatachiMesh, bytes, len, sort): i64 {
     return katachi_images(m);
 }
 
-# Gives material `id` the PNG or JPEG in the `len` bytes at `bytes` as its map `map`, a KatachiMap; they are copied. The
+# Gives `material` the PNG or JPEG in the `len` bytes at `bytes` as its map `map`, a KatachiMap; they are copied. The
 # material's own color, metal, roughness and glow multiply what the maps say, so 0xFFFFFF, 1.0 and 1.0 show them as they
 # are. A glow map makes the material glow as it says, unless katachi_glow has said something else. An error code.
-fn katachi_map(m: *KatachiMesh, id, map, bytes, len): i64 {
+fn katachi_map(m: *KatachiMesh, material, map, bytes, len): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
-    if (id < 1 || id > katachi_materials(m) || map < KATACHI_COLOR_MAP || map > KATACHI_GLOW_MAP) {
+    if (material < 1 || material > katachi_materials(m) || map < KATACHI_COLOR_MAP || map > KATACHI_GLOW_MAP) {
         return _katachi_fail(m, KATACHI_ERR_MATERIAL, 0, -1);
     }
     var sort = _katachi_image_sort(bytes, len);
     if (sort == 0) { return _katachi_fail(m, KATACHI_ERR_IMAGE, 0, -1); }
     var image = _katachi_image_add(m, bytes, len, sort);
     if (image == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
-    var a: *KatachiMaterial = _katachi_material_at(m, id);
+    var a: *KatachiMaterial = _katachi_material_at(m, material);
     if (map == KATACHI_COLOR_MAP) { a.color_map = image; }
     if (map == KATACHI_NORMAL_MAP) { a.normal_map = image; }
     if (map == KATACHI_ORM_MAP) { a.orm_map = image; }
     if (map == KATACHI_GLOW_MAP) {
         a.glow_map = image;
-        if (a.glow == 0.0) { katachi_glow(m, id, 0xFFFFFF, 1.0); }           # else it would stay dark
+        if (a.glow == 0.0) { katachi_glow(m, material, 0xFFFFFF, 1.0); }           # else it would stay dark
     }
     return KATACHI_ERR_NONE;
 }
 
-# The same with the file `path`. It is looked for from the folder that katachi_images_in named, or else from the one
+# The same with the file `file`. It is looked for from the folder that katachi_images_in named, or else from the one
 # where the program was started. When it can't be used, katachi_error_about names it.
-fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
+fn katachi_map_file(m: *KatachiMesh, material, map, file: cstring): i64 {
     if (m.error != KATACHI_ERR_NONE) { return m.error; }
     var folder = m.folder;
-    if (folder == 0 || load8(path) == 47) { folder = ""; }
+    if (folder == 0 || load8(file) == 47) { folder = ""; }
     var n = strlen(folder);
-    var whole = fl_alloc(n + strlen(path) + 2);
+    var whole = fl_alloc(n + strlen(file) + 2);
     if (whole == 0) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }
     memcpy(whole, folder, n);
     if (n > 0) {
         store8(whole + n, 47);
         n = n + 1;
     }
-    memcpy(whole + n, path, strlen(path) + 1);
+    memcpy(whole + n, file, strlen(file) + 1);
     var len = 0;
     var bytes = file_read_whole_a(fl_allocator(), whole, _KATACHI_IMAGE_MAX, &len);
     fl_free(whole);
@@ -142,8 +142,8 @@ fn katachi_map_file(m: *KatachiMesh, id, map, path: cstring): i64 {
         if (len == -12) { return _katachi_fail(m, KATACHI_ERR_MEMORY, 0, -1); }      # ENOMEM
         len = 0;
     }
-    var bad = katachi_map(m, id, map, bytes, len);
-    if (bad == KATACHI_ERR_IMAGE && m.lost == 0) { m.lost = _katachi_copy_text(path); }
+    var bad = katachi_map(m, material, map, bytes, len);
+    if (bad == KATACHI_ERR_IMAGE && m.lost == 0) { m.lost = _katachi_copy_text(file); }
     if (bytes != 0) { fl_free(bytes); }
     return bad;
 }
@@ -155,8 +155,8 @@ fn katachi_images_in(m: *KatachiMesh, folder: cstring): i64 {
     return 0;
 }
 
-# What the error is about: the path of the picture that couldn't be used, or the step of a list that failed; or 0. The
-# mesh keeps it.
+# What the error is about: the path of the picture that couldn't be used, the step of a list that failed, or what
+# katachi_refuse was told; or 0. The mesh keeps it.
 #must_use
 fn katachi_error_about(m: *KatachiMesh): cstring { return m.lost; }
 

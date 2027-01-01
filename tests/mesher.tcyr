@@ -62,7 +62,7 @@ fn single(m: *KatachiMesh, s: *KatachiSolids) {
     var parts = 0;
     var rods = 0;
     for (var i = 0; i < 28; i = i + 1) {             # it is 2.8 to 2 cells thick
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         var rod = katachi_solid_capsule(s, 0.1, 2.0);
         katachi_solid_turn(s, rod, KATACHI_Z, 45.0);
         if (i % 2 == 1) { katachi_solid_turn(s, rod, KATACHI_X, 35.0); }
@@ -75,7 +75,7 @@ fn single(m: *KatachiMesh, s: *KatachiSolids) {
     assert_eq(parts, rods, "stays in one piece");
     var holes = 0;
     for (var i = 0; i < 28; i = i + 1) {             # the same as a hole in a block
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         var rod = katachi_solid_capsule(s, 0.1, 4.0);
         katachi_solid_turn(s, rod, KATACHI_Z, 45.0);
         rod = katachi_solid_cut(s, katachi_solid_box(s, 1.0, 1.0, 1.0), rod, 0.0);
@@ -86,13 +86,13 @@ fn single(m: *KatachiMesh, s: *KatachiSolids) {
     assert_eq(holes, 28, "...and as a hole it goes through");
     # Corner to corner, and too thin for the corners beside it: whether it holds together is up to the middles of the
     # sides. A mesh of squares has twice as many edges as faces.
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     var thin = katachi_solid_capsule(s, 0.4, 5.0);
     katachi_solid_turn(s, thin, KATACHI_Z, 45.0);
     var bored = katachi_solid_cut(s, katachi_solid_box(s, 2.5, 2.5, 2.5), katachi_solid_copy(s, thin), 0.0);
     assert_eq(on_corners(s, thin), 2, "a rod from corner to corner is one piece");
     assert_eq(on_corners(s, bored), 0, "...and as a hole it goes through");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     ball = katachi_solid_sphere(s, 1.0);
 
     test_group("where it stands");
@@ -129,7 +129,7 @@ fn nothing_missed(s: *KatachiSolids) {
     var found = 0;
     var asked = 0;
     for (var round = 0; round < 24; round = round + 1) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         var all = random_solid(s, 4);
         var w: _KatachiMesher;
         var d: _KatachiDraft;
@@ -168,7 +168,7 @@ fn nothing_missed(s: *KatachiSolids) {
     test_group("empty space costs nothing");
     var few = 0;
     for (var n = 32; n <= 128; n = 4 * n) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         var w: _KatachiMesher;
         memset(&w, 0, sizeof(_KatachiMesher));
         _katachi_mesher_begin(&w, s, katachi_solid_sphere(s, 1.0), 2.0 / f64_from(n));
@@ -188,7 +188,7 @@ fn closed(m: *KatachiMesh, s: *KatachiSolids) {
     var made = 0;
     var split = 0;
     for (var round = 0; round < 200; round = round + 1) {
-        katachi_solid_drop(s);
+        katachi_solids_drop(s);
         katachi_drop(m);
         var all = random_solid(s, 5);
         katachi_solid_mesh(m, "x", s, all, between(0.15, 0.4));
@@ -212,7 +212,7 @@ fn noise(m: *KatachiMesh, s: *KatachiSolids) {
     var faces = 0;
     var once = 0;                                    # how many cells were cut, and how many more than once
     var more = 0;
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var ball = katachi_solid_sphere(s, 1.0);
     for (var round = 0; round < 12; round = round + 1) {
@@ -275,7 +275,7 @@ fn noise(m: *KatachiMesh, s: *KatachiSolids) {
     }
     assert(faces > 50000 && once > 500 && more > 20, "50,000 faces, 500 cells that were cut, and 20 more than once");
     assert_eq(open, 0, "every edge has two faces, which agree about the outside");
-    return katachi_solid_drop(s);
+    return katachi_solids_drop(s);
 }
 
 # Notes the crossed edges of cell `i` where no solid is: each in the middle of its edge.
@@ -303,7 +303,7 @@ fn noisy_edges(w: *_KatachiMesher, i) {
 # Materials, and what can't be done.
 fn rest(m: *KatachiMesh, s: *KatachiSolids) {
     test_group("materials");
-    katachi_solid_drop(s);
+    katachi_solids_drop(s);
     katachi_drop(m);
     var iron = katachi_material(m, "iron", 0x404040, 1.0, 0.5);
     var brass = katachi_material(m, "brass", 0xC0A020, 1.0, 0.3);
@@ -362,7 +362,7 @@ fn refuse(m: *KatachiMesh, s: *KatachiSolids, i, cell: f64, code, what: cstring)
     var part = katachi_solid_mesh(m, "x", s, i, cell);
     assert(part == 0 && katachi_error(m) == code && katachi_parts(m) == 0, what);
     katachi_drop(m);
-    return katachi_solid_drop(s);
+    return katachi_solids_drop(s);
 }
 
 # Runs the suite.
@@ -372,13 +372,13 @@ fn main() {
     var m: KatachiMesh;
     var s: KatachiSolids;
     katachi_init(&m);
-    katachi_solid_init(&s);
+    katachi_solids_init(&s);
     single(&m, &s);
     nothing_missed(&s);
     closed(&m, &s);
     noise(&m, &s);
     rest(&m, &s);
-    katachi_solid_drop(&s);
+    katachi_solids_drop(&s);
     katachi_drop(&m);
     assert(fl_live_count() <= before + 1, "nothing is still allocated");
     return done();

@@ -111,13 +111,25 @@ fn katachi_drop(m: *KatachiMesh): i64 {
 #must_use
 fn katachi_error(m: *KatachiMesh): i64 { return m.error; }
 
-# The part where it went wrong, or 0, and the number of the face in that part, or -1.
+# The part where it went wrong, or 0.
 #must_use
 fn katachi_error_part(m: *KatachiMesh): i64 { return m.error_part; }
 
 # The number of the face where it went wrong, in its part, or -1.
 #must_use
 fn katachi_error_face(m: *KatachiMesh): i64 { return m.error_face; }
+
+# Says that the model can't be made, and why: for a program whose parameters don't go together, or a library whose share
+# of the model has failed. `why` is for people, without a full stop, and is copied; or it is 0. From then on it is like
+# any error: nothing more is made or written, and katachi_error_about has the text. One that is there already stays. An
+# error code.
+fn katachi_refuse(m: *KatachiMesh, why: cstring): i64 {
+    if (m.error != KATACHI_ERR_NONE) { return m.error; }
+    if (why != 0 && m.lost == 0) {
+        if (load8(why) != 0 && _katachi_utf8(why) == 1) { m.lost = _katachi_copy_text(why); }
+    }
+    return _katachi_fail(m, KATACHI_ERR_REFUSED, 0, -1);
+}
 
 # Notes an error, unless there is one already. Returns the code that `m` holds.
 fn _katachi_fail(m: *KatachiMesh, code, part, face): i64 {
@@ -288,9 +300,9 @@ fn _katachi_corners_ok(ids, n, have): i64 {
     return ok;
 }
 
-# Adds a face to the last part. `ids` points to `n` words, the numbers of its vertices counter-clockwise seen from
+# Adds a face to the last part. `vertices` points to `n` words, the numbers of its vertices counter-clockwise seen from
 # outside, no vertex twice. Its number in the part, or -1. Its edges are smooth until they are marked.
-fn katachi_face(m: *KatachiMesh, ids, n): i64 {
+fn katachi_face(m: *KatachiMesh, vertices, n): i64 {
     if (m.error != KATACHI_ERR_NONE) { return -1; }
     var part = katachi_parts(m);
     if (_katachi_is_part(m, part) == 0) {
@@ -298,7 +310,7 @@ fn katachi_face(m: *KatachiMesh, ids, n): i64 {
         return -1;
     }
     var p: *_KatachiPart = _katachi_part_at(m, part);
-    if (n < 3 || ids == 0) {
+    if (n < 3 || vertices == 0) {
         _katachi_fail(m, KATACHI_ERR_FACE, part, p.faces);
         return -1;
     }
@@ -306,7 +318,7 @@ fn katachi_face(m: *KatachiMesh, ids, n): i64 {
         _katachi_fail(m, KATACHI_ERR_VERTEX, part, p.faces);
         return -1;
     }
-    var ok = _katachi_corners_ok(ids, n, p.vertices);
+    var ok = _katachi_corners_ok(vertices, n, p.vertices);
     if (ok == 0) {
         _katachi_fail(m, KATACHI_ERR_VERTEX, part, p.faces);
         return -1;
@@ -323,7 +335,7 @@ fn katachi_face(m: *KatachiMesh, ids, n): i64 {
     }
     for (var i = 0; i < n; i = i + 1) {
         var c: *_KatachiCorner = _katachi_corner_at(m, first + i);
-        c.vertex = p.first_vertex + load64(ids + i * 8);
+        c.vertex = p.first_vertex + load64(vertices + i * 8);
     }
     var f: *_KatachiFace = _katachi_face_at(m, katachi_faces(m) - 1);
     f.first = first;
@@ -350,10 +362,10 @@ fn _katachi_last_corner(m: *KatachiMesh, k): *_KatachiCorner {
     return _katachi_corner_at(m, f.first + k);
 }
 
-# Puts corner `k` of the face made last at (u, v) in the texture: u to the right, v down, 0 to 1 across it. An error
+# Puts this `corner` of the face made last at (u, v) in the texture: u to the right, v down, 0 to 1 across it. An error
 # code.
-fn katachi_uv(m: *KatachiMesh, k, u: f64, v: f64): i64 {
-    var c: *_KatachiCorner = _katachi_last_corner(m, k);
+fn katachi_uv(m: *KatachiMesh, corner, u: f64, v: f64): i64 {
+    var c: *_KatachiCorner = _katachi_last_corner(m, corner);
     if (c == 0) { return m.error; }
     if (_katachi_near(u) == 0 || _katachi_near(v) == 0) {
         return _katachi_fail(m, KATACHI_ERR_SIZE, katachi_parts(m), -1);
@@ -363,10 +375,10 @@ fn katachi_uv(m: *KatachiMesh, k, u: f64, v: f64): i64 {
     return KATACHI_ERR_NONE;
 }
 
-# Marks the edge from corner `k` of the face made last to its next corner as sharp: the light breaks there. An error
+# Marks the edge from this `corner` of the face made last to its next one as sharp: the light breaks there. An error
 # code.
-fn katachi_sharp(m: *KatachiMesh, k): i64 {
-    var c: *_KatachiCorner = _katachi_last_corner(m, k);
+fn katachi_sharp(m: *KatachiMesh, corner): i64 {
+    var c: *_KatachiCorner = _katachi_last_corner(m, corner);
     if (c == 0) { return m.error; }
     c.sharp = 1;
     return KATACHI_ERR_NONE;

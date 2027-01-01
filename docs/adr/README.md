@@ -62,3 +62,4 @@ Decisions about katachi — what we chose, the context, and the consequences we 
 | [0039](0039-what-hangs-goes-along.md) | What hangs on a part goes along with it | — |
 | [0040](0040-rings-rows-and-faces-that-leave.md) | Rings, rows, and faces that leave their part | — |
 | [0041](0041-a-model-has-an-end.md) | A model has an end | — |
+| [0042](0042-what-is-frozen.md) | What is frozen from 0.9.0 on, what is not, and a gate that holds the code to it | — |

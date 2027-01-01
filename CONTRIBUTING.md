@@ -25,6 +25,7 @@ cyrius test
 - The same model gives the same bytes on every target: [ADR 0005](docs/adr/0005-same-bytes-on-every-target.md).
 - An expected value in a test comes from a formula or a cited source, never from a run of katachi.
 - An operation that can't be done returns an error and leaves the mesh as it was.
+- What is in [docs/frozen.txt](docs/frozen.txt) stays as it is until 2.0.0 ([ADR 0042](docs/adr/0042-what-is-frozen.md)). Until 1.0.0 there are only repairs; something new after that gets its line with `bash scripts/frozen.sh > docs/frozen.txt`.
 
 ## License
 

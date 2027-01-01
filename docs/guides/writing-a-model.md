@@ -70,7 +70,7 @@ Some things are easier as solids: a plate, a boss that flows into it, and holes 
 include "src/lib_solid.cyr"                                   # after src/lib.cyr
 
 var s: KatachiSolids;
-katachi_solid_init(&s);
+katachi_solids_init(&s);
 var plate = katachi_solid_box(&s, 0.12, 0.02, 0.08);
 var knob = katachi_solid_sphere(&s, 0.02);
 katachi_solid_move(&s, knob, -0.02, 0.01, 0.0);
@@ -79,7 +79,7 @@ var hole = katachi_solid_cylinder(&s, 0.01, 0.1);
 katachi_solid_move(&s, hole, 0.04, 0.0, 0.0);
 var bracket = katachi_solid_cut(&s, both, hole, 0.0);         # with a sharp edge
 katachi_solid_mesh(m, "bracket", &s, bracket, 0.002);         # now it is a part, made in cells of 2 mm
-katachi_solid_drop(&s);
+katachi_solids_drop(&s);
 ```
 
 ![A bracket for a shaft, of painted metal with a bare bore and four holes](../images/bracket.png)
@@ -135,7 +135,7 @@ katachi_choice_drop(&lid);
 |---|---|
 | `katachi_keep_looking(m, &c, x, y, z, degrees)` | faces that look in this direction |
 | `katachi_keep_running(m, &c, x, y, z, degrees)` | edges that run along it, either way |
-| `katachi_keep_bent(m, &c, from, to)` | edges where the surface bends by this many degrees: 0 is flat, 90 the edge of a box, -90 an inner corner |
+| `katachi_keep_bent(m, &c, low, high)` | edges where the surface bends by this many degrees: 0 is flat, 90 the edge of a box, -90 an inner corner |
 | `katachi_keep_open(m, &c)` | edges with a face on one side only |
 | `katachi_keep_within(m, &c, &low, &high)` | faces, edges or vertices whose middle lies in this box |
 | `katachi_keep_farthest(m, &c, x, y, z)` | those that lie farthest in this direction: the topmost for (0, 1, 0) |
@@ -385,13 +385,14 @@ katachi_move(m, cart, 0.0, 0.0, 2.0);                        # the wheel goes al
 From then on **moving, turning, scaling and copying a part does the same to all that hangs on it**. Paint, textures, chosen faces and edits concern the part alone. `katachi_turn` still turns about the origin of the model: the pivot is for
 the game. When a part is deleted, what hung on it hangs on what that one hung on.
 
-What draws the file has to follow its nodes, as kiran does. soorat 2.1.0's `sr_load_gltf_meshes` doesn't: a part with a pivot, or on one that has, would be in the wrong place there.
+What draws the file has to follow its nodes, as kiran does, and soorat's `sr_load_gltf_model` since 2.1.2. Its older `sr_load_gltf_meshes` doesn't: a part with a pivot, or on one that has, would be in the wrong place there. kiran 2.0.0 draws every part where it
+belongs, but doesn't know its name, so a wheel that a game turns has to be a model of its own there, on an entity that hangs on the cart. Of a model with bones ([numbers for each vertex](#numbers-for-each-vertex)) the bones say where everything is, and the file has no pivots.
 
 ### One part on another
 
 | Call | Does |
 |---|---|
-| `katachi_place(m, lamp, KATACHI_TOP, table, 0.0)` | moves the lamp up or down until it stands on the table. Also `KATACHI_BOTTOM`, `KATACHI_LEFT`, `KATACHI_RIGHT`, `KATACHI_FRONT` and `KATACHI_BACK`; the last number is a gap, less than 0 for what sinks in |
+| `katachi_place(m, lamp, table, KATACHI_TOP, 0.0)` | moves the lamp up or down until it stands on the table. Also `KATACHI_BOTTOM`, `KATACHI_LEFT`, `KATACHI_RIGHT`, `KATACHI_FRONT` and `KATACHI_BACK`; the last number is a gap, less than 0 for what sinks in |
 | `katachi_center(m, lamp, table, KATACHI_X)` | moves it along that axis until their middles are at the same place |
 | `katachi_bounds(m, part, &low, &high)` | tells how large it is: the lowest and the highest corner of the box around it |
 
@@ -632,6 +633,7 @@ It prints each problem with a fixed name, the part, the face and the place, and 
 | `self_overlap` | a face passes through another one of its part, lies on it, or is inside of the body |
 | `thin_part` | a wall is thinner than the model allows |
 | `bad_number`, `refused` | what the model asked for can't be made or written, with the reason |
+| `too_large` | only from [the tool](using-the-tool.md#looking-for-mistakes-in-any-file), with `--for kiran`: more than kiran reads |
 
 Some of them need a word from the model: `katachi_budget(m, 500)` sets the most triangles it may have, and `katachi_textured(m, part, once)` says that a
 part has a texture; a part whose material has a picture is looked at anyway. `once` is 1 when no two faces may lie on the same place.
@@ -651,6 +653,18 @@ No call needs checking. The first error stays in the mesh, everything after it d
 ```text
 stool: a face has no area, in part 'seat', face 3
 ```
+
+A model can say so itself, when its parameters don't go together:
+
+```cyrius
+if (3.0 * drawer > height) { return katachi_refuse(m, "three drawers don't fit: make it higher, or the drawers lower"); }
+```
+
+```text
+cupboard: the model can't be made like this: three drawers don't fit: make it higher, or the drawers lower
+```
+
+In a list of steps that is `do = "refuse"` with a `why`, and `off` says when all is well: `off = "3 * drawer <= height"`.
 
 A model may have some 11 million triangles ([ADR 0041](../adr/0041-a-model-has-an-end.md)). A call that would make more says that memory is refused.
 
@@ -675,5 +689,5 @@ is right, and the command says so. [examples/cart.cyr](../../examples/cart.cyr) 
 
 ## From another project
 
-A project lists hisab 3.6.0 and katachi 0.4.0 in its `cyrius.cyml` and gets `dist/katachi.cyr`, or `dist/katachi-solid.cyr` for solids. A game that only uses a table needs neither: it holds
+A project lists hisab and katachi in its `cyrius.cyml`, as the one does that `katachi new` makes, and gets `dist/katachi.cyr`, or `dist/katachi-solid.cyr` for solids. A game that only uses a table needs neither: it holds
 the written file, as cyrius-mine-cart does.

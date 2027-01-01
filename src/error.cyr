@@ -38,6 +38,7 @@ enum KatachiErrorCode {
     KATACHI_ERR_FORMULA = 29;        # a formula that can't be worked out
     KATACHI_ERR_STEPS_FILE = 30;     # a file of steps that isn't one
     KATACHI_ERR_READ = 31;           # a file that can't be read
+    KATACHI_ERR_REFUSED = 32;        # the model's program says that it can't be made (katachi_refuse)
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -91,5 +92,6 @@ fn katachi_error_text(code): cstring {
     if (code == KATACHI_ERR_FORMULA) { return "the formula can't be worked out"; }
     if (code == KATACHI_ERR_STEPS_FILE) { return "this is no list of steps in CYML or TOML"; }
     if (code == KATACHI_ERR_READ) { return "the file can't be read"; }
+    if (code == KATACHI_ERR_REFUSED) { return "the model can't be made like this"; }
     return "unknown error";
 }

@@ -85,8 +85,8 @@ name = "ring"
 [[entries]]
 do = "keep_bent"
 choice = "ring"
-from = 45
-to = 180
+low = 45
+high = 180
 
 [[entries]]
 do = "sharpen_chosen"

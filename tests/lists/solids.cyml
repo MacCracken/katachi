@@ -7,6 +7,11 @@ low = 0
 high = 0.05
 
 [[entries]]
+do = "refuse"
+why = "a soft edge of more than 4 cm would eat the plate"
+off = "soft <= 0.04"
+
+[[entries]]
 do = "material"
 name = "steel"
 rgb = 0x9098A0

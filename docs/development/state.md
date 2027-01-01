@@ -3,11 +3,11 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-30
+**Last updated**: 2026-12-31
 
 ## Version
 
-**0.8.0**, of 2026-12-30, and 0.7.0, 0.6.0, 0.5.0, 0.4.0 and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
+**0.9.0**, of 2026-12-31. 0.8.0 came on 2026-12-30, and 0.7.0, 0.6.0, 0.5.0, 0.4.0 and 0.3.0 of the same day. 0.2.0 and 0.1.2 came on 2026-12-29. 0.1.1 came on 2026-12-28 and 0.1.0 on 2026-12-27.
 
 ## Where it stands
 
@@ -32,9 +32,9 @@
   ([0034](../adr/0034-the-way-around-an-opening-is-found.md)), and parts are joined ([0035](../adr/0035-a-part-that-went-away-leaves-its-number.md)). [The anvil](../../examples/anvil.cyml) is made that way. **M9, for games and windows, is done**, and that is 0.7.0:
   choices know when they are too old ([ADR 0036](../adr/0036-a-choice-knows-when-it-is-too-old.md)), textures go on chosen faces ([0037](../adr/0037-textures-go-on-chosen-faces.md)), and there are glass, holes and glow
   ([0038](../adr/0038-what-is-seen-through-and-what-glows.md)), parts that hang on others ([0039](../adr/0039-what-hangs-goes-along.md)), and rings and rows of edges ([0040](../adr/0040-rings-rows-and-faces-that-leave.md)).
-  [The hand cart](../../examples/handcart.cyml) shows it, and kiran turns its wheels. **0.8.0 is hardening**: the
-  [audit](../audit/2026-12-30-audit.md) says what was tried and found. **Next: 0.9.0**, the freeze, which waits for kiran's port and its feedback. The frontend has no name yet
-  ([roadmap](roadmap.md)).
+  [The hand cart](../../examples/handcart.cyml) shows it, and kiran draws its wheels where they belong, its glass and, since 2.0.0, its glow. A game can't turn a wheel by its name there yet (K3 in the [plan](plan.md#5-requests-to-other-projects)). **0.8.0 is hardening**: the
+  [audit](../audit/2026-12-30-audit.md) says what was tried and found. **0.9.0 is the freeze**: what the calls are named, take and give back stays until 2.0.0
+  ([ADR 0042](../adr/0042-what-is-frozen.md)). Before it all sample models were tried in kiran 2.0.0 and the calls read in the projects that use them ([what came up](before-the-freeze.md)). **Next: 1.0.0**, with only repairs until then. The frontend has no name yet ([roadmap](roadmap.md)).
 - Not possible yet: moving a face so that the sides beside it stay in their planes. `katachi_move_chosen` moves it, and they lean along.
 - `check` finds every mistake that the plan names, in models and in any `.glb`.
 
@@ -48,12 +48,13 @@
 
 ## Tests
 
-- 46 suites with 3,307 checks, those on x86-64 with checked bounds of arrays, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
+- 46 suites with 3,348 checks, those on x86-64 with checked bounds of arrays, run on x86_64, aarch64 (qemu at home) and Windows (wine at home)
 - 20 sample models, a table and 10 lists of steps, the same bytes on all three. The models are accepted by Khronos's validator 2.0.0-dev.3.10
 - the order of the cart's table, judged by drawing it from 120 random places and comparing with a depth buffer
 - every step of every list with arguments that it wasn't meant for and with one allocation refused, some 8,000 tries ([tests/every.cyr](../../tests/every.cyr)), and files and lists made to be slow, large or misleading
 - 4 fuzzers under poisoned memory and with checked bounds: 6,000 damaged lists and 4,000 damaged files for the tool, 234 random solids, all of them closed, 1,500 random models a run, some with numbers at their vertices, read edge by edge and with choices older than the model, every file read back by soorat and compared with what `check` says, about 350 pushes and insets, 170 cuts, 20 bridges, 100 bevels, 220 lines along rings, 40 parts put on others, 65 subdivisions, 240 movements, 950 faces deleted, 150 openings closed, 150 parts joined, 60 welds, 150 parts laid flat, 110 textures packed, 240 reductions and 110 lightings, and 1,440 refused on the way, about 1,000 models checked again under stricter rules and at twice their size, and 6,000 damaged
   files for `katachi-view`'s reader
+- [a list of all that is frozen](../frozen.txt), some 560 lines, compared with the code
 - 3 broken models that `check` must name and pictures must show, and 20 approved pictures, on a GPU or on Mesa's software driver
 - `bash scripts/gates.sh` runs all of it in a few minutes. On GitHub each part has a machine of its own, a real one for aarch64 and for
   Windows, and fails when something it needs is missing
@@ -94,17 +95,20 @@ A cut through the middle, with a lid and a load of 17: 7.082ms and 480.191ms on 
 ## Dependencies
 
 - stdlib — see `cyrius.cyml`
-- hisab 3.6.0 — exact vectors, the exact turn of three points, and the triangulation of an outline without holes
+- hisab 3.6.2 — exact vectors, the exact turn of three points, and the triangulation of an outline without holes
 - abaco 2.11.0, only for lists of steps — formulas
 - muharrir 0.24.1, only in one suite — undo and redo
-- soorat 2.1.0 — in the tests and in the tool its strict glTF loader; for `katachi-view` its GPU half, with mabda 4.5.4, chitra 1.4.2 and kashi 1.5.0
+- soorat 2.4.1 — in the tests and in the tool its strict glTF loader; for `katachi-view` its GPU half, with mabda 4.5.4, chitra 1.4.2 and kashi 1.5.0
 
 What would help from them, noted for the maintainer:
 
-- **hisab**: `hvec3d_dot` and `hvec3d_cross` take 9 to 28 µs instead of 0.2 when two directions are square or parallel to each other, as they often are on made things. A third of a bevel's time goes there. Repaired in hisab 3.6.2 with the same bits; katachi gets it when its pin moves.
 - **cyrius**: its dead-code elimination refuses programs with abaco up to 6.7.24, so they are built with `CYRIUS_DCE=0` and are 4 MB large.
 - **abaco**: a way to forget all variables. katachi empties the map behind `eval_vars` for that.
 
 ## Consumers
 
-- cyrius-mine-cart: its cart, as a table ([ADR 0007](../adr/0007-mine-cart-first.md)). It holds the written table and doesn't depend on katachi
+- cyrius-mine-cart: its cart, as a table ([ADR 0007](../adr/0007-mine-cart-first.md)). It holds the written table and doesn't depend on katachi. Since its 0.4.0 the table comes from ayatsuri's cart, whose rider has bones
+- [ayatsuri](https://github.com/MacCracken/ayatsuri) 0.5.0, in the bundle for making models: katachi 0.1.2. A copy moved to 0.9.0 passes its ten suites for models, after one function of its cart was changed by hand, and writes mine-cart's table as it is
+- [tawami](https://github.com/MacCracken/tawami) 0.6.0, in its bundle for models: katachi 0.1.0. A copy moved to 0.9.0 by the script alone passes its three suites for models
+- [kiran](https://github.com/MacCracken/kiran) 2.0.0 reads the files: a level names a `.glb`. No game of ours ships one yet
+- [hada](https://github.com/MacCracken/hada) makes the pictures of the stool and hands them over as bytes. It doesn't depend on katachi

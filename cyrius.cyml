@@ -188,16 +188,16 @@ KT_LIST = "programs/starter/list.cyml"
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",
     "sort", "fnptr", "result", "tagged"]
 
-# hisab 3.6.0: exact vectors (hvec3d_*), and the triangulation of an outline (triangulate_polygon). ADR 0006.
+# hisab 3.6.2: exact vectors (hvec3d_*), and the triangulation of an outline (triangulate_polygon). ADR 0006.
 [deps.hisab]
 git = "https://github.com/MacCracken/hisab.git"
-tag = "3.6.0"
+tag = "3.6.2"
 modules = ["dist/hisab.cyr"]
 
-# soorat 2.1.0, in the tests only: its strict glTF loader reads back what katachi wrote. No katachi module calls it.
+# soorat 2.4.1, in the tests only: its strict glTF loader reads back what katachi wrote. No katachi module calls it.
 [deps.soorat]
 git = "https://github.com/MacCracken/soorat.git"
-tag = "2.1.0"
+tag = "2.4.1"
 modules = ["dist/soorat-gltf.cyr"]
 scope = "test"
 
@@ -208,14 +208,14 @@ view = ["soorat-gpu", "mabda", "chitra", "kashi"]
 steps = ["abaco"]
 undo = ["muharrir"]
 
-# soorat 2.1.0 with its GPU half and its glTF loader.
+# soorat 2.4.1 with its GPU half and its glTF loader.
 [deps.soorat-gpu]
 git = "https://github.com/MacCracken/soorat.git"
-tag = "2.1.0"
+tag = "2.4.1"
 modules = ["dist/soorat-gpu-gltf.cyr"]
 optional = true
 
-# mabda 4.5.4 and chitra 1.4.2, the GPU layer and the picture decoder, at soorat 2.1.0's own pins.
+# mabda 4.5.4 and chitra 1.4.2, the GPU layer and the picture decoder, at soorat 2.4.1's own pins.
 [deps.mabda]
 git = "https://github.com/MacCracken/mabda.git"
 tag = "4.5.4"
