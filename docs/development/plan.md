@@ -180,10 +180,10 @@ Checked in the sources on 2026-12-27.
 | L5 | soorat | **More maps on a material.** Static meshes take a color map only. Normal, roughness, metalness, occlusion and glow maps are missing | bumps and changing roughness in `katachi-view`. Worked around since phase 5.3: it draws the average roughness, and no bumps. **Answered by soorat 2.1.2**: `SrModelPipeline` |
 | K1 | kiran | **Models in scenes.** The scene format has no field for a model, and `MeshDesc` takes only a number. **Answered by kiran 2.0.0**: an entity or a prefab says `model = { source = "x.glb" }`, and its glass, holes and nodes are drawn. All 30 sample models were tried there on 2026-12-31 ([list](before-the-freeze.md#what-was-tried)) | kiran as a consumer |
 | K2 | kiran | **Glow.** It reads neither the emissive factor nor `KHR_materials_emissive_strength` of a glTF, so a lamp is dark. **Answered by kiran 2.0.0**, which draws with soorat's `SrModelPipeline`: glow, also from a picture, bumps and shade | lamps and screens made here (0.7.0) |
-| K3 | kiran, soorat | **The names of a model's parts.** A game can't ask for the piece "wheel" to turn it: soorat's `SrGltfPiece` and kiran's `KiranPiece` have a place and no name. Until then whatever turns by itself is a model of its own, on an entity that hangs on another one | pivots and parts that hang (0.7.0) |
-| K4 | kiran | **`kiran check` doesn't look at models.** A level whose `.glb` isn't there, or is broken, is "valid": only scripts are looked for | whoever puts models into levels |
+| K3 | kiran, soorat | **The names of a model's parts.** A game can't ask for the piece "wheel" to turn it: soorat's `SrGltfPiece` and kiran's `KiranPiece` have a place and no name. Nor does either say what hangs on a part. Until then whatever turns by itself is a model of its own, on an entity that hangs on another one. **Planned in kiran 2.4.0**, and filed in soorat on 2026-12-31 (`the-names-of-a-models-parts`) | pivots and parts that hang (0.7.0) |
+| K4 | kiran | **`kiran check` doesn't look at models.** A level whose `.glb` isn't there, or is broken, is "valid": only scripts are looked for. **Planned in kiran 2.0.2** | whoever puts models into levels |
 
-No row has been filed from here, and K3 and K4 are in the report of 2026-12-31. Each is checked against the target's issues and CHANGELOG first.
+Only K3 has been filed from here. Each is checked against the target's issues and CHANGELOG first.
 
 ---
 
