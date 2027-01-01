@@ -165,6 +165,7 @@ It waited until kiran's port was done, so that what comes up while katachi's mod
 - [ ] Two consumers in use. The first is cyrius-mine-cart. The second is a game on kiran 2.0.0 that ships a `.glb`, or the frontend
 - [ ] The security audit once more, for what 0.9.0 added: the text of `refuse`, and what `--for kiran` counts in a file. That of [2026-12-30](../audit/2026-12-30-audit.md) has no open finding
 - [ ] ayatsuri and tawami are on the frozen calls. Copies of both were tried with 0.9.0
+- [ ] The freeze names two habits that ayatsuri relies on: the form of a file with bones, and that the vertices of a part follow each other ([note](issues/2026-12-31-two-habits-that-ayatsuri-relies-on.md)). Both hold in 0.9.0, and no code has to change
 - [x] From here on a call doesn't change its meaning without 2.0.0 (2026-12-31, [ADR 0042](../adr/0042-what-is-frozen.md))
 
 ## Out of scope for 1.0
